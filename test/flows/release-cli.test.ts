@@ -1631,9 +1631,11 @@ test('activity output stays out of JSON output', async () => {
 });
 
 test.each([
-	{ changelog: 'rotated during preparation', alreadyPrepared: false },
-	{ changelog: 'already on the target version during preparation', alreadyPrepared: true },
-])('a new source automatically reconciles the changelog that was $changelog', async ({ alreadyPrepared }) => {
+	{ changelog: 'rotated during preparation', alreadyPrepared: false, movesDuringDispatch: false },
+	{ changelog: 'already on the target version during preparation', alreadyPrepared: true, movesDuringDispatch: false },
+	{ changelog: 'changed again while GitHub dispatches', alreadyPrepared: true, movesDuringDispatch: true },
+])('automatically reconciles the managed changelog $changelog', async scenario => {
+	const { alreadyPrepared, movesDuringDispatch } = scenario;
 	const repository = await cliStarts();
 	const path = 'CHANGELOG.md';
 	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
@@ -1721,11 +1723,44 @@ test.each([
 	expect(world.github.file(repository, 'package.json', corrected)).toBe(
 		world.github.file(repository, 'package.json', stale.sha),
 	);
-	await push(corrected);
+	let moved = corrected;
+	if (movesDuringDispatch) {
+		world.network.serve('api.github.com', request => {
+			const pathName = new URL(request.url).pathname;
+			if (
+				moved === corrected && request.method === 'POST'
+				&& pathName.endsWith('/actions/workflows/publish.yml/dispatches')
+			) {
+				moved = world.github.push(repository, {
+					[path]: expected.replace('## [Unreleased]', '## [Unreleased]\n\n- Late fix'),
+				}, 'Add notes while GitHub resolves the dispatch branch').sha;
+			}
+			return world.github.handle(request);
+		});
+	}
 	await push(corrected);
 	const release = (await releaseExecutions()).find(execution => execution.sourceSha === corrected);
 	expect(release?.started?.preparationId).toBe(replaced?.changelogPreparationId);
-	expect(repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml' && entry.headSha === corrected))
+	if (movesDuringDispatch) {
+		const movedRun = repository.runs.find(entry => entry.headSha === moved);
+		if (!movedRun || !release || moved === corrected) {
+			throw new Error('Expected GitHub to dispatch from the moved branch');
+		}
+		movedRun.status = 'in_progress';
+		const identity = runIdentity(repository, movedRun, 'publish.yml');
+		const workflow = bearer(world, await world.runToken(identity));
+		const result = await workflow('/api/workflow/begin', { executionId: release.id });
+		expect(result.status).toBe(422);
+		expect(result.body).toMatchObject({
+			error: `The run is at ${moved.slice(0, 12)} but this execution releases ${corrected.slice(0, 12)}`,
+		});
+		expect((await world.coordinator(repository).execution(release.id))?.workflowSha).toBeUndefined();
+		return;
+	}
+	await push(corrected);
+	expect(
+		repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml' && entry.headSha === corrected),
+	)
 		.toHaveLength(1);
 }, 60_000);
 
