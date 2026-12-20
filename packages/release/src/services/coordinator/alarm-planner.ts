@@ -96,6 +96,7 @@ export class AlarmPlanner extends Context.Service<AlarmPlanner, {
 		const storage = yield* DurableStorage;
 		const journal = yield* Journal;
 		yield* planner.register(queueSource(storage, Keys.releaseWake, wakeDue));
+		yield* planner.register(queueSource(storage, Keys.archiveWake, due => due));
 		yield* planner.register({ due: now => journal.due(now).pipe(Effect.map(at => [at])) });
 	}));
 }

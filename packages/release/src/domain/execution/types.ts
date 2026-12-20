@@ -48,6 +48,18 @@ export interface Artifact {
 	digest: string;
 	expiresAt: string;
 }
+export interface ArchiveCheck {
+	producer: ExecutionId;
+	package: string;
+	version: string;
+	digest: string;
+	name: string;
+	releaseId: number;
+	deadline: number;
+	nextCheck?: number;
+	observation?: string;
+	receipt?: { assetId: number; digest: string; size: number };
+}
 export type { ExecutionState };
 export type RefNamespace = 'heads' | 'tags';
 export interface ReleaseReference {
@@ -158,7 +170,8 @@ export interface ExecutionCommonFields {
 	supersededRuns?: number[];
 	currentWorkflow?: boolean;
 	recoveryTag?: string;
-	draftRelease?: { id: number; tag: string };
+	draftRelease?: { id: number; tag: string; tagOid?: string };
+	archives?: ArchiveCheck[];
 	titled?: boolean;
 	approvedBy?: ExecutionApprover;
 	started?: ReleaseStarted;

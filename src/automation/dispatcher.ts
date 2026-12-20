@@ -2,6 +2,7 @@ import { Clock, Context, Effect, Layer } from 'effect';
 import { GitHubReleases } from '@/automation/github-releases.ts';
 import { PublicationRecheck } from '@/automation/publication-recheck.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
+import { ReleaseArchives } from '@/automation/release-archives.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
@@ -83,6 +84,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			const refs = yield* RefPublication;
 			const releases = yield* GitHubReleases;
 			const sets = yield* ReleaseSets;
+			const archives = yield* ReleaseArchives;
 			const ledgers = yield* LedgerStore;
 			const planner = yield* AlarmPlanner;
 			const recheck = yield* PublicationRecheck;
@@ -172,6 +174,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				const clock = yield* Clock.Clock;
 				const workflow = execution.workflow;
 				if (!workflow) return yield* precondition('Execution has no runner');
+				if (execution.archives && (yield* archives.pending(execution))) return;
 				const token = yield* gateway.token(execution.repository, execution.repositoryId, {
 					contents: 'read',
 					actions: 'write',
@@ -293,6 +296,14 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				const resolved: Execution = { ...execution, resolvedInputs: yield* resolveInputs(execution, all) };
 				const draftRelease = resolved.recoveryTag ? resolved.draftRelease : yield* releases.draft(resolved);
 				const ready: Execution = draftRelease ? { ...resolved, draftRelease } : resolved;
+				if (workflow.releaseAssets?.length) {
+					const planned = yield* Effect.result(archives.waiting(ready, all, token));
+					if (planned._tag === 'Failure') {
+						if (planned.failure.problem.code !== 'precondition') return yield* planned.failure;
+						return yield* executions.put(inState({ ...ready, reason: planned.failure.message }, 'failed'));
+					}
+					if (planned.success) return;
+				}
 				busy.add(ready.stream);
 				yield* executions.put(
 					dispatchingSince({ ...ready, attempts: ready.attempts + 1 }, clock.currentTimeMillisUnsafe()),

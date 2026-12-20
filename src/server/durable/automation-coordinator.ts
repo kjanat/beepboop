@@ -13,6 +13,7 @@ import { PublicationRecheck } from '@/automation/publication-recheck.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
 import { beforeRegistrationDeadline, registrationTiming } from '@/automation/registration.ts';
+import { ReleaseArchives } from '@/automation/release-archives.ts';
 import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseEventOutbox } from '@/automation/release-event-outbox.ts';
 import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow-launcher.ts';
@@ -200,7 +201,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 							Layer.provideMerge(Layer.merge(Dispatcher.layer, ManagedPreparationRunner.layer)),
 							Layer.provideMerge(Layer.mergeAll(ApprovalGate.layer, RunObservation.layer, PublicationRecheck.layer)),
 							Layer.provideMerge(GitHubReleases.layer),
-							Layer.provideMerge(ReleaseSets.layer),
+							Layer.provideMerge(Layer.merge(ReleaseArchives.layer, ReleaseSets.layer)),
 							Layer.provideMerge(RefPublication.layer),
 							Layer.provideMerge(TagSigning.layer),
 							Layer.provideMerge(Layer.merge(PreparationWriter.layer, ReleaseCommits.layer)),

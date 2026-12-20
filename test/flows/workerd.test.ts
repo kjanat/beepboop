@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Effect } from 'effect';
 import { capture } from '@/tooling/runtime.ts';
 
-test('Beepboop resolves action refs, translates RPC errors and cancels registration in Workerd', async () => {
+test('Beepboop verifies archives, resolves action refs, translates RPC errors and cancels registration in Workerd', async () => {
 	const built = await Bun.build({
 		entrypoints: [join(import.meta.dir, '../fixtures/workerd/worker.ts')],
 		target: 'browser',
@@ -25,6 +25,8 @@ test('Beepboop resolves action refs, translates RPC errors and cancels registrat
 	};
 	expect(responses).toEqual([
 		{ kind: 'action-ref', status: 200, body: 'actions/checkout@v7' },
+		{ kind: 'archive', status: 200, body: 'archive-1.0.0.crate' },
+		{ kind: 'redirect', status: 200, body: 'Registry redirected the download of redirect-1.0.0.crate' },
 		{
 			kind: 'precondition',
 			status: 422,
