@@ -2264,21 +2264,34 @@ test('a uv build that writes no distribution fails the package', async () => {
 	]);
 }, 60_000);
 
-test('the publish runtime spawns the native tools and fails when a required publication does not publish', async () => {
-	const { repository, begun } = await released({ main: [core] });
+test('job auth uses the job token once and reports a rejected publish without retrying a stored token', async () => {
+	const { repository, api, begun } = await released({ main: [core] }, { ...cargoLayout, secrets: {} });
+	await grantWrite(api, repository, 'cargo', 'lint-core');
+	await storeWriteToken(api, 'cargo', 'core', ['lint-core']);
 	const { execution, identity } = started(begun, 'main');
 	const bin = join(target, 'bin');
 	mkdirSync(bin);
-	fakeCargo(bin, '', ' ');
+	fakeCargo(
+		bin,
+		`\
+if [[ "$1" == publish ]]; then
+  if [[ "$CARGO_REGISTRY_TOKEN" == job-token ]]; then echo job; else echo other; fi >> "$TARGET/attempts"
+fi
+`,
+		' ',
+	);
 	const result = await silenced(() =>
 		withIdentity(world, identity, () => Effect.runPromise(Effect.result(main)), {
 			PATH: `${bin}:${process.env.PATH}`,
+			REGISTRY_AUTH: 'job',
+			CARGO_REGISTRY_TOKEN: 'job-token',
 			TARGET: target,
 			RUNNER_TEMP: target,
 			EXECUTION_ID: execution.id,
 			SERVICE_ORIGIN: world.env.APPLICATION_ORIGIN,
 		})
 	);
+	expect(readFileSync(join(target, 'attempts'), 'utf8')).toBe('job\n');
 	expect(result._tag === 'Failure' && result.failure.message).toBe(
 		`\
 1 required publication did not publish:

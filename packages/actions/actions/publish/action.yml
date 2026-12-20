@@ -6,6 +6,12 @@ inputs:
   execution-id:
     description: Execution ID from dispatch. Defaults to the execution set by actions/begin
     required: false
+  registry-auth:
+    description: >-
+      Use auto to request an available stored token for each npm or crates.io package.
+      Use job to skip automatic token selection and use authentication configured in the job,
+      including trusted publishing. Explicit credential-env mappings take precedence in either mode.
+    default: auto
   credential-env:
     description: >-
       JSON object mapping environment variable names to granted credential aliases.
@@ -27,6 +33,7 @@ runs:
       shell: bash
       env:
         REPOSITORY_PRIVATE: ${{ toJSON(github.event.repository.private) }}
+        REGISTRY_AUTH: ${{ inputs.registry-auth }}
         CREDENTIAL_ENV: ${{ inputs.credential-env }}
         DEPRECATED_CREDENTIALS: ${{ inputs.credentials }}
         NPM_TARBALLS: ${{ inputs.npm-tarballs }}

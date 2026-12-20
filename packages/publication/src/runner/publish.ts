@@ -20,6 +20,7 @@ import { terminate } from '@/host/process.ts';
 import { mask } from '@/host/workflow-commands.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { attemptWith, awaitWith, errorMessage, failWith } from '@/kernel/errors/refusal.ts';
+import { decodeWith } from '@/kernel/schema/decode.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { re2, splitFields } from '@/kernel/text/re2.ts';
@@ -42,6 +43,7 @@ export interface Command {
 }
 export interface Runner<E> {
 	executionId: string;
+	registryAuth?: 'auto' | 'job';
 	credentials: Record<string, string>;
 	provenance: boolean;
 	tarballs?: string;
@@ -307,8 +309,11 @@ export function commandEnvironment(
 	return { ...env, ...mapped };
 }
 
+const credentialValues = (response: unknown) =>
+	decodeWith(secretValues, response, () => runnerFailure('Beepboop returned an invalid credentials response'));
+
 export const publicationEnvironment = Effect.fnUntraced(function*<E>(
-	runner: Pick<Runner<E>, 'executionId' | 'credentials' | 'call'>,
+	runner: Pick<Runner<E>, 'executionId' | 'registryAuth' | 'credentials' | 'call'>,
 	pkg: Pick<LedgerPackage, 'manager' | 'purl'>,
 ) {
 	const variables = registryVariables[pkg.manager];
@@ -320,7 +325,7 @@ export const publicationEnvironment = Effect.fnUntraced(function*<E>(
 	const env: Record<string, string> = {};
 	if (aliases.length) {
 		const granted = yield* runner.call(publishRunnerPaths.credentials, { executionId: runner.executionId, aliases });
-		const values = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
+		const values = yield* credentialValues(granted);
 		for (const value of Object.values(values)) yield* mask(value);
 		for (const [name, alias] of mappings) {
 			const value = values[alias];
@@ -329,14 +334,14 @@ export const publicationEnvironment = Effect.fnUntraced(function*<E>(
 		}
 	}
 	// Each claim can have a different token, even within the same registry.
-	if (pkg.manager !== 'pypi' && !variables.some(name => env[name] !== undefined)) {
+	if (runner.registryAuth !== 'job' && pkg.manager !== 'pypi' && !variables.some(name => env[name] !== undefined)) {
 		const granted = yield* runner.call(publishRunnerPaths.credentials, {
 			executionId: runner.executionId,
 			aliases: [],
 			purl: pkg.purl,
 			registryToken: true,
 		});
-		const { token, bootstrap } = yield* Effect.fromResult(attempt(() => decodeSync(secretValues, granted)));
+		const { token, bootstrap } = yield* credentialValues(granted);
 		const value = token ?? bootstrap;
 		if (value) {
 			yield* mask(value);

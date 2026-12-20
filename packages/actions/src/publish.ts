@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { Clock, Effect, Schema } from 'effect';
 import type { Environment, Invalid } from '@/actions/protocol.ts';
-import { attempt, executionIdFrom, required } from '@/actions/protocol.ts';
+import { attempt, executionIdFrom, fail, required } from '@/actions/protocol.ts';
 import { call, serviceOrigin } from '@/actions/session.ts';
 import { githubSecretNamePattern } from '@/domain/credential-names.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
@@ -28,11 +28,14 @@ export const main: Effect.Effect<void, Invalid | RunnerFailure> = Effect.gen(fun
 	const executionId = yield* Effect.fromResult(
 		required({ EXECUTION_ID: executionIdFrom(environment) }, 'EXECUTION_ID'),
 	);
+	const registryAuth = environment.REGISTRY_AUTH || 'auto';
+	if (registryAuth !== 'auto' && registryAuth !== 'job') return yield* fail('registry-auth must be auto or job');
 	const mapping = yield* Effect.fromResult(
 		attempt(() => decodeSync(credentialEnvironment, JSON.parse(credentialEnvironmentInput(environment)))),
 	);
 	const entries = yield* publishPackages({
 		executionId,
+		registryAuth,
 		credentials: mapping,
 		provenance: publicRepository(environment.REPOSITORY_PRIVATE),
 		...(environment.NPM_TARBALLS ? { tarballs: environment.NPM_TARBALLS } : {}),
