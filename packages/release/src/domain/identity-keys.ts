@@ -336,10 +336,16 @@ export function managedReleaseForObservedTag(execution: Execution, parent: Execu
 		&& parent.version === execution.version;
 }
 
-export function sameReleaseEvent(
-	left: Pick<Execution, 'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha'>,
-	right: Pick<Execution, 'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha'>,
-): boolean {
+type ReleaseEvent = Pick<Execution, 'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha' | 'changelogCorrection'>;
+
+function releaseEventSource(event: ReleaseEvent): string {
+	// The correction changes what the release publishes, while its declared producers keep their original SHA.
+	return event.trigger.kind === 'release' && event.changelogCorrection?.head === event.sourceSha
+		? event.trigger.sourceSha
+		: event.sourceSha;
+}
+
+export function sameReleaseEvent(left: ReleaseEvent, right: ReleaseEvent): boolean {
 	return left.repositoryId === right.repositoryId && sameExecutionTrigger(left.trigger, right.trigger)
-		&& left.sourceSha === right.sourceSha && left.configurationSha === right.configurationSha;
+		&& releaseEventSource(left) === releaseEventSource(right) && left.configurationSha === right.configurationSha;
 }

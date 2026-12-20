@@ -208,17 +208,25 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.attempts > 0 && !execution.runId && run.display_title !== expectedRunTitle(execution)) {
 						return yield* precondition('Dispatch correlation mismatch');
 					}
+					const bound = yield* bindTagDependency(execution, identity, checked);
+					const dependencies = yield* Effect.forEach(bound.dependencies, id => executions.get(id), {
+						concurrency: 'unbounded',
+					});
+					if (!dependenciesReady(bound, dependencies)) {
+						return yield* precondition('Execution dependencies have not succeeded');
+					}
+					const resolvedInputs = yield* resolveInputs(bound, dependencies);
 					const rules = execution.configuration.streams[execution.stream]?.versionFiles;
 					const continuedRun = execution.runHeadSha === run.head_sha
 						&& execution.changelogCorrection?.head === execution.sourceSha;
 					const pendingCorrection = execution.changelogCorrection !== undefined
 						&& execution.changelogCorrection.head !== execution.sourceSha;
-					const repair = execution.operation === releaseOperation && !continuedRun
+					const repair = execution.trigger.kind === 'release' && execution.operation === releaseOperation && !continuedRun
 							&& rules?.some(rule => rule.format === 'keep-a-changelog')
 							&& (identity.runAttempt === 1 || pendingCorrection) && identity.event === 'workflow_dispatch'
 							&& refNamespace(identity.ref) === 'heads' && identity.actorId === (yield* gateway.botIdentity).id
 						? yield* commits.reconcileChangelog(
-							{ ...execution, runId: identity.runId, runAttempt: identity.runAttempt },
+							{ ...bound, runId: identity.runId, runAttempt: identity.runAttempt },
 							run.head_sha,
 							token,
 							checkDeadline,
@@ -234,18 +242,10 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 							}`,
 						);
 					}
-					const source = repair ?? execution;
+					const source = repair ?? bound;
 					const draft = repair ? yield* releases.draft(source) : source.draftRelease;
-					const bound = yield* bindTagDependency({ ...source, draftRelease: draft }, identity, checked);
-					const dependencies = yield* Effect.forEach(bound.dependencies, id => executions.get(id), {
-						concurrency: 'unbounded',
-					});
-					if (!dependenciesReady(bound, dependencies)) {
-						return yield* precondition('Execution dependencies have not succeeded');
-					}
-					const resolvedInputs = yield* resolveInputs(bound, dependencies);
 					const next: Execution = inState({
-						...settleRun(bound, classifyRun(run)),
+						...settleRun({ ...source, draftRelease: draft }, classifyRun(run)),
 						resolvedInputs,
 
 						runId: identity.runId,

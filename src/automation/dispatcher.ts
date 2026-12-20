@@ -134,6 +134,12 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				) return yield* precondition(moved);
 				const changelog = yield* commits.changelogRepair(execution, token);
 				if (changelog.reason) return yield* new ChangelogRefusal(changelog.reason);
+				if ((run || execution.supersededRuns?.length || execution.workflowSha) && changelog.edits.length) {
+					const paths = changelog.edits.map(edit => edit.path).join(', ');
+					return yield* new ChangelogRefusal(
+						`The previous workflow ran before the release changelog correction for ${paths}.`,
+					);
+				}
 				if (run !== null && execution.trigger.kind === 'observed' && run.conclusion === 'success') {
 					return yield* precondition(
 						`Workflow run ${run.id} succeeded, so it has no failed jobs to re-run. Fix the reported problem and re-run the workflow on GitHub`,

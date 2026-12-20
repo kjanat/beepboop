@@ -24,7 +24,6 @@ export interface RefHead {
 interface ChangelogRepair {
 	edits: Edit[];
 	reason?: string;
-	invalid?: true;
 }
 
 function moved(execution: Execution, head: RefHead): string {
@@ -206,16 +205,14 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						return {
 							...repair,
 							reason: `${context}. The changelog is missing at one of these commits.`,
-							invalid: true,
 						};
 					}
 					const result = reconcilePreparedChangelog(before, selected, version);
 					if (Result.isFailure(result)) {
-						return { ...repair, reason: `${context}. ${result.failure.message}.`, invalid: true };
+						return { ...repair, reason: `${context}. ${result.failure.message}.` };
 					}
 					if (result.success === selected) continue;
 					repair.edits.push({ path, before: selected, after: result.success });
-					repair.reason ??= `${context}. Start a new release execution to apply the changelog correction.`;
 				}
 				return repair;
 			});
@@ -230,7 +227,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				if (
 					execution.trigger.kind !== 'release' || operation !== releaseOperation || releaseSet || !version
 					|| execution.recoveryTag || execution.supersededRuns?.length || execution.workflowSha
-					|| execution.artifacts.length || execution.resolvedInputs?.length
+					|| execution.artifacts.length
 					|| execution.publications.some(publication => publication.outcome === 'succeeded')
 				) {
 					return undefined;
@@ -263,9 +260,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						)
 					) return undefined;
 					const repair = yield* changelogRepair({ ...execution, sourceSha: base }, token);
-					if (repair.invalid) {
-						return yield* precondition(repair.reason ?? 'The release changelog could not be corrected');
-					}
+					if (repair.reason) return yield* precondition(repair.reason);
 					if (
 						!repair.edits.length
 						|| comparison?.files.some(file => !repair.edits.some(edit => edit.path === file.filename))
