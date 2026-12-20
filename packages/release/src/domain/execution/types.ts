@@ -99,6 +99,7 @@ export type DelegatedPreparation = PreparationProgress & {
 };
 export type Preparation = ManagedPreparation | DelegatedPreparation;
 export interface ReleaseStarted {
+	preparationId?: ExecutionId;
 	ownerMerge?: OwnerMerge;
 	via: ReleaseStartedOrigin;
 	actor: Actor;

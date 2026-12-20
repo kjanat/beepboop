@@ -10,6 +10,7 @@ import { approvalRequest, retiredStates, undispatchedStates } from '@/domain/exe
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
+import { autoMergeSchema } from '@/domain/preparation-result.ts';
 import { outcomes } from '@/domain/publication-outcomes.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { parseRecoveryAction, recoveryActions } from '@/domain/recovery-actions.ts';
@@ -106,16 +107,21 @@ export const executionView = mutableStruct({
 	reason: Schema.optional(Schema.String),
 	approvalRequest: Schema.optional(approvalRequest),
 	approvedBy: Schema.optional(Schema.Literals(executionApprovers)),
-	started: Schema.optional(
-		mutableStruct({ via: releaseStartedOriginSchema, force: Schema.optional(Schema.Literal(true)) }),
-	),
+	started: Schema.optional(mutableStruct({
+		via: releaseStartedOriginSchema,
+		force: Schema.optional(Schema.Literal(true)),
+		preparationId: Schema.optional(executionIdentifier),
+	})),
 	gateFindings: Schema.optional(gateFindings),
 	runId: Schema.optional(Schema.Finite),
 	runUrl: Schema.optional(Schema.String),
 	releaseUrl: Schema.optional(Schema.String),
 	workflowFile: Schema.optional(Schema.String),
 	changelogPreparationId: Schema.optional(executionIdentifier),
-	preparationResult: Schema.optional(mutableStruct(preparationResultFields)),
+	preparationResult: Schema.optional(mutableStruct({
+		...preparationResultFields,
+		autoMerge: Schema.optional(Schema.Union([autoMergeSchema, mutableStruct({ state: Schema.Literal('pending') })])),
+	})),
 	publications: mutableArray(executionPublicationView),
 	requiredPublications: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 });

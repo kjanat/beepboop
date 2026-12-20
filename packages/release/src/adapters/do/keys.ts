@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
+import { streamNameSchema } from '@/domain/stream-name.ts';
 import { inboxEvent, pullRequestMerged } from '@/github/webhooks.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -51,7 +52,10 @@ const inboxEntry = mutableStruct({
 			merge: pullRequestMerged,
 			scope: Schema.optional(Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0))),
 		}),
-		mutableStruct({ kind: Schema.Literal('version-committed') }),
+		mutableStruct({
+			kind: Schema.Literal('version-committed'),
+			stream: Schema.optional(streamNameSchema),
+		}),
 	]),
 	attempts: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 	due: Schema.Finite,

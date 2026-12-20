@@ -277,9 +277,9 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ repositoryId, deliveryId: id },
 		);
 	}
-	releaseStopped(repositoryId: number, stream: StreamName, version: string): Promise<boolean> {
+	releaseStopped(repositoryId: number, stream: StreamName, version: string, head?: string): Promise<boolean> {
 		return this.run(
-			ExecutionControl.use(control => control.releaseStopped(repositoryId, stream, version)),
+			ExecutionControl.use(control => control.releaseStopped(repositoryId, stream, version, head)),
 			'coordinator.releaseStopped',
 			{ stream, version },
 		);
