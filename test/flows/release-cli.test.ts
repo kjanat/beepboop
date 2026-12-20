@@ -1633,7 +1633,7 @@ test('a fresh release source with new Unreleased notes needs changelog review be
 	const repository = await cliStarts();
 	const path = 'CHANGELOG.md';
 	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
-	if (configuration === null) throw new Error('Missing stream configuration');
+	if (configuration === undefined) throw new Error('Missing stream configuration');
 	const config = decodeSync(
 		looseStruct({ streams: looseStruct({ main: looseStruct({}) }) }),
 		JSON.parse(configuration),
