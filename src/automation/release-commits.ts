@@ -267,14 +267,13 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				) {
 					return undefined;
 				}
-				const base = changelogCorrection?.base ?? branch.sha;
+				const checkpoint = changelogCorrection && (branch.sha === changelogCorrection.base
+						|| (yield* versionKept({ ...execution, sourceSha: changelogCorrection.head }, branch.sha)))
+					? changelogCorrection
+					: undefined;
+				const base = checkpoint?.base ?? branch.sha;
 				let edits: Edit[] = [];
-				if (changelogCorrection) {
-					if (
-						branch.sha !== base
-						&& !(yield* versionKept({ ...execution, sourceSha: changelogCorrection.head }, branch.sha))
-					) return undefined;
-				} else {
+				if (!checkpoint) {
 					const rules = execution.configuration.streams[stream]?.versionFiles ?? [];
 					const changed = new Set<string>();
 					for (const [from, to] of [[sourceSha, runHead], [runHead, base]] as const) {
@@ -307,8 +306,10 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				}
 				return {
 					repository: { id: repositoryId, name: repository, defaultBranch: current.defaultBranch },
+					branchSha: branch.sha,
 					base,
 					edits,
+					head: checkpoint?.head,
 				};
 			});
 			const reconcileChangelog = Effect.fnUntraced(function*(
@@ -319,28 +320,54 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 			) {
 				const plan = yield* planChangelogCorrection(execution, runHead, token);
 				if (!plan) return undefined;
-				const { repository, base, edits } = plan;
-				if (yield* executions.releaseStopped(execution)) return yield* precondition('The release was cancelled');
-				yield* checkDeadline;
-				const checkpoint = (head: string) =>
-					executions.put({ ...execution, runHeadSha: runHead, changelogCorrection: { base, head } }, [], checkDeadline);
-				const corrected = !edits.length && !execution.changelogCorrection
-					? yield* checkpoint(base).pipe(Effect.as(base))
-					: (yield* commitVersion(
-						gateway,
-						{ repository, sha: base },
-						`chore(release): reconcile changelog for ${execution.version}`,
-						edits,
-						execution.changelogCorrection?.head,
-						checkpoint,
-					)).head;
-				return {
-					...execution,
-					sourceSha: corrected,
-					runHeadSha: runHead,
-					changelogCorrection: { base, head: corrected },
-					draftRelease: undefined,
-				};
+				let recorded = execution.changelogCorrection;
+				const apply = Effect.fnUntraced(function*({ repository, base, edits, head: prepared }: typeof plan) {
+					if (yield* executions.releaseStopped(execution)) return yield* precondition('The release was cancelled');
+					yield* checkDeadline;
+					const checkpoint = Effect.fnUntraced(function*(head: string) {
+						const correction = { base, head };
+						yield* executions.put(
+							{ ...execution, runHeadSha: runHead, changelogCorrection: correction },
+							[],
+							checkDeadline,
+						);
+						recorded = correction;
+					});
+					const corrected = !edits.length && !prepared
+						? yield* checkpoint(base).pipe(Effect.as(base))
+						: (yield* commitVersion(
+							gateway,
+							{ repository, sha: base },
+							`chore(release): reconcile changelog for ${execution.version}`,
+							edits,
+							prepared,
+							checkpoint,
+						)).head;
+					return {
+						...execution,
+						sourceSha: corrected,
+						runHeadSha: runHead,
+						changelogCorrection: { base, head: corrected },
+						draftRelease: undefined,
+					};
+				});
+				let current = plan;
+				for (;;) {
+					const result = yield* Effect.result(apply(current));
+					if (Result.isSuccess(result)) return result.success;
+					if (!recorded || Result.isFailure(yield* Effect.result(checkDeadline))) return yield* result.failure;
+					// Only replan if the branch actually moved while applying the correction.
+					const latest = yield* head(execution, token).pipe(Effect.catch(() => Effect.undefined));
+					if (!latest || latest.sha === current.branchSha) return yield* result.failure;
+					const retry = yield* planChangelogCorrection(
+						{ ...execution, runHeadSha: runHead, changelogCorrection: recorded },
+						runHead,
+						token,
+						latest,
+					);
+					if (!retry) return yield* result.failure;
+					current = retry;
+				}
 			});
 			return ReleaseCommits.of({
 				changelogRepair,

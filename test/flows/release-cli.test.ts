@@ -1752,6 +1752,8 @@ test.each([
 	let moved = stale.sha;
 	let dispatchRetries = 0;
 	let failChangelogRead = false;
+	const writeRaceNotes = ['- At the last moment', '- One more note before the correction lands'];
+	let advancesAtWrite = 0;
 	let failCorrectionPush = downstream;
 	let failCorrectedDraft = downstream;
 	if (movesDuringDispatch || throttled) {
@@ -1760,6 +1762,17 @@ test.each([
 			if (failChangelogRead && request.method === 'GET' && pathName.endsWith(`/contents/${path}`)) {
 				failChangelogRead = false;
 				return Response.json({ message: 'Changelog read blocked' }, { status: 403 });
+			}
+			if (
+				throttled && advancesAtWrite < writeRaceNotes.length && request.method === 'PATCH'
+				&& pathName.includes('/git/refs/')
+			) {
+				const added = writeRaceNotes.slice(0, ++advancesAtWrite);
+				world.github.push(
+					repository,
+					{ [path]: withNotes(['- Second fix', ...added].join('\n\n')) },
+					'Add a final note',
+				);
 			}
 			if (failCorrectionPush && moved !== stale.sha && request.method === 'PATCH' && pathName.includes('/git/refs/')) {
 				failCorrectionPush = false;
@@ -1900,7 +1913,13 @@ test.each([
 	const corrected = world.github.head(repository);
 	expect(corrected === latest).toBe(adopted === true);
 	expect(world.github.file(repository, path, corrected)).toBe(
-		notes(downstream ? '- Second fix\n\n- Late fix\n\n- Last fix' : '- Second fix'),
+		notes(
+			downstream
+				? '- Second fix\n\n- Late fix\n\n- Last fix'
+				: throttled
+				? ['- Second fix', ...writeRaceNotes].join('\n\n')
+				: '- Second fix',
+		),
 	);
 	if (downstream) {
 		expect(world.github.file(repository, secondary, corrected)).toBe(notes('- Already filed in the release'));
