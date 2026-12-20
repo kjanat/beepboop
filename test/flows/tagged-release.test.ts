@@ -1056,6 +1056,85 @@ test('setup merge records why expired and registry credentials cannot get genera
 	]));
 });
 
+test.each(
+	[
+		['rotation', true],
+		['different generation', false],
+		['vacant at merge', false],
+		['legacy without reuse evidence', true],
+		['legacy with reuse evidence', false],
+	] as const,
+)('ordinary setup grant honors the reviewed credential binding (%s)', async (state, granted) => {
+	const repository = lintRepository();
+	const api = bearer(world, await world.cliSession());
+	const alias = 'ordinary-token';
+	const legacy = state.startsWith('legacy');
+	await world.sealCredential(alias);
+	if (!legacy) {
+		world.db.sqlite.run('INSERT INTO credential_alias_generations(alias,generation) VALUES(?,?)', [alias, 'reviewed']);
+	}
+	const initial = await discoverSetup(api, repository.name);
+	const stream = one(initial.choices.streams.filter(entry => entry.name === 'lint'), 'lint');
+	const crates = one((stream.operations ?? []).filter(entry => entry.name === 'crates'), 'crates');
+	crates.credentials = { BUILD_TOKEN: alias };
+	const plan = await previewSetup(api, repository.name, initial.choices);
+	expect(plan.credentialBindings).toEqual({ [alias]: legacy ? null : 'reviewed' });
+	expect((await applySetup(api, repository.name, plan, plan.choices)).status).toBe(200);
+	const pull = one(repository.pulls, 'setup PR');
+	expect(pull.body).toContain('beepboop:approval:');
+	if (legacy) {
+		world.db.sqlite.run("UPDATE setup_documents SET document=json_remove(document,'$.credentialBindings')");
+		pull.body = pull.body.replace(/\n\n<!-- beepboop:approval:[a-f0-9]+ -->/, '');
+	}
+	const rotate = () =>
+		world.run(
+			withAutomation(service => service.vault().replace(alias, 'new value', { kind: 'admin', subject: 'test' })),
+		);
+	if (state === 'rotation') await rotate();
+	if (state === 'different generation' || state === 'legacy with reuse evidence') {
+		world.db.sqlite.run(
+			'INSERT INTO credential_alias_generations(alias,generation) VALUES(?,?) ON CONFLICT(alias) DO UPDATE SET generation=excluded.generation',
+			[alias, 'different'],
+		);
+	}
+	if (state === 'vacant at merge') world.db.sqlite.run('DELETE FROM credentials WHERE alias=?', [alias]);
+	const merged = world.github.merge(repository, pull.number);
+	await world.webhook('pull_request', {
+		action: 'closed',
+		pull_request: {
+			number: pull.number,
+			merged: true,
+			merge_commit_sha: merged.sha,
+			user: { id: botId },
+			merged_by: { id: ownerId, login: 'octo' },
+			body: pull.body,
+			head: { ref: pull.head.ref, sha: pull.head.sha, repo: { id: repository.id } },
+			base: { repo: { id: repository.id } },
+		},
+		repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
+	});
+	await world.wait(2_000);
+	const grants = () => world.run(withAutomation(service => service.grants.list({ repositoryId: repository.id })));
+	if (granted) {
+		expect(await grants()).toMatchObject([{
+			alias,
+			operation: 'crates',
+			workflow: 'publish-crates.yml',
+			ref: 'refs/heads/master',
+		}]);
+	} else {
+		expect(await grants()).toEqual([]);
+		if (state === 'vacant at merge') {
+			await rotate();
+			await world.wait(65_000);
+			expect(await grants()).toEqual([]);
+		} else {
+			const notices = world.db.sqlite.query("SELECT target FROM audit WHERE action='grant.review'").all();
+			expect(notices.some(notice => text(notice, 'target').includes('does not match the reviewed setup'))).toBe(true);
+		}
+	}
+});
+
 test('setup preview requires a token scoped to the packages still awaiting first publication', async () => {
 	const repository = lintRepository();
 	const api = bearer(world, await world.cliSession());

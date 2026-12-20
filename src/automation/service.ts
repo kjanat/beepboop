@@ -12,6 +12,7 @@ import {
 } from '@/automation/setup-proposal-maintenance.ts';
 import { openSetupPull, setupMerge, setupStatus } from '@/automation/setup-proposal-pull-requests.ts';
 import {
+	hasSetupApprovals,
 	legacyApprovals,
 	missingApprovals,
 	pinLegacySetup,
@@ -287,10 +288,7 @@ export class AutomationService {
 		return {
 			request: this.dependencies.transport,
 			supportsBootstrap: this.gateway.supportsBootstrap,
-			bootstrapCredential: alias =>
-				this.credentials.head(alias).pipe(
-					Effect.map(credential => credential.version === null ? undefined : credential),
-				),
+			credentialHead: alias => this.credentials.head(alias),
 			newActionsSettingsReader: this.gateway.actionsSettingsReaderFactory(repository.name, repository.id),
 			cargoToken: (file, secrets) => this.vault().setupCargoToken(repository.id, file, secrets),
 		};
@@ -457,10 +455,11 @@ export class AutomationService {
 						const saved = yield* this.setupDocument(repository.id);
 						if (
 							saved?.head === pull.head.sha && saved.url === `https://github.com/${repository.name}/pull/${pull.number}`
-							&& !saved.revisioned && saved.approvedBootstrap === undefined
-							&& saved.choices?.streams.some(stream => stream.bootstrap?.length)
+							&& saved.choices && !hasSetupApprovals(saved)
 						) {
-							const approvedBootstrap = legacyApprovals(saved, repository, pull.body);
+							const approvedBootstrap = !saved.revisioned && saved.approvedBootstrap === undefined
+								? legacyApprovals(saved, repository, pull.body)
+								: saved.approvedBootstrap;
 							revision = yield* pinLegacySetup(this.setupDocuments, repository.id, { ...saved, approvedBootstrap });
 						}
 					}
@@ -548,7 +547,7 @@ export class AutomationService {
 			if (
 				merge.revision
 					? !saved || (saved.url && saved.url !== url)
-					: saved?.revisioned && saved.approvedBootstrap?.length
+					: saved?.revisioned && hasSetupApprovals(saved)
 			) {
 				yield* this.store.audit(
 					beepboopActor,
@@ -666,8 +665,7 @@ export class AutomationService {
 					},
 					{
 						...this.publishingAccess(repository),
-						bootstrapCredential: alias =>
-							Effect.succeed(alias === scope.alias && checked.version !== null ? checked : undefined),
+						credentialHead: alias => Effect.succeed(alias === scope.alias ? checked : undefined),
 					},
 					[scope],
 				);
@@ -718,6 +716,17 @@ export class AutomationService {
 						}
 						const checked = yield* this.credentials.head(alias);
 						if (checked.version === null) continue;
+						const bindings = saved.credentialBindings;
+						const generation = bindings && Object.hasOwn(bindings, alias) ? bindings[alias] : undefined;
+						if ((bindings && generation === undefined) || checked.generation !== (generation ?? null)) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								'The active credential does not match the reviewed setup. Review the workflow and grant access again.',
+							);
+							continue;
+						}
 						if (credentialExpired(checked.policy ?? undefined, yield* Clock.currentTimeMillis)) {
 							yield* reviewGrant(
 								stream.name,

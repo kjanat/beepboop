@@ -38,7 +38,8 @@ export const bootstrapOffers = Effect.fnUntraced(function*(
 				const alias = selection?.alias ?? registryAliases[manager];
 				const missingNames = missing.map(pkg => pkg.name);
 				const now = yield* Clock.currentTimeMillis;
-				const credential = access.bootstrapCredential ? yield* access.bootstrapCredential(alias) : undefined;
+				const head = access.credentialHead ? yield* access.credentialHead(alias) : undefined;
+				const credential = head?.version === null ? undefined : head;
 				const policy = credential?.policy ?? undefined;
 				const problem = !credential ? 'missing' : credentialExpired(policy, now)
 					? 'expired'

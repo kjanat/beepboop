@@ -27,6 +27,10 @@ export function setupRevision(body: string, branch: string, head: string) {
 	return proposal?.includes('<!-- beepboop:approval:') ? revisionKey(branch, head, proposal) : Effect.undefined;
 }
 
+export function hasSetupApprovals(document: SetupDocument | undefined): boolean {
+	return !!document?.approvedBootstrap?.length || !!Object.keys(document?.credentialBindings ?? {}).length;
+}
+
 // Stage the immutable approval before GitHub can display it, even for a newly created PR.
 export function stageSetup(
 	store: SetupDocumentStore,
@@ -37,13 +41,14 @@ export function stageSetup(
 ) {
 	return Effect.fnUntraced(function*(body: string, head: string, url?: string) {
 		// Removing a previously offered grant also needs a revision while the prior row is still current.
-		if (!document.approvedBootstrap?.length && !previous?.approvedBootstrap?.length) return body;
+		if (!hasSetupApprovals(document) && !hasSetupApprovals(previous)) return body;
 		const snapshot = encodeSetupDocumentForStorage({
 			head,
 			url,
 			choices: document.choices,
 			edits: document.edits,
 			approvedBootstrap: document.approvedBootstrap,
+			credentialBindings: document.credentialBindings,
 		});
 		const marker = yield* digest(snapshot);
 		const proposal = `${body.trimEnd()}\n\n<!-- beepboop:approval:${marker} -->`;

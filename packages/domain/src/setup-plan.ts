@@ -16,7 +16,14 @@ import { publishWhenSchema, versionLandingSchema, versionPrMergeSchema } from '@
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { versionSourceWrittenAsTextSchema } from '@/domain/version-tags.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { mapped, mutableArray, mutableStruct, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
+import {
+	mapped,
+	mutableArray,
+	mutableRecord,
+	mutableStruct,
+	safeDecode,
+	schemaIssues,
+} from '@/kernel/schema/structs.ts';
 
 const publication = publicationSchema({
 	publication: 'Invalid package publication',
@@ -42,8 +49,11 @@ const actionReleaseOffer = mutableStruct({
 	missing: strings,
 	commands: Schema.String,
 });
+// null is an alias with no reuse history, whether or not a value has been stored yet.
+export const setupCredentialBindings = mutableRecord(Schema.String, Schema.NullOr(Schema.String));
 export const setupPlan = mutableStruct({
 	actionReleaseOffer: Schema.optional(actionReleaseOffer),
+	credentialBindings: Schema.optional(setupCredentialBindings),
 	bootstrapOffers: Schema.optional(mutableArray(mutableStruct({
 		...setupBootstrap.fields,
 		stream: streamNameSchema,

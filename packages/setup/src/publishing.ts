@@ -20,8 +20,9 @@ import { trustedPublisher } from '@/publication/setup/crates.ts';
 export interface PublishingAccess {
 	request: Fetcher;
 	supportsBootstrap?(revision: string): Effect.Effect<boolean, DomainError>;
-	bootstrapCredential?(alias: string): Effect.Effect<
+	credentialHead?(alias: string): Effect.Effect<
 		{
+			version: number | null;
 			policy: CredentialPolicy | null;
 			generation: string | null;
 		} | undefined,
