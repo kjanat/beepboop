@@ -289,6 +289,8 @@ Your shell configuration must run `compinit` after that directory joins
 
 ## Configure repository releases
 
+See [Release automation](automation.md) for the setup and publication flow.
+
 Run `beepboop adopt` in a checkout to set up its releases. The CLI reads the
 GitHub repository from the `origin` remote, enrolls it, prints the proposal and
 opens or refreshes the setup PR. When stdin is a terminal it asks once before it
