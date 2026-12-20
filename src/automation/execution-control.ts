@@ -72,6 +72,7 @@ import { canResumeSuccessfulExecution } from '@/release/domain/execution-facts.t
 import { releaseEventId } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
+import { landsByCommit } from '@/release/domain/preparation-request.ts';
 import { canCancelRelease } from '@/release/domain/summaries.ts';
 import { AlarmPlanner, reconcileInterval } from '@/release/services/coordinator/alarm-planner.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
@@ -97,6 +98,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 		repositoryId: number,
 		stream: StreamName,
 		version: string,
+		head?: string,
 	) => Effect.Effect<boolean, DomainError>;
 	readonly preparationVersions: (stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly preparationResults: (
@@ -490,10 +492,17 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 
 			return ExecutionControl.of({
 				execution: executions.stored,
-				releaseStopped: (repositoryId, stream, version) =>
-					storage.get(Keys.releaseStopped, versionScope(repositoryId, stream, version)).pipe(
-						Effect.map(holds => Boolean(holds?.length)),
-					),
+				releaseStopped: Effect.fnUntraced(function*(repositoryId, stream, version, head) {
+					const holds = yield* storage.get(Keys.releaseStopped, versionScope(repositoryId, stream, version));
+					if (holds?.length) return true;
+					if (!head) return false;
+					// The writer checkpoints the exact SHA before updating the branch. An
+					// early push must not create a second, unapproved release for that SHA.
+					return (yield* executions.all).some(run =>
+						run.stream === stream && run.version === version && run.preparation?.head === head
+						&& landsByCommit(run) && run.state !== 'succeeded'
+					);
+				}),
 				preparationVersions: stream =>
 					executions.all.pipe(
 						Effect.map(all => [
