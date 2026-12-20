@@ -10,15 +10,34 @@ const unreleasedHeading = '## [Unreleased]';
 const datedReleaseHeading = re2(/^## \[([^\]]+)\] - \d{4}-\d{2}-\d{2}(?: \[YANKED\])?$/);
 const unreleasedComparison = re2(/^(\/[^/]+\/[^/]+\/compare\/)(.+)\.\.\.HEAD$/);
 
-export function rotateKeepAChangelog(source: string, version: string, utcDate: string) {
-	const { children } = markdown.parse(source);
-	const headings = children.flatMap(node => {
+function releaseHeadings(source: string, children = markdown.parse(source).children) {
+	return children.flatMap(node => {
 		if (node.type !== 'heading' || node.depth !== 2) return [];
 		const start = node.position?.start.offset, end = node.position?.end.offset;
 		return start === undefined || end === undefined
 			? []
 			: [{ start, end, text: source.slice(start, end).trimEnd() }];
 	});
+}
+
+export function preparedChangelogProblem(prepared: string, selected: string, version: string): string | undefined {
+	if (selected === prepared) return undefined;
+	const checked = rotateKeepAChangelog(selected, version);
+	if (Result.isFailure(checked)) return checked.failure.message;
+	const unreleasedNotes = (source: string) => {
+		const [unreleased, previous] = releaseHeadings(source);
+		return unreleased?.text === unreleasedHeading && previous
+			? source.slice(unreleased.end, previous.start).replaceAll('\r\n', '\n').trim()
+			: undefined;
+	};
+	const current = unreleasedNotes(selected);
+	if (current && current !== unreleasedNotes(prepared)) return 'The Unreleased notes have changed since preparation';
+	return undefined;
+}
+
+export function rotateKeepAChangelog(source: string, version: string, utcDate?: string) {
+	const { children } = markdown.parse(source);
+	const headings = releaseHeadings(source, children);
 	const [unreleased, previous] = headings;
 	if (
 		unreleased?.text !== unreleasedHeading
@@ -69,6 +88,7 @@ export function rotateKeepAChangelog(source: string, version: string, utcDate: s
 	if (releaseLinks.length || matchingHeadings.length || compareVersions(version, priorVersion) <= 0) {
 		return Result.fail(precondition('The changelog already contains this version or a newer release'));
 	}
+	if (utcDate === undefined) return Result.fail(precondition(`The ${version} release section needs preparation`));
 
 	const lineEnding = source.slice(unreleased.end).startsWith('\r\n') ? '\r\n' : '\n';
 	const tag = tagPrefix + version;

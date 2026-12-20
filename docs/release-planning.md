@@ -215,6 +215,13 @@ a new release section dated on the UTC planning day, leaves an empty Unreleased
 section, and adds a comparison for the new version. It derives the repository
 URL and tag prefix from the existing comparison.
 
+If a later release attempt selects a different source commit and its Unreleased
+notes have changed since preparation, Beepboop pauses before dispatch. Review
+the changelog, move the notes that belong to this version into its existing
+section, and keep that section's date and comparison links. Leave Unreleased
+empty or restore its prepared contents. Commit the reviewed changelog and start
+the release from the new commit.
+
 For formatting-tolerant matches or versions mentioned throughout a text file,
 use `pattern` instead of `prefix` and `suffix`. The regular expression must
 capture the text to replace in a named `version` group. Every match is updated;

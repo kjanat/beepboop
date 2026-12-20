@@ -1629,6 +1629,88 @@ test('activity output stays out of JSON output', async () => {
 	expect(json.stderr.join('')).not.toContain('Planning');
 });
 
+test('a fresh release source with new Unreleased notes needs changelog review before dispatch', async () => {
+	const repository = await cliStarts();
+	const path = 'CHANGELOG.md';
+	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
+	if (configuration === null) throw new Error('Missing stream configuration');
+	const config = decodeSync(
+		looseStruct({ streams: looseStruct({ main: looseStruct({}) }) }),
+		JSON.parse(configuration),
+	);
+	config.streams.main.versionFiles = [{ path, format: 'keep-a-changelog' }];
+	const original = `\
+# Changelog
+
+## [Unreleased]
+
+- First fix
+
+## [1.0.0] - 2026-01-01
+
+[Unreleased]: https://github.com/octo/widget/compare/v1.0.0...HEAD
+`;
+	const configured = world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify(config),
+		[path]: original,
+	}, 'Manage the changelog');
+	passChecks(repository, configured.sha);
+	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	const started = await run(['release', 'patch', '--repository', repository.name, '--json', '--yes']);
+	expect([started.exitCode, started.stderr]).toEqual([0, []]);
+	await world.wait(16_000);
+	const prepared = world.github.head(repository);
+	const changelog = world.github.file(repository, path, prepared);
+	if (!changelog) throw new Error('Missing prepared changelog');
+	expect(changelog).toMatch(/## \[1\.0\.1\] - \d{4}-\d{2}-\d{2}\n\n- First fix/);
+	const push = async (sha: string) => {
+		passChecks(repository, sha);
+		expect((await world.push(repository)).status).toBe(202);
+		await world.wait(16_000);
+	};
+	await push(prepared);
+	const firstRun = repository.runs.find(entry => entry.path === '.github/workflows/publish.yml');
+	if (!firstRun) throw new Error('The prepared release did not dispatch');
+	const id = firstRun.inputs.beepboop_execution_id;
+	if (!id) throw new Error('Missing release execution ID');
+	const fail = async () => {
+		firstRun.status = 'completed';
+		firstRun.conclusion = 'failure';
+		await world.workflowRun(repository, firstRun, 'failure', 'workflow_dispatch');
+		await world.wait(16_000);
+	};
+	await fail();
+	const api = bearer(world, token);
+	expect((await api('/api/executions/recover', { id, recovery: 'retry' })).status).toBe(200);
+	expect(firstRun.attempt).toBe(2);
+	await fail();
+
+	const stale = world.github.push(repository, {
+		[path]: changelog.replace('## [Unreleased]', '## [Unreleased]\n\n- Second fix'),
+	}, 'Fix a second bug after preparation');
+	const approve = async (sha: string) => {
+		await push(sha);
+		const execution = (await releaseExecutions()).find(entry => entry.sourceSha === sha);
+		if (!execution) throw new Error(`Missing release for ${sha}`);
+		expect((await api('/api/executions/publish', { id: execution.id, sourceSha: sha })).status).toBe(200);
+		await world.wait(16_000);
+	};
+	await approve(stale.sha);
+	const blocked = (await releaseExecutions()).find(execution => execution.sourceSha === stale.sha);
+	expect(blocked?.state).toBe('failed');
+	for (const value of [prepared, stale.sha, path, 'existing section']) expect(blocked?.reason).toContain(value);
+	expect(repository.runs.some(entry => entry.inputs.beepboop_execution_id === blocked?.id)).toBe(false);
+
+	const reviewed = world.github.push(repository, {
+		[path]: changelog.replace('- First fix', '- First fix\n- Second fix'),
+	}, 'Move both fixes into the release notes');
+	await approve(reviewed.sha);
+	expect(
+		repository.runs.some(entry => entry.path === '.github/workflows/publish.yml' && entry.headSha === reviewed.sha),
+	)
+		.toBe(true);
+}, 60_000);
+
 test('release help explains the flow, and the command list keeps the one-line description', async () => {
 	const help = await app.execute(['release', '--help'], { isTTY: false, env: {} });
 	const text = help.stdout.join('').replace(/\s+/g, ' ');

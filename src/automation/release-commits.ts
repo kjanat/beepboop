@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
+import { preparedChangelogProblem } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -34,6 +35,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 		observedRef?: string,
 	) => Effect.Effect<RefHead | undefined, DomainError>;
 	readonly recoveryTagProblem: (execution: Execution, token: string) => Effect.Effect<string | undefined, DomainError>;
+	readonly changelogProblem: (execution: Execution, token: string) => Effect.Effect<string | undefined, DomainError>;
 	readonly moved: (
 		execution: Execution,
 		token: string,
@@ -121,7 +123,47 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				}
 				return undefined;
 			});
+			const changelogProblem = Effect.fnUntraced(function*(execution: Execution, token: string) {
+				const { operation, releaseSet, sourceSha, repository, stream, version } = execution;
+				if (
+					!version || (operation !== releaseOperation && !releaseSet) || operation === prepareOperation
+					|| execution.trigger.kind === 'backfill' || execution.recoveryTag
+				) return undefined;
+				const group = releaseSet?.group ?? 'release';
+				const rules = execution.configuration.streams[stream]?.versionFiles?.filter(rule =>
+					rule.format === 'keep-a-changelog'
+				);
+				if (!rules?.length) return undefined;
+				const preparations = (yield* executions.all).filter(candidate =>
+					candidate.stream === stream && candidate.state === 'succeeded' && candidate.preparation?.result
+					&& (releaseSet ? candidate.id === releaseSet.preparationId : candidate.version === version)
+				).sort((a, b) => b.createdAt - a.createdAt);
+				for (const { path, group: ruleGroup } of rules) {
+					const prepared = preparations.find(candidate => {
+						const plan = candidate.preparation?.plan;
+						if (!plan) return false;
+						const implicitGroup = plan._tag === 'Release'
+							? 'release'
+							: plan.groups.length === 1
+							? plan.groups[0]?.id
+							: undefined;
+						return (ruleGroup ?? implicitGroup) === group && plan.edits.some(edit => edit.path === path);
+					})?.preparation?.result;
+					if (!prepared || prepared.head === sourceSha) continue;
+					const before = yield* gateway.file(repository, path, prepared.head, token);
+					const selected = yield* gateway.file(repository, path, sourceSha, token);
+					const problem = before === null || selected === null
+						? 'The changelog is missing at one of these commits'
+						: preparedChangelogProblem(before, selected, version);
+					if (problem) {
+						return `Review ${path} for ${version}: prepared commit ${prepared.head}, selected source ${sourceSha}. `
+							+ `${problem}. Move the notes that belong to ${version} into its existing section. Leave Unreleased empty or as it was at preparation, commit the changelog, and start the release again.`;
+					}
+				}
+				return undefined;
+			});
 			return ReleaseCommits.of({
+				changelogProblem,
 				recoveryTagProblem,
 				contains,
 				head,

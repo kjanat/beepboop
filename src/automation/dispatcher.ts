@@ -126,6 +126,8 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					moved
 					&& !(run !== null && run.head_sha === execution.sourceSha && (yield* refs.versionTagged(execution)))
 				) return yield* precondition(moved);
+				const changelog = yield* commits.changelogProblem(execution, token);
+				if (changelog) return yield* precondition(changelog);
 				if (run !== null && execution.trigger.kind === 'observed' && run.conclusion === 'success') {
 					return yield* precondition(
 						`Workflow run ${run.id} succeeded, so it has no failed jobs to re-run. Fix the reported problem and re-run the workflow on GitHub`,
@@ -285,7 +287,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						)
 					) return;
 				}
-				const reason = yield* commits.moved(execution, token);
+				const reason = (yield* commits.moved(execution, token)) ?? (yield* commits.changelogProblem(execution, token));
 				if (reason) {
 					yield* executions.put(inState({ ...execution, reason }, 'failed'));
 					return;
