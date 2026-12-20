@@ -299,23 +299,16 @@ export class PushReleaseStarts {
 				// Skip a stopped version without interrupting discovery of other streams.
 				// Enqueue rechecks the stop under the lock in case cancellation races discovery.
 				if (yield* this.ports.releaseStopped(repository.id, name, version)) continue;
-				// Once admitted, the release owns this version until publication settles.
-				// A later edit to a version file must not move it to the new HEAD.
-				const releases = yield* this.ports.releaseExecutions(repository.id, name, version);
-				if (
-					releases.some(run =>
-						run.trigger.kind === 'release' && !run.releaseSet
-						&& (activeStates.includes(run.state) || run.state === 'uncertain')
-					)
-				) continue;
 				const { started, merge, held, snapshot } = yield* this.releaseSource(
 					repository,
 					name,
 					stream,
 					version,
 					packages,
-					releases,
 				);
+				// Once admitted, the release owns this version until publication settles.
+				// A later edit to a version file must not move it to the new HEAD.
+				if (held === 'publishing') continue;
 				const plan = yield* planRelease(
 					snapshot,
 					repository.inventory,
@@ -370,14 +363,14 @@ export class PushReleaseStarts {
 					})
 				);
 				const prior = yield* this.ports.execution(repository.id, created.id);
-				if (prior && !(held && acceptsOwnerMerge(prior, started?.started))) continue;
+				if (prior && !(held === 'prepared' && acceptsOwnerMerge(prior, started?.started))) continue;
 				setupMerge ??= (yield* this.ports.setupMerge(repository)) ?? null;
 				if (setupMerge?.sha === plan.sourceSha && !setupMerge.startsReleases) continue;
 				const reclaimed = reclaims.length ? reclaiming(created, reclaims) : created;
 				const releaseExecution = releaseExecutionApprovedByThePush(reclaimed, {
 					startedPreparation: started?.started,
 					mergedVersionPr: merge !== undefined,
-					preparedCommitStillHoldsTheRelease: held !== undefined,
+					preparedCommitStillHoldsTheRelease: held === 'prepared',
 					publishWhen: stream.release.publishWhen,
 				});
 				yield* this.ports.audit(beepboopActor, 'execution.push', releaseExecution.id);
@@ -442,26 +435,26 @@ export class PushReleaseStarts {
 		stream: Stream,
 		version: string,
 		packages: Package[],
-		previous?: Execution[],
 	): Effect.Effect<
 		{
 			snapshot: Snapshot;
 			started: { sha: string; started: ReleaseStarted } | undefined;
 			merge: string | undefined;
-			held: Snapshot | undefined;
+			held: 'prepared' | 'publishing' | undefined;
 		},
 		DomainError
 	> {
 		return Effect.gen({ self: this }, function*() {
 			const started = yield* this.startedPreparation(repository, name, version, repository.sha);
 			const merge = started ? undefined : yield* this.mergedPreparation(repository, name, version, repository.sha);
-			const releaseExecutions = previous ?? (yield* this.ports.releaseExecutions(repository.id, name, version));
+			const releaseExecutions = yield* this.ports.releaseExecutions(repository.id, name, version);
 			const prepared = started?.sha ?? merge;
 			const retired = preparedCommitHasARetiredReleaseExecution(releaseExecutions, prepared);
-			const held = prepared === undefined || retired
+			const preparedSnapshot = prepared === undefined || retired
 				? undefined
 				: yield* this.releaseHeld(repository, stream, packages, prepared);
-			const snapshot = held ?? (yield* this.versionCommit(repository, name, stream, releaseExecutions, packages))
+			const snapshot = preparedSnapshot
+				?? (yield* this.versionCommit(repository, name, stream, releaseExecutions, packages))
 				?? (yield* repositorySnapshot(
 					this.ports.gateway,
 					repository.name,
@@ -469,7 +462,16 @@ export class PushReleaseStarts {
 					repository.sha,
 					(stream.versionFiles ?? []).map(rule => rule.path),
 				));
-			return { snapshot, started, merge, held };
+			const publishing = releaseExecutions.some(run =>
+				run.trigger.kind === 'release' && !run.releaseSet
+				&& (activeStates.includes(run.state) || run.state === 'uncertain')
+			);
+			return {
+				snapshot,
+				started,
+				merge,
+				held: publishing ? 'publishing' : preparedSnapshot ? 'prepared' : undefined,
+			} as const;
 		});
 	}
 	tagClaims(
