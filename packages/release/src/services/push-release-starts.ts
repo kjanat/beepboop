@@ -80,6 +80,7 @@ export interface PushReleaseStartPorts {
 		repositoryId: number,
 		stream: StreamName,
 		version: string,
+		head?: string,
 	) => Effect.Effect<boolean, DomainError>;
 	readonly preparationVersions: (repositoryId: number, stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly releaseExecutions: (
@@ -120,13 +121,11 @@ export class PushReleaseStarts {
 				const onFailure = (error: DomainError) =>
 					logFailure('started-preparation.failed', error, { repository: repository.name, stream, url: result.url });
 				if (result.kind === 'commit') {
-					if (
-						yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target).pipe(
-							recover(error => onFailure(error).pipe(Effect.as(false))),
-						)
-					) {
-						return { sha: result.head, started };
-					}
+					if (result.head === target) return { sha: result.head, started };
+					const landed = yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target).pipe(
+						recover(error => onFailure(error).pipe(Effect.as(false))),
+					);
+					if (landed) return { sha: result.head, started };
 					continue;
 				}
 				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'start').pipe(
@@ -297,7 +296,10 @@ export class PushReleaseStarts {
 				if (!version || manifestProblems(repository.inventory, packages).length) continue;
 				// Skip a stopped version without interrupting discovery of other streams.
 				// Enqueue rechecks the stop under the lock in case cancellation races discovery.
-				if (yield* this.ports.releaseStopped(repository.id, name, version)) continue;
+				const direct = stream.prepare.versionLands === 'via-direct-commit';
+				if (yield* this.ports.releaseStopped(repository.id, name, version, direct ? repository.sha : undefined)) {
+					continue;
+				}
 				const { started, merge, held, snapshot } = yield* this.releaseSource(
 					repository,
 					name,

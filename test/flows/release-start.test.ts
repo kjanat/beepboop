@@ -575,6 +575,19 @@ for (const via of ['cli', 'dashboard'] as const) {
 	});
 }
 
+test('a managed version commit advances without waiting for a push delivery', async () => {
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
+	await release(api, repository.id);
+	await world.wait(16_000);
+	const head = world.github.head(repository);
+	passChecks(repository, head);
+	await world.wait(60_000);
+	const [releaseExecution, ...more] = await releaseExecutions(api);
+	expect(more).toEqual([]);
+	expect(releaseExecution).toMatchObject({ sourceSha: head, approvedBy: 'start', started: { via: 'cli' } });
+	expect(repository.runs).toHaveLength(1);
+});
+
 test('a protected default branch stops a commit bump with a reason and opens no PR', async () => {
 	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
 	repository.protectedBranches.add(repository.defaultBranch);

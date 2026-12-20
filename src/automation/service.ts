@@ -44,7 +44,7 @@ import { countSchema, decode, record } from '@/domain/parsing/schema-result.ts';
 import { fromJson, fromSync } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { decodeRequest, precondition } from '@/domain/problems/domain-error.ts';
+import { decodeRequest, precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import type { Access, ReadyRepository } from '@/domain/repository.ts';
 import { requireReady } from '@/domain/repository.ts';
@@ -505,7 +505,16 @@ export class AutomationService {
 			}
 			if (event.kind === 'push' || event.kind === 'version-committed') {
 				if (event.kind === 'push' && event.ref !== `refs/heads/${repository.defaultBranch}`) return;
-				yield* this.catalog.refresh(repository.name, repository.id);
+				const refreshed = yield* this.catalog.refresh(repository.name, repository.id);
+				if (event.kind === 'version-committed') {
+					// Discovery records registry outages as warnings. Keep this commit in
+					// the inbox retry schedule until the stream's registries answer.
+					const unchecked = refreshed.diagnostics.find(entry =>
+						entry.code === 'release-unchecked' && entry.subject?.kind === 'stream'
+						&& entry.subject.name === event.stream
+					);
+					if (unchecked) return yield* upstream('registry', unchecked.message);
+				}
 				return;
 			}
 			const { action, run } = event;
