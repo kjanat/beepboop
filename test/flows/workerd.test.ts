@@ -26,7 +26,7 @@ test('Beepboop verifies archives, resolves action refs, translates RPC errors an
 	expect(responses).toEqual([
 		{ kind: 'action-ref', status: 200, body: 'actions/checkout@v7' },
 		{ kind: 'archive', status: 200, body: 'archive-1.0.0.crate' },
-		{ kind: 'redirect', status: 200, body: 'Registry redirected the download of redirect-1.0.0.crate' },
+		{ kind: 'redirect', status: 200, body: 'redirect-1.0.0.crate' },
 		{
 			kind: 'precondition',
 			status: 422,

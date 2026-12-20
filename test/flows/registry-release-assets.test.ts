@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { begin, configuredOperationNamed, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { durableObjectState } from '@root/test/support/do-storage.ts';
 import { one } from '@root/test/support/lists.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { editableConfiguration, publishWorkflow } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -13,7 +14,7 @@ import { requireReady } from '@/domain/repository.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { releaseSchema } from '@/github/resources.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
-import { registryReleaseAsset } from '@/publication/registries/release-asset.ts';
+import { maxArchiveBytes, registryReleaseAsset } from '@/publication/registries/release-asset.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import { executionId } from '@/release/domain/identity-keys.ts';
 import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
@@ -27,7 +28,7 @@ const asset = 'widget-1.0.0.tgz';
 const bytes = 'published widget';
 const digest = (body: string | Uint8Array) => 'sha256:' + new Bun.CryptoHasher('sha256').update(body).digest('hex');
 
-async function release(names = ['widget'], artifact?: Uint8Array) {
+async function release(names = ['widget'], artifact?: Uint8Array, downloadError?: Error) {
 	const packages = names.map(name => 'pkg:npm/' + name);
 	const config = editableConfiguration();
 	config.streams.main.packages = packages;
@@ -107,6 +108,7 @@ async function release(names = ['widget'], artifact?: Uint8Array) {
 		if (!url.pathname.includes('/-/')) return world.npm.handle(request);
 		const filename = url.pathname.split('/').at(-1) ?? '';
 		downloads.push(filename);
+		if (downloadError) throw downloadError;
 		const content = files.get(filename);
 		return content === undefined ? new Response(null, { status: 404 }) : new Response(content);
 	});
@@ -134,6 +136,7 @@ async function release(names = ['widget'], artifact?: Uint8Array) {
 			});
 		}
 		if (artifact && new URL(request.url).pathname.endsWith('/actions/artifacts/501/zip')) {
+			if (downloadError) throw downloadError;
 			return new Response(new Uint8Array(artifact));
 		}
 		const response = await world.github.handle(request);
@@ -227,6 +230,31 @@ test('a permanently missing archive expires on the consumer with an actionable r
 	await world.wait(10 * 60_000);
 	expect(downloads).toHaveLength(count);
 });
+
+test.each(['registry', 'artifact'])(
+	'a %s download failure retains only safe diagnostics through expiry',
+	async source => {
+		const error = new TypeError('fetch failed https://storage.test/archive?sig=private-signature', {
+			cause: Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }),
+		});
+		const { consumer } = await release(['widget'], source === 'artifact' ? new Uint8Array([1]) : undefined, error);
+		const logged = loggedErrors();
+		await world.wait(20_000);
+		const pending = await consumer();
+		expect(pending?.archives?.[0]?.observation).toContain('ECONNRESET');
+		world.advance(10 * 60_000);
+		await world.wait(1);
+		const failed = await consumer();
+		expect(failed?.reason).toMatch(/Timed out.*ECONNRESET/);
+		const events = logged.events();
+		expect(events).toContainEqual(expect.objectContaining({
+			event: 'release.archive-transfer-failed',
+			archive: asset,
+			cause: expect.stringContaining('ECONNRESET'),
+		}));
+		expect(JSON.stringify([events, pending, failed])).not.toContain('private-signature');
+	},
+);
 
 test.each([bytes, 'other build'])('a declared package artifact must match the npm publication (%s)', async body => {
 	const artifact = zip({ [asset]: Buffer.from(body) });
@@ -328,7 +356,7 @@ test('release assets require one upstream publisher and a dispatched GitHub dest
 test('Cargo archive verification uses the registry checksum and the same GitHub digest', async () => {
 	const bytes = 'published crate';
 	const checksum = new Bun.CryptoHasher('sha256').update(bytes).digest('hex');
-	const download = (digest: string) =>
+	const download = (digest: string, response = new Response(bytes)) =>
 		Effect.runPromise(
 			registryReleaseAsset(
 				{
@@ -342,7 +370,7 @@ test('Cargo archive verification uses the registry checksum and the same GitHub 
 				},
 				async url => {
 					expect(String(url)).toBe('https://static.crates.io/crates/widget/widget-1.0.0.crate');
-					return new Response(bytes);
+					return response;
 				},
 			),
 		);
@@ -350,4 +378,12 @@ test('Cargo archive verification uses the registry checksum and the same GitHub 
 	expect(asset?.name).toBe('widget-1.0.0.crate');
 	expect(asset?.digest).toBe('sha256:' + checksum);
 	await expect(download('0'.repeat(64))).rejects.toThrow();
+	const over = new Uint8Array(maxArchiveBytes + 1);
+	await expect(download(checksum, new Response(over))).rejects.toThrow('received at least 8388609 bytes');
+	await expect(download(checksum, new Response(over, { headers: { 'content-length': '9437184' } })))
+		.rejects.toThrow('registry reported 9437184 bytes');
+	const cause = new Error('socket closed during transfer');
+	const broken = new Response(new ReadableStream<Uint8Array>({ start: controller => controller.error(cause) }));
+	const failure = await download(checksum, broken).catch((error: unknown) => error);
+	expect(failure).toMatchObject({ detail: cause.message, cause });
 });

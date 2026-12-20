@@ -4,6 +4,7 @@ import { selectorKey } from '@/domain/package-identity.ts';
 import { fromPromise, fromSync, retryable } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { logFailure } from '@/domain/problems/failure-log.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
 import { uploadReleaseAsset } from '@/github/releases.ts';
@@ -287,10 +288,18 @@ export class ReleaseArchives extends Context.Service<ReleaseArchives, {
 							delete check.observation;
 							continue;
 						}
-						check.observation = result._tag === 'Failure' ? result.failure.message : 'Registry returned HTTP 404';
-						if (result._tag === 'Failure' && !retryable(result.failure)) {
-							failure = check.observation;
-							break;
+						if (result._tag === 'Failure') {
+							const error = result.failure;
+							yield* logFailure('release.archive-transfer-failed', error, { executionId: id, archive: check.name });
+							check.observation = error.problem.code === 'upstream' && error.detail && error.detail !== error.message
+								? `${error.message} (${error.detail})`
+								: error.message;
+							if (!retryable(error)) {
+								failure = check.observation;
+								break;
+							}
+						} else {
+							check.observation = 'Registry returned HTTP 404';
 						}
 						check.nextCheck = Math.min(at + pollInterval, check.deadline);
 					}

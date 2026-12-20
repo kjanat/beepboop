@@ -1,7 +1,8 @@
 import { Effect } from 'effect';
 import { selectorKey } from '@/domain/package-identity.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
-import { DomainError, precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { downloadFailure } from '@/domain/problems/download.ts';
 import { releaseArchive } from '@/domain/release-archives.ts';
 import { bareSemverPattern } from '@/domain/semver.ts';
 import { base64 } from '@/kernel/crypto/base64.ts';
@@ -12,6 +13,10 @@ import type { Publication } from '@/publication/domain/publication.ts';
 
 // Limit Worker memory during transfer.
 export const maxArchiveBytes = 8 * 1024 * 1024;
+
+function oversized(filename: string, size: string) {
+	return precondition(`${filename} exceeds the 8 MiB release asset limit (${size} bytes)`);
+}
 
 export const publicationArchive = Effect.fnUntraced(function*(publication: Publication) {
 	const { manager, name, version, digest } = publication;
@@ -29,7 +34,7 @@ export const verifiedArchive = Effect.fnUntraced(function*(
 ) {
 	const { filename, algorithm, digest } = archive;
 	if (content.byteLength > maxArchiveBytes) {
-		return yield* precondition(`${filename} exceeds the 8 MiB release asset limit`);
+		return yield* oversized(filename, String(content.byteLength));
 	}
 	const sha = yield* fromPromise(() => sha256Hex(content));
 	const integrity = algorithm === 'sha256' ? sha : yield* fromPromise(async () => {
@@ -44,30 +49,29 @@ export const registryReleaseAsset = Effect.fn('registryReleaseAsset')(
 	function*(publication: Publication, request: Fetcher) {
 		const archive = yield* publicationArchive(publication);
 		const { filename, url } = archive;
+		const failure = (cause: unknown) =>
+			downloadFailure(cause, upstream('registry', `Could not download ${filename} from the registry`));
 		const response = yield* Effect.tryPromise({
-			try: signal =>
-				request(url, { redirect: 'manual', signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) }),
-			catch: cause => new DomainError({
-				problem: { code: 'upstream', service: 'registry', retryable: true },
-				message: `Could not download ${filename} from the registry`,
-				cause,
-			}),
+			try: signal => request(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]) }),
+			catch: failure,
 		});
-		if (!response.ok || response.redirected) {
+		if (!response.ok) {
 			const body = response.body;
 			if (body) yield* cancelStream(() => body.cancel());
-			if (response.redirected || (response.status >= 300 && response.status < 400)) {
-				return yield* precondition(`Registry redirected the download of ${filename}`);
-			}
+			// A missing archive leaves the consumer waiting for its next coordinator alarm.
 			if (response.status === 404) return undefined;
 			return yield* upstream('registry', `Downloading ${filename} returned HTTP ${response.status}`);
 		}
 		const content = yield* boundedBytes(response, maxArchiveBytes).pipe(
-			Effect.mapError(error =>
-				error._tag === 'BodyTooLarge'
-					? precondition(`${filename} exceeds the 8 MiB release asset limit`)
-					: upstream('registry', `Could not read ${filename}`)
-			),
+			Effect.mapError(error => {
+				if (error._tag === 'ResponseReadError') return failure(error.cause);
+				// Stop at the limit instead of consuming an unbounded stream to measure it.
+				const length = Number(response.headers.get('content-length'));
+				const size = Number.isSafeInteger(length) && length > error.maxBytes
+					? `registry reported ${length}`
+					: `received at least ${error.maxBytes + 1}`;
+				return oversized(filename, size);
+			}),
 		);
 		return yield* verifiedArchive(archive, content);
 	},
