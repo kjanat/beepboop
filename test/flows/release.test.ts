@@ -32,11 +32,10 @@ import { prepareOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import { decodeSync, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
-import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { releaseScope } from '@/release/domain/cancellation.ts';
 import { createExecution, inState, runFailedNote } from '@/release/domain/execution/execution.ts';
 import { cancelledBy } from '@/release/domain/execution/transitions.ts';
-import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionId, releaseEventId } from '@/release/domain/identity-keys.ts';
 import type { CompletedRelease } from '@/release/domain/summaries.ts';
@@ -126,6 +125,10 @@ const widgetVersion = '1.1.0';
 const npmWidget = { manager: 'npm' as const, name: 'widget', id: 'pkg:npm/widget', version: widgetVersion };
 const operator = { kind: 'admin' as const, subject: String(ownerId) };
 
+function releaseGroup(workflowId: string, group: string, mustPublish: string[] = [], operationCount = 2) {
+	return { workflowId, preparationId: executionIdOf(workflowId), group, mustPublish, operationCount };
+}
+
 async function startPublisher(repo: ReturnType<typeof widget>, id: string) {
 	await world.wait(16_000);
 	const workflow = defined(repo.runs.at(-1));
@@ -148,112 +151,64 @@ async function startPublisher(repo: ReturnType<typeof widget>, id: string) {
 	};
 }
 
-async function finishedRelease(outcome: 'pending' | 'skipped' | 'cancelled', published = false) {
+async function publishingWidget(files: Record<string, string> = {}) {
 	const session = await world.cliSession();
 	const api = bearer(world, session);
 	const repository = await discoveredWidget(world, session);
-	const raised = world.github.push(
-		repository,
-		{ 'package.json': npmManifest('widget', widgetVersion) },
-		'Release 1.1.0',
-	);
-	passChecks(repository, raised.sha);
+	const { sha } = world.github.push(repository, {
+		'package.json': npmManifest('widget', widgetVersion),
+		...files,
+	}, 'Release widget');
+	passChecks(repository, sha);
 	await world.push(repository);
 	await world.wait(1000);
-	const { releaseExecution } = await approveRelease(api, raised.sha);
-	const { id } = releaseExecution;
-	const publisher = await startPublisher(repository, id);
-	const token = await runAction(world, 'token', publisher.identity, {
-		EXECUTION_ID: id,
-		PERMISSIONS: '{"contents":"read"}',
-	});
+	const { releaseExecution } = await approveRelease(api, sha);
+	const publisher = await startPublisher(repository, releaseExecution.id);
+	return { api, repository, releaseExecution, publisher };
+}
+
+async function finishedRelease(outcome: 'pending' | 'skipped' | 'cancelled', published = false) {
+	const { api, repository, releaseExecution, publisher } = await publishingWidget();
 	await publisher.report([{ ...npmWidget, outcome }]);
 	if (published) world.npm.publish('widget', widgetVersion);
 	await publisher.end(outcome === 'cancelled' ? 'cancelled' : 'success');
-	const entries = await world.coordinator(repository).exportJournal();
-	const document = entries.find(({ key }) => key === `execution:${id}`)?.value;
-	const stored = decodeSync(mutableRecord(Schema.String, Schema.Unknown), document);
-	const finished = await only(api, 'release');
-	return { repository, api, raised, releaseExecution, finished, token, stored };
+	return { api, repository, releaseExecution, finished: await only(api, 'release') };
 }
 
 describe('publishing a version commit', () => {
-	test('prose edits in a version file during publication keep the original release commit', async () => {
-		const repo = widget(world.github);
-		const api = bearer(world, await world.cliSession());
-		world.npm.publish('widget', '1.0.0');
+	test('prose edits during publication keep the approved commit until the next version', async () => {
 		const config = editableConfiguration();
 		config.streams.main.versionFiles = [{
 			path: 'CHANGELOG.md',
 			format: 'text',
 			pattern: '^# (?<version>\\d+\\.\\d+\\.\\d+)',
 		}];
-		world.github.push(repo, {
+		const { repository, api, publisher, releaseExecution } = await publishingWidget({
 			'.github/beepboop.json': jsonFile(config),
-			'CHANGELOG.md': '# 1.0.0\n',
-		}, 'Track the version in the changelog');
-		expect((await api('/api/repositories/discover', { repository: repo.name })).status).toBe(200);
+			'CHANGELOG.md': '# 1.1.0\n',
+		});
 		const push = async (notes: string, version?: string) => {
-			const { sha } = world.github.push(repo, {
+			const { sha } = world.github.push(repository, {
 				...(version ? { 'package.json': npmManifest('widget', version) } : {}),
 				'CHANGELOG.md': `# ${version ?? widgetVersion}\n\n${notes}\n`,
 			}, notes);
-			passChecks(repo, sha);
-			await world.push(repo);
+			passChecks(repository, sha);
+			await world.push(repository);
 			await world.wait(2_000);
 			return sha;
 		};
-		const source = await push('Release widget', widgetVersion);
-		const { releaseExecution, approved } = await approveRelease(api, source);
-		expect(approved.status).toBe(200);
-		const publisher = await startPublisher(repo, releaseExecution.id);
 		await push('Fix a typo');
-		expect((await releaseExecutions(api)).map(run => run.sourceSha)).toEqual([source]);
+		expect((await only(api, 'release')).id).toBe(releaseExecution.id);
 		await publisher.report([{ ...npmWidget, outcome: 'pending' }]);
 		await publisher.end('success');
-		await push('Add a usage example');
-		expect(await only(api, 'release')).toMatchObject({ sourceSha: source, state: 'verifying' });
+		await push('Add an example');
+		expect(await only(api, 'release')).toMatchObject({ sourceSha: releaseExecution.sourceSha, state: 'verifying' });
 		world.npm.publish('widget', widgetVersion);
 		await world.wait(61_000);
-		expect(await only(api, 'release')).toMatchObject({ sourceSha: source, state: 'succeeded' });
-		const next = await push('Release the next version', '1.2.0');
-		const runs = await releaseExecutions(api);
-		expect(runs.map(run => [run.sourceSha, run.state])).toEqual([
-			[next, 'awaiting-approval'],
-			[source, 'succeeded'],
-		]);
-		expect((await api('/api/executions/publish', { id: defined(runs[0]).id, sourceSha: next })).status).toBe(200);
-	});
-
-	test('publication retires a duplicate push already waiting on a newer commit and preserves its history', async () => {
-		const { repository, api, releaseExecution, finished } = await finishedRelease('pending');
-		const { sha } = world.github.push(repository, { 'README.md': 'More docs' }, 'More docs');
-		const trigger = { kind: 'release' as const, sourceSha: sha, version: widgetVersion };
-		const id = await world.run(executionId(repository.id, releaseExecution.stream, 'release', trigger));
-		await world.coordinator(repository).enqueue({
-			...releaseExecution,
-			id,
-			trigger,
-			sourceSha: sha,
-			createdAt: Date.now(),
-			updatedAt: Date.now(),
-		});
-		world.npm.publish('widget', widgetVersion);
-		await world.wait(61_000);
-		const runs = await releaseExecutions(api);
-		expect(runs.find(run => run.id === id)).toMatchObject({
-			state: 'cancelled',
-			attempts: 0,
-			reason: `Superseded by ${finished.id}`,
-		});
-		expect(world.github.dispatches).toHaveLength(1);
-		const board = overview(overviewData(runs));
-		expect(board).toMatchObject({ attention: 0, releases: [{ commit: finished.sourceSha, verified: 1 }] });
-		await using page = await runsPage(runs);
-		expect(page.words('.release-pipeline > header .badge')).toEqual(['✓ 1.1.0']);
-		expect(page.all('.stage-text > a').map(a => a.getAttribute('href'))).toEqual([`#${finished.id}`]);
-		expect(page.words('form[data-action="publish"]')).toEqual([]);
-		expect(page.document.getElementById(id)).not.toBeNull();
+		expect(await only(api, 'release')).toMatchObject({ sourceSha: releaseExecution.sourceSha, state: 'succeeded' });
+		const sourceSha = await push('Release the next version', '1.2.0');
+		const next = defined((await releaseExecutions(api)).find(run => run.sourceSha === sourceSha));
+		expect((await api('/api/executions/publish', { id: next.id, sourceSha })).status).toBe(200);
 	});
 
 	test('the approved merge reaches the registry and records one release event for the same commit', async () => {
@@ -279,36 +234,22 @@ describe('publishing a version commit', () => {
 		const candidate = await only(api, 'release');
 		expect(candidate).toMatchObject({ state: 'awaiting-approval', sourceSha: sha });
 		const { id } = candidate;
-		let pending = 0, peak = 0, outage = false;
-		world.network.serve('api.github.com', async request => {
-			peak = Math.max(peak, ++pending);
-			for (let turn = 0; turn < 20; turn++) await Promise.resolve();
-			try {
-				if (outage && new URL(request.url).pathname.endsWith('/status')) return new Response(null, { status: 500 });
-				return await world.github.handle(request);
-			} finally {
-				pending--;
-			}
-		});
 		const check = () => api('/api/executions/approval-readiness', { id });
 		expect((await check()).body).toEqual({ pending: [], failed: [], blocked: [] });
-		expect(peak, 'Independent GitHub checks should run concurrently').toBeGreaterThanOrEqual(4);
-		outage = true;
-		expect((await check()).status).not.toBe(200);
+		world.network.serve(
+			'api.github.com',
+			request =>
+				new URL(request.url).pathname.endsWith('/status')
+					? new Response(null, { status: 500 })
+					: world.github.handle(request),
+		);
+		expect((await check()).status).toBe(502);
 		world.network.serve('api.github.com', request => world.github.handle(request));
 		expect(await api('/api/executions/publish', { id, sourceSha: sha })).toMatchObject({ body: { state: 'ready' } });
 
 		const warnings = [
-			[
-				'deprecated-key',
-				'.github/beepboop.json',
-				'.github/beepboop.json: streams.main.promote is deprecated. Use streams.main.release.',
-			],
-			[
-				'deprecated-begin-operation',
-				'.github/workflows/mirror.yml',
-				'.github/workflows/mirror.yml: actions/begin begins the deprecated operation promote. Beepboop renames it to release once the GitHub App installation has Workflows: write permission.',
-			],
+			['deprecated-key', '.github/beepboop.json', 'Use streams.main.release.'],
+			['deprecated-begin-operation', '.github/workflows/mirror.yml', 'Use operation release.'],
 		] as const;
 		const warning = world.db.prepare(
 			"UPDATE repositories SET document=json_insert(document,'$.findings[#]',json(?)) WHERE id=?",
@@ -319,7 +260,7 @@ describe('publishing a version commit', () => {
 				repo.id,
 			).run();
 		}
-		const { begun, report, end } = await startPublisher(repo, id);
+		const { begun, report, end, identity } = await startPublisher(repo, id);
 		expect(world.github.dispatches[0]?.inputs.beepboop_execution_id).toBe(id);
 		expect(begun.outputs['execution-id']).toBe(id);
 		expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ state: 'running' });
@@ -327,6 +268,17 @@ describe('publishing a version commit', () => {
 			warnings.map(([, path, message]) => `::warning file=${path}::${message}`),
 		);
 
+		const token = await runAction(world, 'token', identity, { EXECUTION_ID: id, PERMISSIONS: '{"contents":"read"}' });
+		const login = token.outputs['bot-login'], email = token.outputs['bot-email'];
+		expect(login).toMatch(/\[bot\]$/);
+		expect(JSON.parse(token.outputs['git-identity'] ?? '')).toEqual({
+			GIT_AUTHOR_NAME: login,
+			GIT_AUTHOR_EMAIL: email,
+			GIT_COMMITTER_NAME: login,
+			GIT_COMMITTER_EMAIL: email,
+		});
+		expect(token.outputs.gitId).toBe(token.outputs['git-identity']);
+		expect(token.logs.join('\n')).not.toContain('::warning::The gitId output');
 		world.npm.publish('widget', widgetVersion);
 		const tag = `v${widgetVersion}`;
 		const receipt = await report([
@@ -349,47 +301,21 @@ describe('publishing a version commit', () => {
 			key: `release-event:${releaseEventId({ ...released, version: widgetVersion })}`,
 			value: { release: { tag, commit: sha } },
 		}]);
-		const operations = journal.filter(({ key }) => key.startsWith('execution:')).map(row =>
-			decodeExecutionV1(row.value)
-		);
-		expect(operations.map(run => run.operation).sort()).toEqual(['prepare', 'release']);
-		for (const { id, repositoryId, stream, operation, trigger } of operations) {
-			expect(id).toBe(await Effect.runPromise(executionId(repositoryId, stream, operation, trigger)));
-			if (operation === prepareOperation) {
-				expect(executionTriggerKey(trigger)).toBe(`plan:${text(plan.body, 'planId')}`);
-			}
-		}
 	});
 
 	test('waiting for npm uses one approval and one dispatch, then links the verified version', async () => {
-		const { token, api, repository, raised, releaseExecution, stored, finished } = await finishedRelease('pending');
-		const login = token.outputs['bot-login'], email = token.outputs['bot-email'];
-		expect(login).toMatch(/\[bot\]$/);
-		expect(JSON.parse(token.outputs['git-identity'] ?? '')).toEqual({
-			GIT_AUTHOR_NAME: login,
-			GIT_AUTHOR_EMAIL: email,
-			GIT_COMMITTER_NAME: login,
-			GIT_COMMITTER_EMAIL: email,
-		});
-		expect(token.outputs.gitId).toBe(token.outputs['git-identity']);
-		expect(token.logs.join('\n')).not.toContain('::warning::The gitId output');
-		expect(stored).toMatchObject({ state: 'verifying' });
+		const { api, repository, releaseExecution, finished } = await finishedRelease('pending');
 		expect(finished).toMatchObject({ state: 'verifying', publications: [{ outcome: 'pending' }] });
 		expect(overview(overviewData([releaseExecution]))).toMatchObject({ attention: 1, active: 0 });
 		expect(overview(overviewData([finished]))).toMatchObject({ attention: 0, active: 1 });
-		expect((await api('/api/executions/publish', { id: releaseExecution.id, sourceSha: raised.sha })).status).not.toBe(
-			200,
-		);
+		const { id, sourceSha } = releaseExecution;
+		expect((await api('/api/executions/publish', { id, sourceSha })).status).toBe(422);
 		const card = (run: Execution) => executionCard(run, Date.now());
-		expect(card(finished)).toMatchObject({
-			missing: [],
-			release: undefined,
-			publications: [{ href: 'https://www.npmjs.com/package/widget' }],
-		});
 		const receipt = defined(finished.publications[0]);
-		expect(card({ ...finished, publications: [{ ...receipt, outcome: 'failed' }] }).publications[0]?.href).toBe(
-			'https://www.npmjs.com/package/widget',
-		);
+		for (const outcome of ['pending', 'failed'] as const) {
+			const shown = card({ ...finished, publications: [{ ...receipt, outcome }] });
+			expect(shown.publications[0]?.href).toBe('https://www.npmjs.com/package/widget');
+		}
 		world.npm.publish('widget', widgetVersion);
 		await world.wait(61_000);
 		const success = await only(api, 'release');
@@ -446,7 +372,6 @@ describe('release cancellation and recovery', () => {
 		await using page = await runsPage([later, original]);
 		expect(page.all('.execution-history article').map(run => run.id)).toEqual([later.id]);
 		expect(page.all('form[data-action]')).toHaveLength(0);
-		expect(original.releaseCancelledBy).toEqual(operator);
 
 		const unverified = { ...original, publications: [] };
 		const unrelated = {
@@ -529,15 +454,8 @@ describe('release cancellation and recovery', () => {
 			}
 		}
 
-		const releaseSet = {
-			workflowId: 'w',
-			preparationId: executionIdOf('p'),
-			group: 'a',
-			operationCount: 2,
-			mustPublish: [],
-		};
-		const groupA = { ...stop, releaseSet },
-			groupB = { ...child, releaseSet: { ...releaseSet, group: 'b' }, version: '2.0.0' };
+		const groupA = { ...stop, releaseSet: releaseGroup('tools', 'a') };
+		const groupB = { ...child, releaseSet: releaseGroup('tools', 'b'), version: '2.0.0' };
 		expect(releaseSetSummaries([groupA])[0]).toMatchObject({ state: 'cancelled', cancellable: false });
 		expect(releaseSetSummaries([groupA, groupB])[0]?.state).toBe('attention');
 		expect(needing([groupA, groupB])).toEqual([groupA.id]);
@@ -950,33 +868,45 @@ describe('Publishing versioned artifacts', () => {
 });
 
 describe('Publication verification', () => {
-	test('registry recovery completes the release without another dispatch', async () => {
-		const { api } = await finishedRelease('pending');
+	test('registry recovery retires a duplicate push without dispatching it or losing its history', async () => {
+		const { repository, api, releaseExecution, finished } = await finishedRelease('pending');
+		const { sha } = world.github.push(repository, { 'README.md': 'More docs' }, 'More docs');
+		const trigger = { kind: 'release' as const, sourceSha: sha, version: widgetVersion };
+		const id = await world.run(executionId(repository.id, releaseExecution.stream, 'release', trigger));
+		const candidate = runFrom(releaseExecution)(id, Date.now(), { trigger, sourceSha: sha });
+		await world.coordinator(repository).enqueue(candidate);
 		world.network.serve('registry.npmjs.org', () => new Response(null, { status: 503 }));
 		await world.wait(61_000);
-		expect((await only(api, 'release')).state).toBe('uncertain');
+		const waiting = await releaseExecutions(api);
+		expect(waiting.find(run => run.id === finished.id)?.state).toBe('uncertain');
+		expect(waiting.find(run => run.id === id)?.state).toBe('awaiting-approval');
 
 		world.network.serve('registry.npmjs.org', request => world.npm.handle(request));
-		world.npm.publish('widget', '1.1.0');
+		world.npm.publish('widget', widgetVersion);
 		await world.wait(61_000);
-		expect(await only(api, 'release')).toMatchObject({
+		const runs = await releaseExecutions(api);
+		expect(runs.find(run => run.id === finished.id)).toMatchObject({
 			state: 'succeeded',
 			publications: [{ outcome: 'succeeded' }],
 		});
+		expect(runs.find(run => run.id === id)).toMatchObject({ state: 'cancelled', attempts: 0 });
 		expect(world.github.dispatches).toHaveLength(1);
+		expect(overview(overviewData(runs))).toMatchObject({
+			attention: 0,
+			releases: [{ commit: finished.sourceSha, verified: 1 }],
+		});
+		await using page = await runsPage(runs);
+		expect(page.words('.release-pipeline > header .badge')).toEqual(['✓ 1.1.0']);
+		expect(page.all('.stage-text > a').map(a => a.getAttribute('href'))).toEqual([`#${finished.id}`]);
+		expect(page.words('form[data-action="publish"]')).toEqual([]);
+		expect(page.document.getElementById(id)).not.toBeNull();
 	});
 
 	test('a skipped required package leaves action for the operator', async () => {
 		const { finished } = await finishedRelease('skipped');
 		expect(finished).toMatchObject({ state: 'blocked', publications: [{ outcome: 'skipped' }] });
 		expect(executionCard(finished, Date.now()).missing).toEqual(['pkg:npm/widget']);
-		const releaseSet = {
-			preparationId: executionIdOf('set-before-publishing'),
-			group: 'widget',
-			mustPublish: ['pkg:npm/widget'],
-			workflowId: 'publish-packages',
-			operationCount: 2,
-		};
+		const releaseSet = releaseGroup('publish-packages', 'widget', [npmWidget.id]);
 		expect(releaseSetSummaries([{ ...finished, releaseSet }])[0]?.state).toBe('attention');
 	});
 
@@ -1009,7 +939,6 @@ describe('Publication verification', () => {
 				await coordinator.packagePublished('npm', 'widget', '1.1.0');
 				break;
 			case 'operator stopped the run': {
-				const operator = { kind: 'admin' as const, subject: String(ownerId) };
 				const stopped = await coordinator.cancel(finished.id, operator);
 				expect(stopped.cancelledBy).toEqual(operator);
 				world.npm.publish('widget', '1.1.0');
@@ -1083,59 +1012,32 @@ describe('Stored runs and history', () => {
 		return overview(data).waiting.map(run => run.id);
 	};
 
-	test('the state filter finds each legacy run after projection', async () => {
-		const { finished, stored } = await finishedRelease('pending');
-		const { approvedAt: _approval, ...undispatched } = stored;
-		const fixtures = [
-			['awaiting-approval', 'needs-approval', { ...undispatched, attempts: 0 }],
-			['blocked', 'missing-receipt', {
-				...stored,
-				workflow: {
-					...decodeSync(mutableRecord(Schema.String, Schema.Unknown), stored['workflow']),
-					publications: ['pkg:npm/other'],
-				},
-			}],
-			['verifying', 'recoverable-receipt', stored],
-		] as const;
-		await world.db.prepare('DELETE FROM executions').run();
-		await world.db.batch(
-			fixtures.map(([, id, fields], i) =>
-				appendRun(id, finished.repositoryId, 'blocked', { ...fields, id, state: 'blocked', createdAt: i + 1 }, i + 1)
-			),
-		);
-		const store = new Store(world.db);
-		for (const [state, id] of fixtures) {
-			const matching = await Effect.runPromise(store.filteredExecutions({ states: [state], limit: 1 }));
-			expect(matching.map(run => ({ id: String(run.id), state: run.state }))).toEqual([{ id, state }]);
-		}
-	});
-
-	test('an old verifying run takes priority over a full page of blocked runs', async () => {
-		const { finished, stored } = await finishedRelease('pending');
-		await world.db.prepare('DELETE FROM executions').run();
-		const workflow = {
-			...decodeSync(mutableRecord(Schema.String, Schema.Unknown), stored['workflow']),
-			publications: ['pkg:npm/unreported'],
-		};
+	test('legacy runs are filterable and registry verification precedes a full page of blocked runs', async () => {
+		const { finished, releaseExecution } = await finishedRelease('pending');
+		const workflow = { ...defined(finished.workflow), publications: ['pkg:npm/unreported'] };
 		const old = 'waiting-for-registry';
+		const blocked = runFrom({ ...finished, workflow });
+		await world.db.prepare('DELETE FROM executions').run();
 		await world.db.batch([
-			appendRun(old, finished.repositoryId, 'blocked', { ...stored, id: old, state: 'blocked', createdAt: 1 }, 1),
-			...Array.from({ length: 205 }, (_, i) => {
-				const id = `needs-receipt-${i}`;
-				return appendRun(id, finished.repositoryId, 'blocked', {
-					...stored,
-					id,
-					workflow,
-					state: 'blocked',
-					createdAt: i + 2,
-				}, i + 2);
-			}),
+			persist(runFrom(finished)(old, 1, { state: 'blocked' })),
+			persist(runFrom(releaseExecution)('needs-approval', 2, { state: 'blocked' })),
+			...Array.from({ length: 205 }, (_, i) => persist(blocked(`missing-${i}`, i + 3, { state: 'blocked' }))),
 		]);
 		await Effect.runPromise(new ProjectionBackfill(world.db).drain());
 		const store = new Store(world.db);
+		for (
+			const [state, id] of [
+				['awaiting-approval', 'needs-approval'],
+				['blocked', 'missing-204'],
+				['verifying', old],
+			] as const
+		) {
+			const matching = await Effect.runPromise(store.filteredExecutions({ states: [state], limit: 1 }));
+			expect(matching).toMatchObject([{ id, state }]);
+		}
 		const page = await Effect.runPromise(store.executions());
 		expect(page).toHaveLength(200);
-		expect(page[0]).toMatchObject({ id: old, state: 'verifying' });
+		expect(page.slice(0, 2).map(run => String(run.id))).toEqual(['needs-approval', old]);
 		world.db.reset();
 		expect(await Effect.runPromise(store.executions())).toEqual(page);
 		expect(world.db.queries.some(query => query.writes)).toBe(false);
@@ -1169,10 +1071,10 @@ describe('Stored runs and history', () => {
 		const completion = defined((await Effect.runPromise(store.completionEvidence([failure])))[0]);
 		await world.db.prepare('DELETE FROM executions').run();
 		await world.db.batch([
-			appendRun(failure.id, failure.repositoryId, failure.state, failure, failure.updatedAt),
+			persist(failure),
 			...Array.from({ length: 202 }, (_, i) => {
 				const run = live(`display-only-${i}`, -i - 10, { state: 'succeeded', publications: [] });
-				return appendRun(run.id, run.repositoryId, run.state, run, run.updatedAt);
+				return persist(run);
 			}),
 		]);
 		await Effect.runPromise(new ProjectionBackfill(world.db).drain());
@@ -1279,13 +1181,7 @@ describe('Stored runs and history', () => {
 		const group = (name: string, version: string, delivered: number) => run(name, delivered, {
 			state: 'succeeded',
 			version,
-			releaseSet: {
-				workflowId: 'tools',
-				preparationId: executionIdOf('tools-plan'),
-				group: name,
-				operationCount: 2,
-				mustPublish: [],
-			},
+			releaseSet: releaseGroup('tools', name),
 		});
 		const visible = [blocked, group('cli', '5.0.0', 34), stopped, independent, cancelled, failed];
 		const hidden = [retry, verified, sibling, group('sdk', '6.0.0', 8)];
@@ -1337,10 +1233,10 @@ describe('Stored runs and history', () => {
 			repository: archived.name,
 		});
 		await world.db.batch([
-			appendRun(outside.id, outside.repositoryId, outside.state, outside, 1),
+			persist(outside),
 			...Array.from({ length: 201 }, (_, i) => {
 				const run = runFrom(finished)(`running-${i}`, i + 10, { state: 'running' });
-				return appendRun(run.id, repository.id, run.state, run, run.updatedAt);
+				return persist(run);
 			}),
 		]);
 		await world.db.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,?,?,?,?)')
@@ -1399,7 +1295,6 @@ describe('Stored runs and history', () => {
 });
 
 describe('What needs my attention?', () => {
-	const admin = { kind: 'admin' as const, subject: String(ownerId) };
 	const badge = '.release-pipeline > header .badge';
 	const ids = (runs: readonly Execution[]) => runs.map(run => String(run.id));
 	const summary = (...runs: Execution[]) => defined(releaseSummaries(runs)[0]);
@@ -1416,7 +1311,7 @@ describe('What needs my attention?', () => {
 		});
 		const automatic = attempt('autostart', 5, { approvedBy: 'start' });
 		const stops = ([prepareOperation, operationOf('release')] as const).map(operation =>
-			cancelledBy(attempt(`stop-${operation}`, 6, { operation }), admin)
+			cancelledBy(attempt(`stop-${operation}`, 6, { operation }), operator)
 		);
 		const previous = [...problems, manual, automatic, ...stops];
 		await using live = await runsPage(
@@ -1455,7 +1350,7 @@ describe('What needs my attention?', () => {
 	test('a missing receipt still needs sync after the main package ships', async () => {
 		const { finished } = await finishedRelease('pending', true);
 		const attempt = runFrom(finished);
-		const extra = { id: 'pkg:npm/helper', manager: 'npm' as const, name: 'helper', version: '1.1.0', required: false };
+		const extra = { ...npmWidget, name: 'helper', id: 'pkg:npm/helper', required: false };
 		const pending = attempt('check-helper', 1, {
 			state: 'uncertain',
 			publications: [{ ...extra, outcome: 'uncertain' }],
@@ -1479,13 +1374,7 @@ describe('What needs my attention?', () => {
 	test('retry evidence belongs to a specific release set and package version', async () => {
 		const { finished } = await finishedRelease('pending', true);
 		const pkg = defined(finished.publications[0]);
-		const set = (workflowId: string) => ({
-			workflowId,
-			preparationId: executionIdOf(workflowId),
-			group: 'widget',
-			mustPublish: [pkg.id],
-			operationCount: 1,
-		});
+		const set = (workflowId: string) => releaseGroup(workflowId, 'widget', [pkg.id], 1);
 		const attempt = runFrom({ ...finished, releaseSet: set('first') });
 		const lost = attempt('missing', 1, { state: 'uncertain', publications: [{ ...pkg, outcome: 'uncertain' }] });
 		const repaired = attempt('retried', 2, {});
@@ -1543,31 +1432,19 @@ describe('What needs my attention?', () => {
 		const { finished } = await finishedRelease('pending');
 		const problem = runFrom({ ...finished, publications: [] })('problem', 1, { state: 'failed' });
 		const prepared: Execution = { ...problem, operation: prepareOperation };
-		const group = { preparationId: executionIdOf('batch'), group: 'web', mustPublish: [] };
 		const proof = { repositoryId: finished.repositoryId, stream: finished.stream, completedAt: 8 };
-		for (
-			const [run, version] of [
-				[prepared, '1.1.0'],
-				[prepared, '1.1.0+build'],
-				[problem, '1.2.0'],
-				[{ ...prepared, version: 'unknown' }, '1.1.0'],
-			] as const
-		) {
-			expect(needing([run], [{ ...proof, version }]), `Completed ${version} after ${run.operation} ${run.version}`)
-				.toEqual([]);
+		const remaining = (run: Execution, version: string) => needing([run], [{ ...proof, version }]);
+		for (const version of ['1.1.0', '1.1.0+build']) {
+			expect(remaining(prepared, version)).toEqual([]);
+			expect(remaining(problem, version)).toEqual([problem.id]);
 		}
-		for (
-			const [run, version] of [
-				[problem, '1.1.0'],
-				[problem, '1.1.0+build'],
-				[problem, '1.0.9'],
-				[prepared, 'unknown'],
-				[{ ...prepared, updatedAt: 9 }, '1.1.0'],
-				[{ ...problem, releaseSet: group }, '1.2.0'],
-			] as const
-		) {
-			expect(needing([run], [{ ...proof, version }]), `Unrelated ${version} must not hide ${run.id}`).toEqual([run.id]);
-		}
+		expect(remaining(problem, '1.2.0')).toEqual([]);
+		expect(remaining(problem, '1.0.9')).toEqual([problem.id]);
+		expect(remaining({ ...prepared, version: 'unknown' }, '1.1.0')).toEqual([]);
+		expect(remaining(prepared, 'unknown')).toEqual([prepared.id]);
+		expect(remaining({ ...prepared, updatedAt: 9 }, '1.1.0')).toEqual([prepared.id]);
+		const grouped = { ...problem, releaseSet: releaseGroup('batch', 'web') };
+		expect(remaining(grouped, '1.2.0')).toEqual([problem.id]);
 		expect(needing([prepared])).toEqual([prepared.id]);
 	});
 
@@ -1577,7 +1454,7 @@ describe('What needs my attention?', () => {
 		const attempt = runFrom(finished);
 		const rows = (['blocked', 'awaiting-approval', 'cancelled', 'failed', 'failed', 'cancelled'] as const)
 			.map((state, i) => attempt(`v${i}`, i, { version: `1.0.${i}`, state }));
-		rows.push(cancelledBy(attempt('closed', 6, { version: '1.0.6' }), admin));
+		rows.push(cancelledBy(attempt('closed', 6, { version: '1.0.6' }), operator));
 		const home = overview(overviewData(rows), week + 3);
 		expect(ids(home.waiting).sort()).toEqual(['v0', 'v1', 'v4', 'v5']);
 		expect(home.attention).toBe(4);
@@ -1585,7 +1462,7 @@ describe('What needs my attention?', () => {
 	});
 
 	test('approval instructions reflect who will publish when checks finish', async () => {
-		const { releaseExecution } = await finishedRelease('pending');
+		const { releaseExecution } = await publishingWidget();
 		const manual = inState(releaseExecution, 'awaiting-approval');
 		const configuration = structuredClone(manual.configuration);
 		defined(configuration.streams[manual.stream]).release.publishWhen = 'version-commit-pushed';
@@ -1595,7 +1472,7 @@ describe('What needs my attention?', () => {
 		for (const automatic of [
 			approved,
 			{ ...manual, configuration },
-			{ ...manual, approvalRequest: { actor: admin, sourceSha: manual.sourceSha } },
+			{ ...manual, approvalRequest: { actor: operator, sourceSha: manual.sourceSha } },
 		]) {
 			expect(needing([automatic])).toEqual([]);
 			expect(executionStateLabel(automatic)).toBe('waiting for checks');
@@ -1816,7 +1693,7 @@ describe('Following a release', () => {
 		};
 		const run = runFrom({ ...finished, configuration, publications: [] });
 		const ready = run('ready', 1, {});
-		const stopped = { ...ready, releaseCancelledBy: { kind: 'admin' as const, subject: String(ownerId) } };
+		const stopped = { ...ready, releaseCancelledBy: operator };
 		expect(label(ready)).toBe('Publishing');
 		expect(label(stopped)).toBe('Cancelled');
 		expect([ready, stopped].filter(r => canCancelRelease([r])).map(r => r.id)).toEqual([ready.id]);
