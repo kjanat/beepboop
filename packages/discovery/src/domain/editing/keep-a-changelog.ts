@@ -20,19 +20,76 @@ function releaseHeadings(source: string, children = markdown.parse(source).child
 	});
 }
 
-export function preparedChangelogProblem(prepared: string, selected: string, version: string): string | undefined {
-	if (selected === prepared) return undefined;
-	const checked = rotateKeepAChangelog(selected, version);
-	if (Result.isFailure(checked)) return checked.failure.message;
-	const unreleasedNotes = (source: string) => {
-		const [unreleased, previous] = releaseHeadings(source);
-		return unreleased?.text === unreleasedHeading && previous
-			? source.slice(unreleased.end, previous.start).replaceAll('\r\n', '\n').trim()
-			: undefined;
-	};
-	const current = unreleasedNotes(selected);
-	if (current && current !== unreleasedNotes(prepared)) return 'The Unreleased notes have changed since preparation';
-	return undefined;
+function noteSections(source: string) {
+	const headings = markdown.parse(source).children.flatMap(node =>
+		node.type === 'heading' && node.depth === 3 && node.position?.start.offset !== undefined
+			&& node.position.end.offset !== undefined
+			? [node.position]
+			: []
+	);
+	return [
+		{ heading: '', body: source.slice(0, headings[0]?.start.offset ?? source.length).trim() },
+		...headings.map(({ start, end }, index) => ({
+			heading: source.slice(start.offset, end.offset),
+			body: source.slice(end.offset, headings[index + 1]?.start.offset ?? source.length).trim(),
+		})),
+	];
+}
+
+/** Move notes added after preparation under the existing version heading. */
+export function reconcilePreparedChangelog(prepared: string, selected: string, version: string) {
+	if (prepared === selected) return Result.succeed(selected);
+	return Result.gen(function*() {
+		yield* rotateKeepAChangelog(selected, version);
+		const [preparedUnreleased, preparedRelease] = releaseHeadings(prepared);
+		const [unreleased, release, next] = releaseHeadings(selected);
+		if (preparedUnreleased?.text !== unreleasedHeading || !preparedRelease || !unreleased || !release) {
+			return yield* Result.fail(precondition('Cannot locate both versions of the Unreleased section'));
+		}
+		const eol = selected.slice(unreleased.end).startsWith('\r\n') ? '\r\n' : '\n';
+		const previous = prepared.slice(preparedUnreleased.end, preparedRelease.start).replaceAll('\r\n', '\n').trim();
+		const current = selected.slice(unreleased.end, release.start).replaceAll('\r\n', '\n').trim();
+		if (!current || current === previous) return selected;
+		const children = markdown.parse(selected).children;
+		const firstDefinition = children.find(node =>
+			node.type === 'definition' && (node.position?.start.offset ?? 0) > release.end
+		);
+		const end = Math.min(next?.start ?? selected.length, firstDefinition?.position?.start.offset ?? selected.length);
+		const original = noteSections(previous);
+		const unreleasedSections = noteSections(current);
+		const releaseSections = noteSections(selected.slice(release.end, end).replaceAll('\r\n', '\n').trim());
+		if (
+			[original, unreleasedSections, releaseSections].some(sections =>
+				new Set(sections.map(section => section.heading)).size < sections.length
+			)
+		) return yield* Result.fail(precondition('Cannot reconcile repeated changelog categories'));
+		const remaining: typeof unreleasedSections = [];
+		for (const { heading, body } of unreleasedSections) {
+			const prior = original.find(section => section.heading === heading)?.body ?? '';
+			let added = body;
+			if (prior && body !== prior && body) {
+				if (body.startsWith(`${prior}\n`)) added = body.slice(prior.length).trim();
+				else if (body.endsWith(`\n${prior}`)) added = body.slice(0, -prior.length).trim();
+				else {
+					return yield* Result.fail(
+						precondition('Cannot distinguish new notes from edits to the existing Unreleased notes'),
+					);
+				}
+			}
+			if (body === prior || (body && prior)) remaining.push({ heading, body: prior });
+			if (!added || added === prior) continue;
+			const target = releaseSections.find(section => section.heading === heading);
+			if (!target) releaseSections.push({ heading, body: added });
+			else if (target.body !== added) target.body = [target.body, added].filter(Boolean).join('\n\n');
+		}
+		const notes = (sections: typeof releaseSections) =>
+			sections.flatMap(({ heading, body }) => [heading, body].filter(Boolean)).join('\n\n');
+		const block = (value: string) =>
+			value ? `${eol.repeat(2)}${value.replaceAll('\r\n', '\n').replaceAll('\n', eol)}` : '';
+		return selected.slice(0, unreleased.end) + block(notes(remaining)) + eol.repeat(2)
+			+ selected.slice(release.start, release.end) + block(notes(releaseSections))
+			+ (end === selected.length ? eol : eol.repeat(2) + selected.slice(end));
+	});
 }
 
 export function rotateKeepAChangelog(source: string, version: string, utcDate?: string) {

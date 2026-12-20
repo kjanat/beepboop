@@ -115,17 +115,22 @@ export class PushReleaseStarts {
 	): Effect.Effect<{ sha: string; started: ReleaseStarted } | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
+			const exact = results.find(({ result, started }) =>
+				started && result.kind === 'commit' && result.head === target
+			);
+			if (exact?.started) return { sha: target, started: exact.started };
+			let ancestor: { sha: string; started: ReleaseStarted } | undefined;
 			for (const { started, result } of results) {
 				if (!started) continue;
 				const onFailure = (error: DomainError) =>
 					logFailure('started-preparation.failed', error, { repository: repository.name, stream, url: result.url });
 				if (result.kind === 'commit') {
 					if (
-						yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target).pipe(
+						!ancestor && (yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target).pipe(
 							recover(error => onFailure(error).pipe(Effect.as(false))),
-						)
+						))
 					) {
-						return { sha: result.head, started };
+						ancestor = { sha: result.head, started };
 					}
 					continue;
 				}
@@ -133,14 +138,18 @@ export class PushReleaseStarts {
 					recover(onFailure),
 				);
 				if (!merge) continue;
-				if (merge.head === result.head) return { sha: merge.sha, started };
 				// Only a deliberate owner merge authorizes an edited head. A force
 				// override applies exclusively to the originally prepared revision.
-				if (merge.ownerMerge) {
-					return { sha: merge.sha, started: { via: started.via, actor: started.actor, ownerMerge: merge.ownerMerge } };
-				}
+				const approval = merge.head === result.head ? started : merge.ownerMerge && {
+					via: started.via,
+					actor: started.actor,
+					ownerMerge: merge.ownerMerge,
+				};
+				if (!approval) continue;
+				if (merge.sha === target) return { sha: merge.sha, started: approval };
+				ancestor ??= { sha: merge.sha, started: approval };
 			}
-			return undefined;
+			return ancestor;
 		}).pipe(
 			recover(error =>
 				logFailure('started-preparation.failed', error, { repository: repository.name, stream }).pipe(

@@ -509,15 +509,17 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						]),
 					),
 				preparationResults: (stream, version) =>
-					executions.all.pipe(Effect.map(all =>
-						all.flatMap(execution => {
-							const result = execution.preparation?.result;
-							return result && execution.stream === stream && execution.version === version
-									&& execution.state === 'succeeded'
-								? [{ result, ...(execution.started ? { started: execution.started } : {}) }]
-								: [];
-						})
-					)),
+					executions.all.pipe(
+						Effect.map(all =>
+							all.slice().sort((a, b) => b.createdAt - a.createdAt).flatMap(execution => {
+								const result = execution.preparation?.result;
+								return result && execution.stream === stream && execution.version === version
+										&& execution.state === 'succeeded'
+									? [{ result, ...(execution.started ? { started: execution.started } : {}) }]
+									: [];
+							})
+						),
+					),
 				releaseExecutions: (stream, version) =>
 					executions.all.pipe(Effect.map(all =>
 						all
