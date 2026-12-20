@@ -27,7 +27,7 @@ const githubStatusPageSummary = looseStruct({
 	incidents: mutableArray(looseStruct({ name: Schema.String, status: Schema.String, shortlink: Schema.String })),
 });
 
-const summaryTimeout = '3 seconds';
+const SUMMARY_TIMEOUT_SECONDS = 3; // please figure it the fuck out from here.
 const summaryUrl = `${githubStatusPageOrigin}/api/v2/summary.json`;
 
 // The message is safe for the dashboard. Diagnostic details stay in the server logs.
