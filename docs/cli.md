@@ -233,8 +233,7 @@ through `actions/publish`. Beepboop retires fixed bootstrap alias grants
 after verifying trusted publishing for all covered packages. To grant one
 package access before configuring a repository, supply `--stream`,
 `--bootstrap` and `--package` and omit the alias. That registry grant stays
-in place until revoked. See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
-for how the publish action selects a token.
+in place until revoked.
 
 An operation grant requires the alias in the stream's `credentials` list in
 `.github/beepboop.json`. `--stream` defaults to the only stream, and

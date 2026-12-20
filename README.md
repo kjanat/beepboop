@@ -45,8 +45,6 @@ workflows run the builds and package generation.
   platform outputs, managed and workflow preparation, and version files.
 - [Ecosystem managers](docs/managers.md) describes the discovery, editing and
   verification adapters.
-- [Deployment](docs/deployment.md) covers Cloudflare, the GitHub App, login and
-  security keys.
 - [WinGet](docs/winget.md) covers package metadata, installer assets, checksums,
   release notes and bot submissions.
 - [Homebrew and Scoop](docs/homebrew-scoop.md) covers cask and manifest
@@ -99,7 +97,7 @@ To use a system Chromium instead of the pinned browser, set
 `bun run dev` applies pending migrations to the local D1 database and starts the
 dashboard at `http://localhost:4321`. Local login works only when the OpenAuth
 issuer has `http://localhost:4321/auth/callback` registered for the `beepboop`
-client. See [local development](docs/deployment.md#local-development).
+client.
 
 Astro pages, components and layouts live in `src/pages`, `src/components` and
 `src/layouts`. Browser code lives in `src/ui/browser` and styles in

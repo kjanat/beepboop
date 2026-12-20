@@ -41,7 +41,7 @@ publishes the commit Beepboop planned even if the default branch has advanced.
 In an observed tag workflow, the `begin` action can match the run from its
 workflow file and ref.
 
-Use [`actions/publish`](../packages/actions/actions/publish/README.md) for
+Use [`actions/publish`](../packages/actions/actions/publish/action.yml) for
 planned Cargo, npm, or PyPI publications. A workflow with its own publisher can
 send each package result through
 [`actions/report`](../packages/actions/actions/report/README.md). Mark the
@@ -73,8 +73,7 @@ the release stream that ships the package. This example uses the default
 beepboop secrets grant octo/widget --stream main --bootstrap npm --package '@octo/widget'
 ```
 
-See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
-for selection order and the [CLI guide](cli.md#secrets) for grant options.
+See the [CLI guide](cli.md#secrets) for grant options.
 
 For a workflow credential such as an API key, create an alias and grant it
 to a repository or owner. These commands give every current and future

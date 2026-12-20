@@ -46,8 +46,6 @@ entrypoint retains scheduled events, Durable Objects, and service bindings. Phys
 registration uses the browser's WebAuthn APIs. Generic Actions connect repository
 workflows to the service.
 
-Deployment instructions are in [deployment.md](deployment.md).
-
 ## State transition boundaries
 
 Observed workflow completion and the creation of its dependent executions share

@@ -5,7 +5,7 @@ Use `actions/credentials` in a trusted GitHub Actions job with
 A workflow grant works without repository enrollment, a configuration
 file or a release execution.
 
-If you use [publish](../publish/README.md), skip this step. It selects a
+If you use [publish](../publish/action.yml), skip this step. It selects a
 token for each claimed npm package or crate, including later releases.
 Use `actions/credentials` when you run a command such as `npm ci` or
 `cargo publish` yourself.

@@ -1,7 +1,7 @@
 # Report publication results and workflow artifacts
 
 Use `actions/report` after your own publish command or artifact upload.
-[`actions/publish`](../publish/README.md) already reports the packages it handles.
+[`actions/publish`](../publish/action.yml) already reports the packages it handles.
 
 ## Usage
 

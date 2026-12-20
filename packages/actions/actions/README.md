@@ -11,7 +11,7 @@ inputs and outputs for that action.
 | [start](start/README.md)               | Request a release for a stream and version.                                            |
 | [begin](begin/README.md)               | Connect the current workflow run to an execution and get its release context.          |
 | [prepare](prepare/README.md)           | Apply a version plan and submit the changes, optionally running generators in between. |
-| [publish](publish/README.md)           | Build and publish Cargo, npm and PyPI packages in dependency order.                    |
+| [publish](publish/action.yml)          | Build and publish Cargo, npm and PyPI packages in dependency order.                    |
 | [report](report/README.md)             | Record publications and artifacts produced by custom steps.                            |
 | [publish-refs](publish-refs/README.md) | Push the version tag or move the configured major and minor aliases.                   |
 

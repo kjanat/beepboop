@@ -9,7 +9,7 @@ release metadata and publication links. To request a new release, use
 
 For a workflow dispatched by Beepboop, pass the supplied execution ID to
 `begin`. Grant `id-token: write` for GitHub OIDC. This example also grants
-`contents: read` for checkout and uses [`actions/publish`](../publish/README.md)
+`contents: read` for checkout and uses [`actions/publish`](../publish/action.yml)
 to publish the planned packages.
 
 ```yaml
