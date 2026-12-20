@@ -95,7 +95,8 @@ function manifestsAt(version: string): Record<string, string> {
 name = "lint-core"
 version = "${version}"
 ${crateMetadata}`,
-		'crates/cli/Cargo.toml': `\
+		'crates/cli/Cargo.toml':
+			`\
 [package]
 name = "lint"
 version = "${version}"
@@ -173,9 +174,7 @@ function releaseFiles(
 			),
 		}),
 	};
-	for (const name of Object.keys(streams)) {
-		files[`.github/workflows/publish-${name}.yml`] = ledgerWorkflow(name, layout);
-	}
+	for (const name of Object.keys(streams)) files[`.github/workflows/publish-${name}.yml`] = ledgerWorkflow(name, layout);
 	return files;
 }
 
@@ -281,9 +280,7 @@ function fakeCargo(bin: string, trace: string, metadata: string): void {
 		`\
 #!/usr/bin/env bash
 ${trace}case "$1 $2" in
-  metadata*)${metadata}printf '{"target_directory":"%s","packages":[%s]}\\n' "$TARGET" '${
-		JSON.stringify({ name: 'lint-core', ...crateFields })
-	}' ;;
+  metadata*)${metadata}printf '{"target_directory":"%s","packages":[%s]}\\n' "$TARGET" '${JSON.stringify({ name: 'lint-core', ...crateFields })}' ;;
   "package --list") printf 'Cargo.toml\\nLICENSE\\nREADME.md\\nsrc/lib.rs\\n' ;;
   package*) mkdir -p "$TARGET/package"; printf 'lint-core 1.1.0\\n' > "$TARGET/package/lint-core-1.1.0.crate"; echo packaged ;;
   publish*) echo "error: crates.io rejected lint-core" >&2; exit 101 ;;
@@ -807,13 +804,11 @@ test('a retry after the branch moved finishes a published release whose run left
 	const jobs = [...publishFailed, { name: 'Binaries', status: 'completed' as const, conclusion: 'failure' }];
 	expect((await failRun(repository, identity, execution.id, jobs)).slice(0, 2)).toEqual([1, 'failed']);
 
-	world.github.push(repository, {
-		'README.md': `\
+	world.github.push(repository, { 'README.md': `\
 # lint
 
 Moved on.
-`,
-	}, 'Move the branch');
+` }, 'Move the branch');
 	expect((await api('/api/executions/recover', { id: execution.id, recovery: 'retry' })).status).toBe(200);
 	await world.wait(2_000);
 	const reopened = await executionOf(repository, execution.id);
@@ -956,14 +951,10 @@ Summary: A test project
 Project-URL: Repository, https://github.com/octo/example
 License-Expression: MIT
 Description-Content-Type: text/plain
-${
-	readme
-		? `\
+${readme ? `\
 
 A test project
-`
-		: ''
-}`;
+` : ''}`;
 }
 interface Bindings {
 	commands: { command: string; cwd: string; env: Record<string, string> }[];
@@ -1033,21 +1024,15 @@ Retry-After: 45`,
 > @octo/lint@${version} prepack
 > tsc
 
-${
-	JSON.stringify(
-		[{ filename: `octo-lint-${version}.tgz`, integrity: npmIntegrity(npm, version), files }],
-		null,
-		2,
-	)
-}
+${JSON.stringify(
+						[{ filename: `octo-lint-${version}.tgz`, integrity: npmIntegrity(npm, version), files }],
+						null,
+						2,
+					)}
 `;
-				return {
-					code: 0,
-					stdout,
-					output: `\
+				return { code: 0, stdout, output: `\
 npm notice Tarball Contents
-${stdout}`,
-				};
+${stdout}` };
 			}
 			world.npm.publish(npm, version, argv[argv.indexOf('--tag') + 1]);
 			return { code: 0, stdout: `+ ${npm}@${version}`, output: `+ ${npm}@${version}` };
@@ -1143,14 +1128,9 @@ test('a failed npm publication reports provenance errors and the dependent packa
 npm error code TLOG_CREATE_ENTRY_ERROR
 npm error cause (502) Bad Gateway`;
 	const result = Effect.runSync(Effect.result(requireAll([
-		{
-			purl: 'pkg:npm/core@1',
-			required: true,
-			state: 'failed-retryable',
-			error: `\
+		{ purl: 'pkg:npm/core@1', required: true, state: 'failed-retryable', error: `\
 npm notice total files: 6
-${cause}`,
-		},
+${cause}` },
 		{ purl: 'pkg:npm/cli@1', required: true, state: 'failed-retryable', error: 'pkg:npm/core did not publish' },
 	])));
 	expect(result._tag === 'Failure' && result.failure.message).toBe(`\
@@ -1641,15 +1621,12 @@ test('npm and PyPI packages built without a README fail before their claims', as
 test('Python core metadata needs a long description, a license, a license file and a project URL', () => {
 	expect(pythonMissing(pkgInfo('1.1.0', true), true)).toEqual([]);
 	expect(pythonMissing(pkgInfo('1.1.0', true), false)).toEqual(['a license file']);
-	expect(pythonMissing(
-		`\
+	expect(pythonMissing(`\
 Metadata-Version: 2.1
 Name: lint-py
 Version: 1.1.0
 Description: Lint bindings
-`,
-		true,
-	))
+`, true))
 		.toEqual(['license', 'urls']);
 	expect(
 		pythonMissing(
@@ -1665,15 +1642,12 @@ Long text\r
 		),
 	).toEqual([]);
 	expect(
-		pythonMissing(
-			`\
+		pythonMissing(`\
 Metadata-Version: 2.4
 Name: lint-py
 License-File: LICENSE
 Project-URL: Docs, https://x
-`,
-			true,
-		),
+`, true),
 	).toEqual(['README']);
 });
 
@@ -2393,13 +2367,10 @@ test('the publish runtime installs the pinned toolchain and reads cargo metadata
 	const bin = join(target, 'bin'), checkout = join(target, 'checkout'), calls = join(target, 'calls');
 	mkdirSync(bin);
 	mkdirSync(checkout);
-	writeFileSync(
-		join(checkout, 'rust-toolchain.toml'),
-		`\
+	writeFileSync(join(checkout, 'rust-toolchain.toml'), `\
 [toolchain]
 channel = "1.99.1"
-`,
-	);
+`);
 	writeFileSync(
 		join(bin, 'rustup'),
 		`\
@@ -2772,58 +2743,51 @@ async function storeWriteToken(
 	expect(saved.status).toBe(200);
 }
 
-test(
-	'the publisher selects a write token for each existing crate and npm package without credential inputs',
-	async () => {
-		world.npm.publish(npm, '1.0.0');
-		const { repository, api, begun } = await released(
-			{ main: [core, cli, npmId] },
-			{
-				managers: ['cargo', 'npm', 'workflow'],
-				secrets: {},
-				files: version => ({ ...cargoLayout.files(version), ...bindingsLayout.files(version) }),
-			},
-		);
-		for (
-			const [ecosystem, name, alias] of [
-				['cargo', 'lint-core', 'core'],
-				['cargo', 'lint', 'cli'],
-				['npm', npm, 'js'],
-			] as const
-		) {
-			await grantWrite(api, repository, ecosystem, name);
-			await storeWriteToken(api, ecosystem, alias, [name]);
-		}
+test('the publisher selects a write token for each existing crate and npm package without credential inputs', async () => {
+	world.npm.publish(npm, '1.0.0');
+	const { repository, api, begun } = await released({ main: [core, cli, npmId] }, {
+		managers: ['cargo', 'npm', 'workflow'],
+		secrets: {},
+		files: version => ({ ...cargoLayout.files(version), ...bindingsLayout.files(version) }),
+	});
+	for (
+		const [ecosystem, name, alias] of [
+			['cargo', 'lint-core', 'core'],
+			['cargo', 'lint', 'cli'],
+			['npm', npm, 'js'],
+		] as const
+	) {
+		await grantWrite(api, repository, ecosystem, name);
+		await storeWriteToken(api, ecosystem, alias, [name]);
+	}
 
-		const { execution, identity } = started(begun, 'main');
-		const crates: Cargo = { commands: [], outcomes: {} };
-		const js: Bindings = { commands: [] };
-		const runCargo = cargo(crates), runNpm = bindings(js, '1.1.0');
-		const { result } = await publishing(identity, execution.id, {
-			run: (argv, options) => argv[0] === 'cargo' ? runCargo(argv, options) : runNpm(argv, options),
-		});
-		if (result._tag === 'Failure') throw new Error(result.failure.message);
-		expect(states(result.success)).toEqual([
-			['pkg:cargo/lint-core@1.1.0', 'published'],
-			['pkg:cargo/lint@1.1.0', 'published'],
-			['pkg:npm/%40octo/lint@1.1.0', 'published'],
-		]);
-		expect(crates.commands.filter(entry => entry.token)).toEqual([
-			{ command: 'publish lint-core', token: 'fixture-core' },
-			{ command: 'publish lint', token: 'fixture-cli' },
-		]);
-		expect(js.commands.filter(entry => Object.keys(entry.env).length)).toEqual([{
-			command: 'npm publish --access public --tag latest',
-			cwd: 'bindings/js',
-			env: {
-				NODE_AUTH_TOKEN: 'fixture-js',
-				NPM_TOKEN: 'fixture-js',
-				'npm_config_//registry.npmjs.org/:_authToken': 'fixture-js',
-			},
-		}]);
-	},
-	60_000,
-);
+	const { execution, identity } = started(begun, 'main');
+	const crates: Cargo = { commands: [], outcomes: {} };
+	const js: Bindings = { commands: [] };
+	const runCargo = cargo(crates), runNpm = bindings(js, '1.1.0');
+	const { result } = await publishing(identity, execution.id, {
+		run: (argv, options) => argv[0] === 'cargo' ? runCargo(argv, options) : runNpm(argv, options),
+	});
+	if (result._tag === 'Failure') throw new Error(result.failure.message);
+	expect(states(result.success)).toEqual([
+		['pkg:cargo/lint-core@1.1.0', 'published'],
+		['pkg:cargo/lint@1.1.0', 'published'],
+		['pkg:npm/%40octo/lint@1.1.0', 'published'],
+	]);
+	expect(crates.commands.filter(entry => entry.token)).toEqual([
+		{ command: 'publish lint-core', token: 'fixture-core' },
+		{ command: 'publish lint', token: 'fixture-cli' },
+	]);
+	expect(js.commands.filter(entry => Object.keys(entry.env).length)).toEqual([{
+		command: 'npm publish --access public --tag latest',
+		cwd: 'bindings/js',
+		env: {
+			NODE_AUTH_TOKEN: 'fixture-js',
+			NPM_TOKEN: 'fixture-js',
+			'npm_config_//registry.npmjs.org/:_authToken': 'fixture-js',
+		},
+	}]);
+}, 60_000);
 
 async function claimNewCrate({ execution, identity }: ReturnType<typeof started>) {
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));
