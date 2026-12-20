@@ -1100,7 +1100,7 @@ edition = "2024"
 	expect(plan.releasePublications?.main).toEqual([...mustPublish, 'github-release:octo/widget']);
 	expect(plan.bootstrapOffers?.map(offer => offer.manager)).toEqual(['cargo']);
 	expect(setupBody(plan, { branch: initialSetupBranch, defaultBranch: repository.defaultBranch })).toContain(
-		'--bootstrap cargo --package widget --workflow release.yml -- octo/widget',
+		'--first-publication crates.io --package widget --workflow release.yml -- octo/widget',
 	);
 });
 
