@@ -215,6 +215,10 @@ a new release section dated on the UTC planning day, leaves an empty Unreleased
 section, and adds a comparison for the new version. It derives the repository
 URL and tag prefix from the existing comparison.
 
+If the release source changes after preparation, Beepboop moves new Unreleased
+notes into the existing version section before dispatching from the corrected
+commit.
+
 For formatting-tolerant matches or versions mentioned throughout a text file,
 use `pattern` instead of `prefix` and `suffix`. The regular expression must
 capture the text to replace in a named `version` group. Every match is updated;

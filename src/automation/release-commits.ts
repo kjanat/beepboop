@@ -1,6 +1,8 @@
-import { Context, Effect, Layer } from 'effect';
+import { Context, Effect, Layer, Result } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
+import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
+import type { Edit } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -16,6 +18,12 @@ export interface RefHead {
 	readonly ref: string;
 	readonly sha: string;
 	readonly tag: boolean;
+}
+
+interface ChangelogRepair {
+	edits: Edit[];
+	reason?: string;
+	invalid?: true;
 }
 
 function moved(execution: Execution, head: RefHead): string {
@@ -34,6 +42,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 		observedRef?: string,
 	) => Effect.Effect<RefHead | undefined, DomainError>;
 	readonly recoveryTagProblem: (execution: Execution, token: string) => Effect.Effect<string | undefined, DomainError>;
+	readonly changelogRepair: (execution: Execution, token: string) => Effect.Effect<ChangelogRepair, DomainError>;
 	readonly moved: (
 		execution: Execution,
 		token: string,
@@ -121,7 +130,62 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				}
 				return undefined;
 			});
+			const changelogRepair = Effect.fnUntraced(function*(
+				execution: Execution,
+				token: string,
+			): Effect.fn.Return<ChangelogRepair, DomainError> {
+				const repair: ChangelogRepair = { edits: [] };
+				const { operation, releaseSet, sourceSha, repository, stream, version } = execution;
+				if (
+					!version || (operation !== releaseOperation && !releaseSet) || operation === prepareOperation
+					|| execution.trigger.kind === 'backfill' || execution.recoveryTag
+				) return repair;
+				const group = releaseSet?.group ?? 'release';
+				const rules = execution.configuration.streams[stream]?.versionFiles?.filter(rule =>
+					rule.format === 'keep-a-changelog'
+				);
+				if (!rules?.length) return repair;
+				const preparations = (yield* executions.all).filter(candidate =>
+					candidate.stream === stream && candidate.state === 'succeeded' && candidate.preparation?.result
+					&& (releaseSet ? candidate.id === releaseSet.preparationId : candidate.version === version)
+				).sort((a, b) => b.createdAt - a.createdAt);
+				for (const { path, group: ruleGroup } of rules) {
+					const prepared = preparations.find(candidate => {
+						const plan = candidate.preparation?.plan;
+						if (!plan) return false;
+						const implicitGroup = plan._tag === 'Release'
+							? 'release'
+							: plan.groups.length === 1
+							? plan.groups[0]?.id
+							: undefined;
+						return (ruleGroup ?? implicitGroup) === group
+							&& candidate.configuration.streams[stream]?.versionFiles?.some(rule =>
+								rule.format === 'keep-a-changelog' && rule.path === path && (rule.group ?? implicitGroup) === group
+							);
+					})?.preparation?.result;
+					if (!prepared || prepared.head === sourceSha) continue;
+					const before = yield* gateway.file(repository, path, prepared.head, token);
+					const selected = yield* gateway.file(repository, path, sourceSha, token);
+					const context = `${path} for ${version}: prepared commit ${prepared.head}, selected source ${sourceSha}`;
+					if (before === null || selected === null) {
+						return {
+							...repair,
+							reason: `${context}. The changelog is missing at one of these commits.`,
+							invalid: true,
+						};
+					}
+					const result = reconcilePreparedChangelog(before, selected, version);
+					if (Result.isFailure(result)) {
+						return { ...repair, reason: `${context}. ${result.failure.message}.`, invalid: true };
+					}
+					if (result.success === selected) continue;
+					repair.edits.push({ path, before: selected, after: result.success });
+					repair.reason ??= `${context}. Start a new release execution to apply the changelog correction.`;
+				}
+				return repair;
+			});
 			return ReleaseCommits.of({
+				changelogRepair,
 				recoveryTagProblem,
 				contains,
 				head,

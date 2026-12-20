@@ -1631,6 +1631,105 @@ test('activity output stays out of JSON output', async () => {
 	expect(json.stderr.join('')).not.toContain('Planning');
 });
 
+test.each([
+	{ changelog: 'rotated during preparation', alreadyPrepared: false },
+	{ changelog: 'already on the target version during preparation', alreadyPrepared: true },
+])('a new source automatically reconciles the changelog that was $changelog', async ({ alreadyPrepared }) => {
+	const repository = await cliStarts();
+	const path = 'CHANGELOG.md';
+	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
+	if (configuration === undefined) throw new Error('Missing stream configuration');
+	const config = decodeSync(
+		looseStruct({ streams: looseStruct({ main: looseStruct({}) }) }),
+		JSON.parse(configuration),
+	);
+	config.streams.main.versionFiles = [{ path, format: 'keep-a-changelog' }];
+	const unprepared = `\
+# Changelog
+
+## [Unreleased]
+
+### Fixed
+
+- First fix
+
+## [1.0.0] - 2026-01-01
+
+[Unreleased]: https://github.com/octo/widget/compare/v1.0.0...HEAD
+`;
+	const original = alreadyPrepared
+		? unprepared.replace('### Fixed', '## [1.0.1] - 2026-02-01\n\n### Fixed')
+			.replace('v1.0.0...HEAD', 'v1.0.1...HEAD')
+			.concat('[1.0.1]: https://github.com/octo/widget/compare/v1.0.0...v1.0.1\n')
+		: unprepared;
+	const configured = world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify(config),
+		[path]: original,
+	}, 'Manage the changelog');
+	passChecks(repository, configured.sha);
+	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	const started = await run(['release', 'patch', '--repository', repository.name, '--json', '--yes']);
+	expect([started.exitCode, started.stderr]).toEqual([0, []]);
+	await world.wait(16_000);
+	const prepared = world.github.head(repository);
+	expect(prepared).not.toBe(configured.sha);
+	const changelog = world.github.file(repository, path, prepared);
+	if (!changelog) throw new Error('Missing prepared changelog');
+	expect(changelog).toMatch(/## \[1\.0\.1\] - \d{4}-\d{2}-\d{2}\n\n### Fixed\n\n- First fix/);
+	if (alreadyPrepared) expect(changelog).toBe(original);
+	const push = async (sha: string) => {
+		passChecks(repository, sha);
+		expect((await world.push(repository)).status).toBe(202);
+		await world.wait(16_000);
+	};
+	await push(prepared);
+	const firstRun = repository.runs.find(entry => entry.path === '.github/workflows/publish.yml');
+	if (!firstRun) throw new Error('The prepared release did not dispatch');
+	const id = firstRun.inputs.beepboop_execution_id;
+	if (!id) throw new Error('Missing release execution ID');
+	const fail = async () => {
+		firstRun.status = 'completed';
+		firstRun.conclusion = 'failure';
+		await world.workflowRun(repository, firstRun, 'failure', 'workflow_dispatch');
+		await world.wait(16_000);
+	};
+	await fail();
+	const api = bearer(world, token);
+	expect((await api('/api/executions/recover', { id, recovery: 'retry' })).status).toBe(200);
+	expect(firstRun.attempt).toBe(2);
+	await fail();
+
+	const stale = world.github.push(repository, {
+		[path]: changelog.replace('## [Unreleased]', '## [Unreleased]\n\n### Fixed\n\n- Second fix'),
+	}, 'Fix a second bug after preparation');
+	const approve = async (sha: string) => {
+		await push(sha);
+		const execution = (await releaseExecutions()).find(entry => entry.sourceSha === sha);
+		if (!execution) throw new Error(`Missing release for ${sha}`);
+		expect((await api('/api/executions/publish', { id: execution.id, sourceSha: sha })).status).toBe(200);
+		await world.wait(16_000);
+	};
+	await approve(stale.sha);
+	const replaced = (await releaseExecutions()).find(execution => execution.sourceSha === stale.sha);
+	expect(replaced?.state).toBe('cancelled');
+	expect(replaced?.changelogPreparationId).toBeDefined();
+	expect(repository.runs.some(entry => entry.headSha === stale.sha)).toBe(false);
+
+	const corrected = world.github.head(repository);
+	expect(corrected).not.toBe(stale.sha);
+	const expected = changelog.replace('- First fix', '- First fix\n\n- Second fix');
+	expect(world.github.file(repository, path, corrected)).toBe(expected);
+	expect(world.github.file(repository, 'package.json', corrected)).toBe(
+		world.github.file(repository, 'package.json', stale.sha),
+	);
+	await push(corrected);
+	await push(corrected);
+	const release = (await releaseExecutions()).find(execution => execution.sourceSha === corrected);
+	expect(release?.started?.preparationId).toBe(replaced?.changelogPreparationId);
+	expect(repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml' && entry.headSha === corrected))
+		.toHaveLength(1);
+}, 60_000);
+
 test('release help explains the flow, and the command list keeps the one-line description', async () => {
 	const help = await app.execute(['release', '--help'], { isTTY: false, env: {} });
 	const text = help.stdout.join('').replace(/\s+/g, ' ');

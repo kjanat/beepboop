@@ -38,6 +38,7 @@ export function executionViewOf(execution: Execution) {
 		hasBinaryPlan: execution.workflow?.setup?.binaries !== undefined,
 		releaseUrl: tag === undefined ? undefined : githubHref(execution.repository, 'releases', 'tag', tag),
 		workflowFile: execution.workflow?.file,
+		changelogPreparationId: execution.changelogPreparationId,
 		preparationResult: result && {
 			kind: versionLandingOfPreparationResult[result.kind],
 			url: result.url,

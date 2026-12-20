@@ -524,18 +524,20 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						]),
 					),
 				preparationResults: (stream, version) =>
-					executions.all.pipe(Effect.map(all =>
-						all.flatMap(execution => {
-							const result = execution.preparation?.result;
-							if (
-								!result || execution.stream !== stream || execution.version !== version
-								|| execution.state !== 'succeeded'
-							) return [];
-							// A squash or rebase replaces the PR head, but the preparation ID stays stable.
-							const started = execution.started && { ...execution.started, preparationId: execution.id };
-							return [{ result, ...(started && { started }) }];
-						})
-					)),
+					executions.all.pipe(
+						Effect.map(all =>
+							all.slice().sort((a, b) => b.createdAt - a.createdAt).flatMap(execution => {
+								const result = execution.preparation?.result;
+								if (
+									!result || execution.stream !== stream || execution.version !== version
+									|| execution.state !== 'succeeded'
+								) return [];
+								// A squash or rebase replaces the PR head, but the preparation ID stays stable.
+								const started = execution.started && { ...execution.started, preparationId: execution.id };
+								return [{ result, ...(started && { started }) }];
+							})
+						),
+					),
 				releaseExecutions: (stream, version) =>
 					executions.all.pipe(Effect.map(all =>
 						all
