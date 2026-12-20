@@ -136,15 +136,15 @@ export class RefPublication extends Context.Service<RefPublication, {
 			const completedRelease = Effect.fnUntraced(function*(execution: Execution) {
 				if (execution.operation === releaseOperation) return execution;
 				const visited = new Set<string>();
-				const pending = [...execution.dependencies];
+				const pending = execution.dependencies.map(id => ({ dependent: execution, id }));
 				while (pending.length) {
-					const id = pending.pop();
-					if (id === undefined || visited.has(id)) continue;
-					visited.add(id);
-					const dependency = yield* executions.get(id);
-					if (!completedDependency(execution, dependency)) continue;
+					const edge = pending.pop();
+					if (!edge || visited.has(edge.id)) continue;
+					const dependency = yield* executions.get(edge.id);
+					if (!completedDependency(edge.dependent, dependency)) continue;
+					visited.add(edge.id);
 					if (dependency.operation === releaseOperation) return dependency;
-					pending.push(...dependency.dependencies);
+					for (const id of dependency.dependencies) pending.push({ dependent: dependency, id });
 				}
 			});
 
@@ -524,19 +524,19 @@ export class RefPublication extends Context.Service<RefPublication, {
 						if (policy.phase === 'aliases') {
 							const targets = new Set<string>();
 							const visited = new Set<string>();
-							const collect = (id: string): Effect.Effect<void, DomainError> =>
+							const collect = (dependent: Execution, id: string): Effect.Effect<void, DomainError> =>
 								Effect.gen(function*() {
-									if (visited.has(id)) return;
-									visited.add(id);
 									const dependency = yield* executions.get(id);
 									if (
-										!completedDependency(execution, dependency)
+										!completedDependency(dependent, dependency)
 										|| dependency.configurationSha !== execution.configurationSha
 									) return yield* precondition('Alias dependency identity changed');
+									if (visited.has(id)) return;
+									visited.add(id);
 									if (dependency.refPlan?.distribution) targets.add(dependency.refPlan.distribution.commit);
-									for (const parent of dependency.dependencies) yield* collect(parent);
+									for (const parent of dependency.dependencies) yield* collect(dependency, parent);
 								});
-							for (const id of execution.dependencies) yield* collect(id);
+							for (const id of execution.dependencies) yield* collect(execution, id);
 							if (targets.size > 1) {
 								return yield* precondition('Alias dependencies contain different distribution targets');
 							}
