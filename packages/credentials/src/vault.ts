@@ -16,6 +16,7 @@ import type { Actor } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
 import type {
 	Grant,
+	RegistryGrant,
 	RegistryManager,
 	SecretDeliveryState,
 	SecretGrant,
@@ -61,6 +62,10 @@ type RegistryUse = {
 	readonly requests: readonly RegistryPermission[];
 	readonly permissions: readonly RegistryPermission[];
 };
+type RegistrySelection = {
+	readonly requests: readonly RegistryPermission[];
+	readonly grants: readonly RegistryGrant[];
+};
 interface BootstrapContext {
 	readonly stream: string;
 	readonly operation: string;
@@ -69,6 +74,15 @@ interface BootstrapContext {
 function coversRequest(policy: CredentialPolicy | undefined, use: RegistryUse, now: number): boolean {
 	return !!policy && use.requests.every(request => eligible(policy, request, now))
 		&& withinPermissions(policy, use.permissions);
+}
+
+function currentRegistryUse(selection: RegistrySelection, ids: readonly string[] | undefined): RegistryUse | undefined {
+	if (!ids?.length) return;
+	const active = new Set(ids);
+	const grants = selection.grants.filter(grant => active.has(grant.id));
+	// A regular grant may cover the same package, but cannot replace approval for first publication.
+	if (selection.grants.some(grant => grant.bootstrapOnly) && !grants.some(grant => grant.bootstrapOnly)) return;
+	return { requests: selection.requests, permissions: grants.map(grant => grant.registry) };
 }
 
 export class Vault {
@@ -101,10 +115,18 @@ export class Vault {
 	reveal(alias: string, actor: Actor): Effect.Effect<{ value: string; version: number }, DomainError> {
 		return this.open(alias, actor, actor.kind === 'admin' ? 'admin' : 'general');
 	}
-	private open(alias: string, actor: Actor, use: 'admin' | 'general' | RegistryUse, grants?: readonly string[]) {
+	private open(
+		alias: string,
+		actor: Actor,
+		use: 'admin' | 'general' | RegistryUse | RegistrySelection,
+		aliasIds?: readonly string[],
+	) {
 		return Effect.gen({ self: this }, function*() {
-			const sealed = yield* this.stores.credentials.sealed(alias, grants);
-			if (!sealed && grants) return yield* forbidden('Credential grant changed before delivery');
+			const check = typeof use !== 'string' && 'grants' in use
+				? { registryIds: use.grants.map(grant => grant.id) }
+				: aliasIds && { aliasIds };
+			const sealed = yield* this.stores.credentials.sealed(alias, check);
+			if (!sealed && check) return yield* forbidden('Credential grant changed before delivery');
 			if (!sealed) return yield* notFound('credential', 'No stored value under this credential alias', alias);
 			// Check the policy on the same version we decrypt, even if a rotation raced selection.
 			const now = yield* Clock.currentTimeMillis;
@@ -113,8 +135,12 @@ export class Vault {
 			if (use === 'general' && policy?.ecosystem) {
 				return yield* forbidden('Request registry access for a specific target');
 			}
-			if (typeof use !== 'string' && !coversRequest(policy, use, now)) {
-				return yield* forbidden('Registry credential is no longer eligible');
+			if (typeof use !== 'string') {
+				const current = 'grants' in use ? currentRegistryUse(use, sealed.registryGrantIds) : use;
+				if (!current) return yield* forbidden('Credential grant changed before delivery');
+				if (!coversRequest(policy, current, now)) {
+					return yield* forbidden('Registry credential is no longer eligible');
+				}
 			}
 			const value = yield* this.cipher.open(
 				sealed.keyId,
@@ -177,16 +203,16 @@ export class Vault {
 			return Object.fromEntries(entries);
 		});
 	}
-	private permissions(identity: RunIdentity, context?: BootstrapContext) {
+	private registryGrants(identity: RunIdentity, context?: BootstrapContext) {
 		return this.stores.grants.listRegistry(identity).pipe(
 			Effect.map(grants => {
-				const regular: RegistryPermission[] = [], bootstrap: RegistryPermission[] = [];
+				const regular: RegistryGrant[] = [], bootstrap: RegistryGrant[] = [];
 				for (const grant of grants) {
 					if (!workflowGrantAllows(grant, identity)) continue;
 					const scope = grant.bootstrapOnly;
-					if (!scope) regular.push(grant.registry);
+					if (!scope) regular.push(grant);
 					else if (scope.stream === context?.stream && scope.operation === context.operation) {
-						bootstrap.push(grant.registry);
+						bootstrap.push(grant);
 					}
 				}
 				return { regular, bootstrap };
@@ -195,7 +221,7 @@ export class Vault {
 	}
 	private selectRegistry(
 		requests: readonly RegistryPermission[],
-		permissions: readonly RegistryPermission[],
+		granted: readonly RegistryGrant[],
 		identity: RunIdentity,
 	) {
 		return Effect.gen({ self: this }, function*() {
@@ -203,20 +229,21 @@ export class Vault {
 			if (!first) return undefined;
 			const candidates = yield* this.stores.credentials.activeRegistry(first.ecosystem);
 			const now = yield* Clock.currentTimeMillis;
-			const use = { requests, permissions };
+			const grants = granted.filter(grant => grant.registry.ecosystem === first.ecosystem);
+			const use = { requests, permissions: grants.map(grant => grant.registry) };
 			// A registry token cannot be attenuated after it has left the Worker.
 			const alias = selectCredential(candidates.filter(row => coversRequest(row.policy, use, now)), first, now);
 			if (!alias) return undefined;
-			return (yield* this.open(alias, runAttemptActor(identity), use)).value;
+			return (yield* this.open(alias, runAttemptActor(identity), { requests, grants })).value;
 		});
 	}
 	registry(request: CredentialRequest, identity: RunIdentity): Effect.Effect<string, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const { regular: permissions } = yield* this.permissions(identity);
-			if (!permissions.some(permission => permits(permission, request))) {
+			const { regular } = yield* this.registryGrants(identity);
+			if (!regular.some(grant => permits(grant.registry, request))) {
 				return yield* forbidden('Registry access is not granted for this target and permission');
 			}
-			const token = yield* this.selectRegistry([request], permissions, identity);
+			const token = yield* this.selectRegistry([request], regular, identity);
 			if (!token) return yield* forbidden('No unexpired registry token fits the granted permissions');
 			return token;
 		});
@@ -228,7 +255,8 @@ export class Vault {
 	): Effect.Effect<Record<string, string>, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const selected = (request: RegistryPermission) => !ecosystem || request.ecosystem === ecosystem;
-			const permissions = (yield* this.permissions(identity)).regular.filter(selected);
+			const grants = (yield* this.registryGrants(identity)).regular.filter(grant => selected(grant.registry));
+			const permissions = grants.map(grant => grant.registry);
 			const plan = publications?.filter(selected);
 			for (const request of plan ?? []) {
 				if (!permissions.some(permission => permits(permission, request))) {
@@ -242,7 +270,7 @@ export class Vault {
 			const values: Record<string, string> = {};
 			for (const ecosystem of new Set(required.map(request => request.ecosystem))) {
 				const targets = required.filter(request => request.ecosystem === ecosystem);
-				const token = yield* this.selectRegistry(targets, permissions, identity);
+				const token = yield* this.selectRegistry(targets, grants, identity);
 				if (!token) {
 					return yield* forbidden(
 						`No single unexpired ${ecosystem} token covers the requested targets within this workflow’s grants`,
@@ -276,8 +304,8 @@ export class Vault {
 			const { manager, id, name } = pkg;
 			const { stream, operation } = context;
 			const request: CredentialRequest = { ecosystem: manager, access: 'write', package: name };
-			const matches = (permission: RegistryPermission) => permits(permission, request);
-			const { regular, bootstrap } = yield* this.permissions(identity, context);
+			const matches = (grant: RegistryGrant) => permits(grant.registry, request);
+			const { regular, bootstrap } = yield* this.registryGrants(identity, context);
 			if (acceptsRegistryToken && regular.some(matches)) {
 				const value = yield* this.selectRegistry([request], regular, identity);
 				if (value) return { kind: 'token' as const, value };
@@ -292,7 +320,7 @@ export class Vault {
 			if (!(yield* verify)) return undefined;
 			// The registry lookup can take time. Resolve the grants again before selecting a value.
 			if (bootstrap.some(matches)) {
-				const current = yield* this.permissions(identity, context);
+				const current = yield* this.registryGrants(identity, context);
 				const approved = current.bootstrap.filter(matches);
 				if (approved.length) {
 					const value = yield* this.selectRegistry([request], [...current.regular, ...approved], identity);

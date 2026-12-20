@@ -184,6 +184,67 @@ test('a setup bootstrap grant follows the credential through a rename during the
 	}));
 });
 
+test.each(
+	[
+		['registry', 'widget'],
+		['automatic', 'tools'],
+		['publication', 'tools'],
+		['bootstrap', 'bootstrap'],
+		['registry', 'unrelated'],
+	] as const,
+)(
+	'%s checks the whole token scope when the %s grant is revoked before delivery',
+	async (kind, revoked) => {
+		const { credentials, grants, vault, audit } = fixture();
+		const target = { ecosystem: 'npm', package: 'widget', access: 'write' } as const;
+		const context = { stream: defaultStreamName, operation: release.operation };
+		const grant = {
+			ownerId: run.ownerId,
+			repositoryId: run.repositoryId,
+			repository: run.repository,
+			delivery: 'runtime',
+			registry: target,
+		} as const;
+		await Effect.runPromise(Effect.gen(function*() {
+			yield* vault.replace('publisher', 'fixture', actor, {
+				ecosystem: 'npm',
+				packageAccess: 'write',
+				packages: ['widget', 'tools'],
+			});
+			for (const name of ['widget', 'tools', 'unrelated']) {
+				yield* grants.putWorkflow({ ...grant, id: name, registry: { ...target, package: name } }, actor);
+			}
+			if (kind === 'bootstrap') {
+				yield* grants.putWorkflow({ ...grant, id: 'bootstrap', bootstrapOnly: context }, actor);
+			}
+			// A workflow can lose a supporting grant between token selection and the read.
+			const read = credentials.sealed.bind(credentials);
+			credentials.sealed = (...args) => Effect.gen(function*() {
+				credentials.sealed = read;
+				yield* vault.revoke(revoked, actor);
+				return yield* read(...args);
+			});
+			const delivery = Effect.gen(function*() {
+				if (kind === 'registry') return yield* vault.registry(target, run);
+				if (kind === 'automatic') return yield* vault.auth(run, [target]);
+				return yield* vault.publication(
+					{ manager: 'npm', name: target.package, id: 'pkg:npm/widget' },
+					context,
+					run,
+					kind === 'publication',
+					Effect.succeed(true),
+				);
+			});
+			if (revoked === 'unrelated') {
+				expect(yield* delivery).toBe('fixture');
+				return;
+			}
+			expect(yield* Effect.flip(delivery)).toMatchObject({ problem: { code: 'forbidden' } });
+			expect((yield* audit.recent()).filter(row => row.action === 'credential.reveal')).toEqual([]);
+		}));
+	},
+);
+
 test.each(['workflow', 'release', 'copy', 'setup'] as const)(
 	'a %s grant cannot deliver a replacement stored under a vacated name',
 	async kind => {

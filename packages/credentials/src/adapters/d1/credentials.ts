@@ -29,6 +29,7 @@ const sealedRow = mutableStruct({
 	iv: Schema.String,
 	ciphertext: Schema.String,
 	policy: storedPolicy,
+	registry_grant_ids: Schema.optional(Schema.fromJsonString(mutableArray(Schema.String))),
 });
 const activeFields = {
 	alias: Schema.String,
@@ -54,6 +55,8 @@ export interface SealedCredential {
 	readonly ciphertext: string;
 	readonly policy?: CredentialPolicy;
 }
+type GrantCheck = { aliasIds: readonly string[] } | { registryIds: readonly string[] };
+type CheckedCredential = SealedCredential & { readonly registryGrantIds?: readonly string[] };
 export interface CredentialVersion extends ActiveCredential {
 	readonly keyId: string;
 	readonly active: boolean;
@@ -138,9 +141,13 @@ export class CredentialStore {
 			alias,
 		).pipe(Effect.flatMap(row => parse(currentRow, row)));
 	}
-	sealed(alias: string, grantIds?: readonly string[]): Effect.Effect<SealedCredential | undefined, DomainError> {
-		// Check every destination's grant in the same snapshot as the ciphertext.
-		const granted = grantIds
+	sealed(alias: string, check?: GrantCheck): Effect.Effect<CheckedCredential | undefined, DomainError> {
+		// Registry grants cover permissions, not aliases. Return the still-valid IDs from the ciphertext snapshot.
+		const registry = check && 'registryIds' in check
+			? `, (SELECT json_group_array(id) FROM workflow_grants
+				WHERE alias IS NULL AND id IN (SELECT value FROM json_each(?))) AS registry_grant_ids`
+			: '';
+		const granted = check && 'aliasIds' in check
 			? ` AND NOT EXISTS (
 			SELECT 1 FROM json_each(?) AS requested
 			WHERE NOT EXISTS (SELECT 1 FROM grants WHERE id=requested.value AND alias=credentials.alias)
@@ -148,10 +155,11 @@ export class CredentialStore {
 		)`
 			: '';
 		return this.sql.first(
-			`SELECT version,key_id,iv,ciphertext,policy,COALESCE(binding_alias,alias) AS binding_alias
+			`SELECT version,key_id,iv,ciphertext,policy,COALESCE(binding_alias,alias) AS binding_alias${registry}
 			 FROM credentials WHERE alias=? AND active=1${granted}`,
+			...(check && 'registryIds' in check ? [JSON.stringify(check.registryIds)] : []),
 			alias,
-			...(grantIds ? [JSON.stringify(grantIds)] : []),
+			...(check && 'aliasIds' in check ? [JSON.stringify(check.aliasIds)] : []),
 		).pipe(
 			Effect.flatMap(optionalColumn(sealedRow, row => ({
 				bindingAlias: row.binding_alias,
@@ -160,6 +168,7 @@ export class CredentialStore {
 				iv: row.iv,
 				ciphertext: row.ciphertext,
 				...(row.policy === null ? {} : { policy: row.policy }),
+				...(row.registry_grant_ids ? { registryGrantIds: row.registry_grant_ids } : {}),
 			}))),
 		);
 	}
