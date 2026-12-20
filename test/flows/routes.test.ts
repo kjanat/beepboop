@@ -282,8 +282,9 @@ test('elevated routes check the request before they spend the security-key proof
 	const token = await world.cliSession();
 	const repository = await discoveredWidget(world, token);
 	const send = cliTransport(world, token);
+	await call(routes.credentialsReplace, { alias: 'npm-token', value: 'sample', expectedVersion: null }, send);
 
-	const legacyClient = await refused(call(routes.credentialsReplace, { alias: 'npm-token', value: 'secret' }, send));
+	const legacyClient = await refused(call(routes.credentialsReveal, { alias: 'npm-token' }, send));
 	expect([legacyClient.status, legacyClient.problem?.code]).toEqual([403, 'security-key-required']);
 	expect(legacyClient.message).toBe('This action needs a security-key touch; upgrade the beepboop CLI');
 
@@ -331,19 +332,44 @@ test('elevated routes check the request before they spend the security-key proof
 		id: 'proof',
 	});
 
+	expect(await call(routes.credentialsReveal, { alias: 'npm-token', proof: 'proof' }, send)).toMatchObject({
+		version: 1,
+	});
+	expect(await world.db.prepare('SELECT id FROM ephemeral_documents WHERE id=?').bind('proof').first()).toBeNull();
+});
+
+test('a CLI admin session stores and replaces a credential without a security-key touch', async () => {
+	const secret = { alias: 'npm-token', value: 'secret' };
+	const anonymous = await reply(
+		await world.handle(new Request(`${origin}/api/credentials/replace`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ ...secret, expectedVersion: null }),
+		})),
+	);
+	expect(anonymous.status).toBe(401);
+	expect(decodeSync(errorEnvelope, anonymous.body).problem).toEqual({ code: 'unauthenticated' });
+	const send = cliTransport(world, await world.cliSession());
+	const stored = await call(routes.credentialsReplace, { ...secret, expectedVersion: null }, send);
+	expect(stored.version).toBe(1);
 	const stale = await refused(call(
 		routes.credentialsReplace,
-		{ alias: 'npm-token', value: 'secret', proof: 'proof', expectedVersion: 3 },
+		{ ...secret, value: 'stale', expectedVersion: null },
 		send,
 	));
 	expect([stale.status, stale.problem?.code]).toEqual([409, 'conflict']);
-	const stored = await call(
+	const replaced = await call(
 		routes.credentialsReplace,
-		{ alias: 'npm-token', value: 'secret', proof: 'proof', expectedVersion: null },
+		{ ...secret, value: 'replacement', expectedVersion: 1 },
 		send,
 	);
-	expect(stored.version).toBe(1);
-	expect(await world.db.prepare('SELECT id FROM ephemeral_documents WHERE id=?').bind('proof').first()).toBeNull();
+	expect(replaced.version).toBe(2);
+	const staleVersion = await refused(call(
+		routes.credentialsReplace,
+		{ ...secret, value: 'stale', expectedVersion: 1 },
+		send,
+	));
+	expect([staleVersion.status, staleVersion.problem?.code]).toEqual([409, 'conflict']);
 	const audit = await world.db.prepare('SELECT actor, actor_json FROM audit WHERE action=?').bind('credential.replace')
 		.first();
 	expect(audit).toEqual({
@@ -355,10 +381,9 @@ test('elevated routes check the request before they spend the security-key proof
 test('a deployed CLI adds a notification destination without a security-key touch', async () => {
 	const token = await world.cliSession();
 	const send = cliTransport(world, token);
-	await world.elevate();
 	await call(
 		routes.credentialsReplace,
-		{ alias: 'release-hook', value: 'https://hooks.example/release', proof: 'proof', expectedVersion: null },
+		{ alias: 'release-hook', value: 'https://hooks.example/release', expectedVersion: null },
 		send,
 	);
 

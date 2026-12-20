@@ -912,9 +912,7 @@ test('push approval cancels a release once its version tag targets another commi
 });
 
 test('secrets list preserves expiry and permissions for each version after rotation', async () => {
-	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
 	const set = ['secrets', 'set', 'publisher'];
-	await world.elevate();
 	const saved = await run(
 		[
 			...set,
@@ -932,7 +930,6 @@ test('secrets list preserves expiry and permissions for each version after rotat
 		['first-value'],
 	);
 	expect(saved.stderr).toEqual([]);
-	await world.elevate();
 	const rotated = await run(
 		[...set, '--ecosystem=crates.io', '--package-access=read', '--packages=docs'],
 		[true, 'next-value'],
@@ -952,14 +949,13 @@ test('secrets list preserves expiry and permissions for each version after rotat
 	expect(listed + json).not.toMatch(/first-value|next-value/);
 });
 
-test('secrets set refuses invalid expiry and registry scope before asking for a security key', async () => {
-	const elevated = spyOn(client, 'elevated');
+test('secrets set refuses invalid expiry and registry scope before saving', async () => {
 	const set = ['secrets', 'set', 'publisher'];
 	const invalidTime = await run([...set, '--expires-at=2030-02-31T12:00:00Z']);
 	expect(invalidTime.stderr.join('')).toContain('--expires-at');
 	const invalidScope = await run([...set, '--ecosystem=crates.io', '--scopes=@octo']);
 	expect(invalidScope.stderr.join('')).toContain('Package scopes require npm');
-	expect(elevated).not.toHaveBeenCalled();
+	expect((await Effect.runPromise(client.call(routes.credentialsList, {}))).credentials).toEqual([]);
 });
 
 test('release and bootstrap grants stop at an unconfigured repository before asking for a security key', async () => {
@@ -1001,7 +997,9 @@ test('set, grant and rename use the reviewed generation of a reused alias', asyn
 		const path = new URL(request.url).pathname;
 		if (path === '/api/credentials/replace' || path === '/api/credentials/rename') {
 			const body: unknown = await request.clone().json();
-			if (body && typeof body === 'object' && 'proof' in body) updates.push({ path, body });
+			if (path === '/api/credentials/replace' || (body && typeof body === 'object' && 'proof' in body)) {
+				updates.push({ path, body });
+			}
 		}
 		return world.handle(request);
 	});
@@ -1010,7 +1008,6 @@ test('set, grant and rename use the reviewed generation of a reused alias', asyn
 	await world.elevate();
 	const moved = await run(['secrets', 'rename', alias, 'old-build-token']);
 	expect(moved.stderr).toEqual([]);
-	await world.elevate();
 	const created = await run(['secrets', 'set', alias], ['replacement']);
 	expect(created.stderr).toEqual([]);
 	const { credentials } = await Effect.runPromise(client.call(routes.credentialsList, {}));
@@ -1018,8 +1015,7 @@ test('set, grant and rename use the reviewed generation of a reused alias', asyn
 	expect(active).toMatchObject({ version: 1, generation: expect.any(String) });
 	const generation = active?.generation;
 	updates.length = 0;
-	await world.elevate();
-	const rotated = await run(['secrets', 'set', alias], [true, 'rotated']);
+	const rotated = await run(['secrets', 'set', alias, '--yes'], ['rotated']);
 	expect(rotated.stderr).toEqual([]);
 	for (const flags of [[], ['--operation=release', '--delivery=repository', '--secret-name=BUILD_TOKEN']]) {
 		await world.elevate();
@@ -1033,7 +1029,7 @@ test('set, grant and rename use the reviewed generation of a reused alias', asyn
 	expect(updates).toEqual([
 		{
 			path: '/api/credentials/replace',
-			body: { alias, value: 'rotated', expectedVersion: 1, expectedGeneration: generation, proof: 'proof' },
+			body: { alias, value: 'rotated', expectedVersion: 1, expectedGeneration: generation },
 		},
 		{
 			path: '/api/credentials/rename',
@@ -1046,7 +1042,6 @@ test('registry access stays with the repository when a token is renamed and can 
 	const repository = widget(world.github, { configured: false });
 	await world.sealCredential('sdk-reader');
 	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
-	await world.elevate();
 	const saved = await run(
 		['secrets', 'set', 'sdk-reader', '--ecosystem=npm', '--package-access=read', '--packages=@octo/sdk'],
 		[true, 'private-token'],
@@ -1266,8 +1261,7 @@ test('a workflow grant keeps the reviewed version through the security key promp
 	await world.elevate();
 	spyOn(client, 'elevated').mockImplementation(() =>
 		Effect.gen(function*() {
-			yield* client.call(routes.credentialsReplace, { alias, value: 'rotated', expectedVersion: 1, proof: 'proof' });
-			yield* Effect.promise(() => world.elevate());
+			yield* client.call(routes.credentialsReplace, { alias, value: 'rotated', expectedVersion: 1 });
 			return 'proof';
 		})
 	);

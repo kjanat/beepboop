@@ -75,11 +75,8 @@ export const replaceCredential = Effect.fnUntraced(function*(
 	) {
 		return yield* conflict('stale-version', `${input.alias} changed since you checked it; review it again`);
 	}
-	return {
-		commit: endpoints.vault.replace(input.alias, input.value, actor, input.policy, current).pipe(
-			Effect.map(version => ({ version })),
-		),
-	};
+	const version = yield* endpoints.vault.replace(input.alias, input.value, actor, input.policy, current);
+	return { version };
 });
 
 interface ReviewedCredential {
