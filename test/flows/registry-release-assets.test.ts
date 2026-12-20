@@ -89,11 +89,12 @@ async function release({ names = ['widget'], artifact, downloadError }: {
 		const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
 		parent.artifacts.push({ ...receipt, runId: parent.runId, expiresAt });
 	}
+	const headSha = artifact ? world.github.push(repository, { 'README.md': 'new' }, 'Update docs').sha : sourceSha;
 	repository.runs.push({
 		id: 9001,
 		path: '.github/workflows/publish.yml',
 		event: 'workflow_dispatch',
-		headSha: sourceSha,
+		headSha,
 		headBranch: 'master',
 		status: 'completed',
 		conclusion: 'success',
@@ -139,7 +140,7 @@ async function release({ names = ['widget'], artifact, downloadError }: {
 				size_in_bytes: artifact.byteLength,
 				created_at: new Date().toISOString(),
 				expired: false,
-				workflow_run: { id: parent.runId, repository_id: repository.id, head_sha: sourceSha },
+				workflow_run: { id: parent.runId, repository_id: repository.id, head_sha: headSha },
 			});
 		}
 		if (artifact && pathname.endsWith('/actions/artifacts/501/zip')) {
@@ -255,7 +256,7 @@ test.each([
 	expect(repository.runs).toHaveLength(1);
 });
 
-test('a declared package artifact matching the npm publication skips the registry download', async () => {
+test('a producer running on a newer workflow head can supply the original release archive', async () => {
 	const artifact = zip({ [asset]: Buffer.from(bytes) });
 	const { uploads, downloads, start, draft } = await release({ artifact });
 	await world.wait(30_000);
@@ -264,6 +265,19 @@ test('a declared package artifact matching the npm publication skips the registr
 	const publish = await start();
 	await publish();
 	expect(draft().draft).toBe(false);
+});
+
+test('release rejects an artifact whose head differs from its producer run', async () => {
+	const { repository, sourceSha, consumer, uploads } = await release({
+		artifact: zip({ [asset]: Buffer.from(bytes) }),
+	});
+	one(repository.runs, 'producer').headSha = sourceSha;
+	await world.wait(30_000);
+	expect(await consumer()).toMatchObject({
+		state: 'failed',
+		reason: 'Release artifact widget does not match its producer run',
+	});
+	expect(uploads).toEqual([]);
 });
 
 test.each([

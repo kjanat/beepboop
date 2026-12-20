@@ -6,6 +6,7 @@ import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
+import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { readDistributionFile } from '@/release/distribution/validation.ts';
 import { filesFromZip, maxDirectoryEntries, maxDistributionFiles } from '@/release/distribution/zip.ts';
@@ -18,16 +19,16 @@ const manifestSchema = Schema.Struct({
 	files: Schema.Array(Schema.Struct({ path: Schema.String, mode: Schema.Literals(gitFileModes) })),
 });
 
-type ArtifactRun = Pick<RunIdentity, 'repository' | 'repositoryId' | 'runId' | 'sha'> & { runAttempt?: number };
+type ProducerRun = Pick<RunIdentity, 'repository' | 'repositoryId' | 'runId'>;
 
 export const workflowArchive = Effect.fnUntraced(function*(
 	gateway: RepositoryGateway,
-	identity: ArtifactRun,
+	identity: RunIdentity | ProducerRun,
 	artifact: { id: number; digest: string; name?: string },
 	token: string,
 	limit: number,
 ) {
-	const { repository, repositoryId, runId, sha } = identity;
+	const { repository, repositoryId, runId } = identity;
 	const metadata = yield* readEndpoint(
 		gateway,
 		Schema.NullOr(Schema.Struct({
@@ -51,9 +52,10 @@ export const workflowArchive = Effect.fnUntraced(function*(
 	if (
 		metadata.id !== artifact.id || metadata.digest !== artifact.digest
 		|| (artifact.name !== undefined && metadata.name !== artifact.name) || metadata.workflow_run.id !== runId
-		|| metadata.workflow_run.repository_id !== repositoryId || metadata.workflow_run.head_sha !== sha
+		|| metadata.workflow_run.repository_id !== repositoryId
+		|| ('runAttempt' in identity && metadata.workflow_run.head_sha !== identity.sha)
 	) return yield* precondition(`${label} does not belong to this workflow run and digest`);
-	if (identity.runAttempt !== undefined) {
+	if ('runAttempt' in identity) {
 		const attempt = yield* readEndpoint(
 			gateway,
 			Schema.Struct({ run_started_at: Schema.String }),
@@ -74,6 +76,12 @@ export const workflowArchive = Effect.fnUntraced(function*(
 		);
 		if (currentRun.run_attempt !== identity.runAttempt) {
 			return yield* precondition('Distribution artifact belongs to a different workflow attempt');
+		}
+	} else {
+		// The producer may run a newer workflow while checking out the original release source.
+		const run = yield* readWorkflowRunById(gateway, repository, runId, token);
+		if (run.id !== runId || run.repository.id !== repositoryId || run.head_sha !== metadata.workflow_run.head_sha) {
+			return yield* precondition(`${label} does not match its producer run`);
 		}
 	}
 	const bytes = yield* gateway.downloadWorkflowArtifact(repository, artifact.id, token, limit);

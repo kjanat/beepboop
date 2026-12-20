@@ -96,7 +96,7 @@ const make = Effect.gen(function*() {
 		}
 		const { repository, repositoryId } = execution;
 		const token = yield* gateway.token(repository, repositoryId, { actions: 'read' });
-		const run = { repository, repositoryId, runId: input.artifact.runId, sha: input.sourceSha };
+		const run = { repository, repositoryId, runId: input.artifact.runId };
 		const files = yield* workflowArchive(gateway, run, input.artifact, token, maxArchiveBytes);
 		if (!files) return yield* registryReleaseAsset(publication, transport);
 		const content = files.get(archive.filename);
