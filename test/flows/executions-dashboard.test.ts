@@ -19,9 +19,9 @@ eachWorld(created => {
 	world = created;
 });
 
-async function context() {
+async function context(ray?: string) {
 	const request = new Request(`${origin}/executions?repository=octo%2Fwidget&execution=selected`, {
-		headers: { cookie: await world.adminCookie(), 'cf-ray': 'fixture-ray' },
+		headers: { cookie: await world.adminCookie(), ...(ray ? { 'cf-ray': ray } : {}) },
 	});
 	return createContext({ request, params: { section: 'executions' }, locals: {}, defaultLocale: 'en' });
 }
@@ -36,8 +36,8 @@ test('anonymous requests go to login before loading or rendering any runs', asyn
 	expect(reads).not.toHaveBeenCalled();
 });
 
-async function renderRuns() {
-	const ctx = await context();
+async function renderRuns(ray?: string) {
+	const ctx = await context(ray);
 	const container = await experimental_AstroContainer.create();
 	const response = await onRequest(
 		ctx,
@@ -56,7 +56,8 @@ async function renderRuns() {
 test('the signed-in Executions page still renders when GitHub status fails and correlates all reads with the Ray ID', async () => {
 	world.network.serve('www.githubstatus.com', () => Response.json({ error: 'unavailable' }, { status: 503 }));
 	const logs = loggedErrors();
-	const response = await renderRuns();
+	const ray = '8e3b2f3ac04c2eba-AMS';
+	const response = await renderRuns(ray);
 	const html = await response.text();
 	expect(response.status).toBe(200);
 	expect(response.headers.get('Cache-Control')).toBe('no-store');
@@ -71,7 +72,7 @@ test('the signed-in Executions page still renders when GitHub status fails and c
 	expect(logs.events()).toContainEqual(expect.objectContaining({
 		event: 'dashboard.executions',
 		trace,
-		ray: 'fixture-ray',
+		ray,
 		status: 200,
 		steps: {
 			authentication: ok,
@@ -149,8 +150,7 @@ test('a failed completion lookup returns a retry link instead of rendering runs 
 	const html = await response.text();
 	expect(html).toMatch(/<!doctype html>/i);
 	expect(html).toContain('href="/executions?repository=octo%2Fwidget&#38;execution=selected">Retry');
-	expect(html).toContain('Run results did not load.');
-	expect(html).not.toContain('evidence read failed');
+	expect(html).toContain('evidence read failed');
 	expect(logs.events()).toContainEqual(expect.objectContaining({
 		steps: expect.objectContaining({
 			'completion-evidence': expect.objectContaining({ outcome: 'failed', error: 'evidence read failed' }),

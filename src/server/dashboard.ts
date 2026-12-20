@@ -72,7 +72,7 @@ export const executionsDashboard = Effect.fnUntraced(
 							ms,
 							outcome: Cause.isTimeoutError(error) ? 'timeout' : 'failed',
 							error: decodeError(error),
-							...(step === 'github-status' ? { cause: Cause.pretty(exit.cause) } : {}),
+							cause: Cause.pretty(exit.cause),
 						};
 					}
 				})),
@@ -121,13 +121,15 @@ export const executionsDashboard = Effect.fnUntraced(
 						if (step.outcome === 'interrupted') step.outcome = 'timeout';
 					}
 				}
-				const stage = Object.keys(steps).find(name =>
-					failures.has(name) && steps[name]?.outcome === (timeout ? 'timeout' : 'failed')
-				);
-				const reason = error instanceof DomainError && error.problem.code === 'upstream'
-						&& error.problem.service === 'openauth'
+				const stage = Object.keys(steps).find(name => steps[name]?.outcome === (timeout ? 'timeout' : 'failed'));
+				const reason = timeout
+					? failures.get(stage ?? '') ?? 'The workflow runs page did not finish loading.'
+					: context.locals.actor
+					? decodeError(error)
+					: error instanceof DomainError && error.problem.code === 'upstream'
+							&& error.problem.service === 'openauth'
 					? 'The sign-in service did not return its session signing keys.'
-					: failures.get(stage ?? '') ?? 'The request failed before Beepboop could display the runs.';
+					: 'Beepboop could not verify the administrator session.';
 				const message = timeout ? `${reason} The request timed out after ${pageLimit}.` : reason;
 				return Effect.succeed(new Response(
 					errorPage({
