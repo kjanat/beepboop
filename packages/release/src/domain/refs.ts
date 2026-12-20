@@ -151,6 +151,6 @@ export function refsLanded(
 			),
 	}));
 }
-export function releaseCommit(execution: Execution): string {
-	return execution.refPlan?.distribution?.commit ?? execution.refPlan?.changes[0]?.commit ?? execution.sourceSha;
+export function releaseCommit(execution: Execution, source = execution.sourceSha): string {
+	return execution.refPlan?.distribution?.commit ?? execution.refPlan?.changes[0]?.commit ?? source;
 }
