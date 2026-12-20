@@ -28,8 +28,8 @@ import { saveSession } from '@/cli/client/session-store.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
-import { executionIdentifier } from '@/domain/execution-id.ts';
 import { binaryProgress, planReview } from '@/contract/views.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
