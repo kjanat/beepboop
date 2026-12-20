@@ -2,7 +2,7 @@ import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PromptEngine } from '@kjanat/dreamcli';
-import { begin, gitOutput, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { begin, configuredOperationNamed, gitOutput, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { defined } from '@root/test/support/defined.ts';
@@ -1855,7 +1855,13 @@ test.each([
 	expect(mirror.headSha).toBe(corrected);
 	const mirrorId = defined(mirror.inputs.beepboop_execution_id);
 	mirror.status = 'in_progress';
-	const mirrored = await begin(world, runIdentity(repository, mirror, 'mirror.yml'), mirrorId, 'main', 'mirror');
+	const mirrored = await begin(
+		world,
+		runIdentity(repository, mirror, 'mirror.yml'),
+		mirrorId,
+		'main',
+		configuredOperationNamed('mirror'),
+	);
 	expect(JSON.parse(mirrored.outputs.context ?? '{}')).toMatchObject({ id: mirrorId, sourceSha: stale.sha });
 	mirror.status = 'completed';
 	mirror.conclusion = 'success';
