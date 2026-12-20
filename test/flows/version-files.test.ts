@@ -55,6 +55,15 @@ const rotatedChangelog = changelog
 [1.1.0]: ${comparison}tool-v1.0.0...tool-v1.1.0`,
 	);
 
+function snapshotOf(files: Record<string, string>, name = 'octo/tool') {
+	return {
+		repository: { id: 1, name, defaultBranch: 'master' },
+		sha: 'a'.repeat(40),
+		files,
+		paths: Object.keys(files),
+	};
+}
+
 function planChangelog(content: string, version: string, currentVersion = '1.0.0') {
 	const files = {
 		'CHANGELOG.md': content,
@@ -65,12 +74,7 @@ function planChangelog(content: string, version: string, currentVersion = '1.0.0
 		Effect.gen(function*() {
 			yield* TestClock.setTime(Date.parse('2026-06-15T00:30:00+02:00'));
 			return yield* planVersionFiles(
-				{
-					repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
-					sha: 'a'.repeat(40),
-					files,
-					paths: Object.keys(files),
-				},
+				snapshotOf(files),
 				version,
 				[
 					changelogRule,
@@ -87,12 +91,7 @@ test('plan hashes preserve historical diagnostics while plans show the current w
 		'package.json': '{"name":"widget","version":"1.0.0"}\n',
 		'package-lock.json': '{"lockfileVersion":3,"version":"1.0.0"}',
 	};
-	const snapshot = {
-		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
-		sha: 'a'.repeat(40),
-		files,
-		paths: Object.keys(files),
-	};
+	const snapshot = snapshotOf(files, 'octo/widget');
 	const inventory = discover(snapshot, ['npm']);
 	const current = await Effect.runPromise(Effect.all([
 		planRelease(snapshot, inventory, { version: '1.1.0' }),
@@ -261,12 +260,7 @@ test('package and release set plans rotate the changelog with the manager versio
 		'CHANGELOG.md': changelog,
 		'package.json': '{"name":"tool","version":"1.0.0"}\n',
 	};
-	const snapshot = {
-		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
-		sha: 'a'.repeat(40),
-		files,
-		paths: Object.keys(files),
-	};
+	const snapshot = snapshotOf(files);
 	const inventory = discover(snapshot, ['npm']);
 	const plans = await Effect.runPromise(
 		Effect.gen(function*() {
@@ -438,12 +432,7 @@ async function update(original: string, rules: unknown[], current = original) {
 	const files = { 'README.md': current };
 	const result = await Effect.runPromise(
 		applyVersionFiles(
-			{
-				repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
-				sha: 'a'.repeat(40),
-				files: { 'README.md': original },
-				paths: ['README.md'],
-			},
+			snapshotOf({ 'README.md': original }),
 			files,
 			rules.map(rule => decodeSync(versionFileSchema, rule)),
 			{ release: '1.1.0' },
@@ -461,12 +450,7 @@ test('TOML versions can select a quoted key inside an array of tables', async ()
 "tool.version" = "1.0.0" # publish
 `;
 	const rule = decodeSync(versionFileSchema, { path, format: 'toml', key: ['build', 1, 'tool.version'] });
-	const snapshot = {
-		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
-		sha: 'a'.repeat(40),
-		files: { [path]: before },
-		paths: [path],
-	};
+	const snapshot = snapshotOf({ [path]: before });
 	const plan = await Effect.runPromise(planVersionFiles(snapshot, '1.1.0', [rule]));
 	expect(plan.edits).toEqual([{ path, before, after: before.replace('1.0.0', '1.1.0') }]);
 });
@@ -609,12 +593,7 @@ version="1.0.0"
 `;
 	const files = { 'README.md': original };
 	const effect = applyVersionFiles(
-		{
-			repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
-			sha: 'a'.repeat(40),
-			files: { ...files },
-			paths: ['README.md'],
-		},
+		snapshotOf({ ...files }),
 		files,
 		[{ path: 'README.md', format: 'text', pattern: decodeSync(re2Pattern, expression), template: '{version}' }],
 		{ release: '1.1.0' },
@@ -694,12 +673,7 @@ version = "1.0.0"
 source = "registry+https://example.org"
 `,
 	};
-	const snapshot = {
-		repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
-		sha: 'a'.repeat(40),
-		files,
-		paths: Object.keys(files),
-	};
+	const snapshot = snapshotOf(files);
 	const version = decodeSync(versionFileSchema, {
 		path: 'Cargo.toml',
 		format: 'toml',
@@ -761,12 +735,7 @@ name = "helper"
 version = "1.0.0"
 `,
 		};
-		const snapshot = {
-			repository: { id: 1, name: 'octo/tool', defaultBranch: 'master' },
-			sha: 'a'.repeat(40),
-			files,
-			paths: Object.keys(files),
-		};
+		const snapshot = snapshotOf(files);
 		const rule = (path: string) => decodeSync(versionFileSchema, { path, format: 'toml', key: ['package', 'version'] });
 		const direct = await Effect.runPromise(planVersionFiles(snapshot, '1.1.0', [rule('Cargo.toml')]));
 		expect(direct.requiresPreparation).toBe(false);
