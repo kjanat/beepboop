@@ -35,7 +35,17 @@ function securityKey(
 	review?: string,
 ): SecurityKeyPrompts<CLIError> {
 	return {
-		pin: prompted(() => ask({ kind: 'password', message: 'Security key PIN' })).pipe(
+		pin: unprompted(
+			prompted(() => ask({ kind: 'password', message: 'Security key PIN' })),
+			() =>
+				Effect.fail(
+					failure(
+						'Security key PIN entry requires a terminal',
+						'PIN_REQUIRED',
+						'Run this command in an interactive terminal',
+					),
+				),
+		).pipe(
 			Effect.filterOrFail(
 				(value): value is string => typeof value === 'string' && value.length > 0,
 				() => failure('A security key PIN is required', 'PIN_REQUIRED'),
@@ -59,9 +69,9 @@ function storedCredential(client: Client, out: Out, alias: string) {
 	const name = lookOf(out).pkg(alias);
 	return step(
 		out,
-		`Reading the stored versions of ${name}`,
+		`Checking stored versions of ${name}`,
 		client.call(routes.credentialsList, {}),
-		() => `Read ${name}`,
+		() => `Checked stored versions of ${name}`,
 	).pipe(Effect.map(view => view.credentials.find(row => row.alias === alias && row.active)));
 }
 
@@ -243,7 +253,7 @@ export const credentials = group('credentials').description(
 							() =>
 								Effect.fail(
 									failure(
-										`Credential ${args.alias} already exists`,
+										`Confirming replacement of ${args.alias} requires a terminal`,
 										'OVERWRITE_REQUIRES_CONFIRMATION',
 										'Pass --yes to replace the stored value',
 									),
