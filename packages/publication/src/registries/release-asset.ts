@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import { sha256 } from 'micro509/crypto';
 import { selectorKey } from '@/domain/package-identity.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import { precondition, upstream } from '@/domain/problems/domain-error.ts';
@@ -6,7 +7,7 @@ import { downloadFailure, retryableTransferStatus } from '@/domain/problems/down
 import { releaseArchive } from '@/domain/release-archives.ts';
 import { bareSemverPattern } from '@/domain/semver.ts';
 import { base64 } from '@/kernel/crypto/base64.ts';
-import { sha256Hex } from '@/kernel/crypto/sha256.ts';
+import { hex } from '@/kernel/crypto/digest.ts';
 import { boundedBytes, cancelStream } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -37,7 +38,7 @@ export const verifiedArchive = Effect.fnUntraced(function*(
 	if (content.byteLength > maxArchiveBytes) {
 		return yield* oversized(filename, String(content.byteLength));
 	}
-	const sha = yield* fromPromise(() => sha256Hex(content));
+	const sha = hex(yield* fromPromise(() => sha256(content)));
 	const integrity = algorithm === 'sha256' ? sha : yield* fromPromise(async () => {
 		const hash = await crypto.subtle.digest('SHA-512', content);
 		return `sha512-${base64(new Uint8Array(hash))}`;
