@@ -78,6 +78,7 @@ const validRequest = Schema.is(CredentialRequest);
 function firstPublication(
 	offer: BootstrapOffer,
 	requests: Stream['bootstrap'],
+	storeCommand: string,
 ): { instruction: string; targets?: string[] } {
 	const { alias, stream, operation, manager, packages } = offer;
 	if (requests?.some(entry => entry.operation === operation && entry.manager === manager && entry.alias === alias)) {
@@ -97,9 +98,7 @@ function firstPublication(
 	if (!offer.stored || packages.length > 1) {
 		const store = offer.stored ? `${approval} Alternatively, store` : 'Store';
 		steps.push(
-			`${store} a separate write token for each package with \`beepboop credentials set ALIAS --registry ${
-				registryLabel(manager)
-			} --package-access write --packages NAME\`.`,
+			`${store} a separate write token for each package with \`${storeCommand} --package-access write --packages NAME\`.`,
 		);
 	}
 	steps.push('Run the grant commands below before publishing and revoke those grants afterwards.');
@@ -108,6 +107,8 @@ function firstPublication(
 
 export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { defaultBranch: string }): string[] {
 	const steps: string[] = [];
+	// The server can publish these instructions before operators upgrade their CLI.
+	const credentials = pullRequest ? 'beepboop secrets' : 'beepboop credentials';
 	for (const stream of plan.choices.streams) {
 		for (const { workflow, packages } of generatedPublishers(stream, plan)) {
 			const managers = (['npm', 'cargo'] as const).filter(manager => packages.some(pkg => pkg?.manager === manager));
@@ -116,7 +117,7 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 			for (const manager of managers) {
 				const tokens = registryTokens(workflow.credentials, manager);
 				const registry = registryLabel(manager);
-				const grant = `beepboop credentials grant --stream ${stream.name} --operation ${workflow.name}`;
+				const grant = `${credentials} grant --stream ${stream.name} --operation ${workflow.name}`;
 				if (tokens.length) {
 					for (const token of tokens) grants.add(`${grant} -- ${plan.repository} ${token}`);
 					continue;
@@ -126,11 +127,17 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 				);
 				if (offer) {
 					const names = listed(offer.packages.map(name => `\`${name}\``));
-					const { instruction, targets } = firstPublication(offer, stream.bootstrap);
+					const registryOption = pullRequest ? `--ecosystem ${manager}` : `--registry ${registry}`;
+					const publicationOption = pullRequest ? `--bootstrap ${manager}` : `--first-publication ${registry}`;
+					const { instruction, targets } = firstPublication(
+						offer,
+						stream.bootstrap,
+						`${credentials} set ALIAS ${registryOption}`,
+					);
 					steps.push(`${registry} has no publication for ${names}. ${instruction}`);
 					for (const name of targets ?? []) {
 						grants.add(
-							`${grant} --first-publication ${registry} --package ${name} --workflow ${workflow.file} -- ${plan.repository}`,
+							`${grant} ${publicationOption} --package ${name} --workflow ${workflow.file} -- ${plan.repository}`,
 						);
 					}
 				}

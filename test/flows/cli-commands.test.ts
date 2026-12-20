@@ -345,9 +345,19 @@ test('secrets and notifications list as tables, and adding and subscribing repor
 	expect(id).not.toBe('');
 	const subscribed = await runCli(['notifications', 'subscribe', id, 'pkg:npm/widget', '--json']);
 	expect(JSON.parse(subscribed.stdout.join(''))).toEqual({ destination: id, registry: 'npm', name: 'widget' });
+	for (const reference of ['pkg:jsr/%40octo/widget', 'jsr:@octo/widget/extra']) {
+		const result = await runCli(['notifications', 'subscribe', id, reference]);
+		expect([result.exitCode, result.stderr.join(''), result.stdout.join('')]).toEqual([
+			0,
+			'',
+			expect.stringContaining(`to ${reference}.`),
+		]);
+	}
 	const listed = await modes(['notifications', 'list'], 'Listing notification destinations');
 	expect(listed.tty).toContain('Releases');
 	expect(listed.tty).toContain('pkg:npm/widget');
+	expect(listed.tty).toContain('pkg:jsr/%40octo/widget');
+	expect(listed.tty).toContain('jsr:@octo/widget/extra');
 	expect(listed.parsed).toHaveProperty('destinations', [expect.objectContaining({ name: 'Releases' })]);
 });
 

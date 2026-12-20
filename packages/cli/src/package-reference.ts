@@ -16,5 +16,10 @@ export function notificationPackage(source: string): WatchedPackageReference | u
 
 export function notificationPackageUrl(reference: WatchedPackageReference): string {
 	const identity = parseIdentity({ manager: reference.registry, name: reference.name });
-	return Result.isSuccess(identity) ? purl(identity.success) : formatWatchedPackage(reference);
+	if (Result.isSuccess(identity)) {
+		const url = purl(identity.success);
+		const parsed = notificationPackage(url);
+		if (parsed?.registry === reference.registry && parsed.name === reference.name) return url;
+	}
+	return formatWatchedPackage(reference);
 }
