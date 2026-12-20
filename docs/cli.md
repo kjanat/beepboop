@@ -10,10 +10,10 @@ bun run beepboop auth login
 bun run beepboop auth status
 bun run beepboop repositories list
 bun run beepboop repositories show kjanat/actionlint
-bun run beepboop repositories discover kjanat/actionlint
+bun run beepboop repositories inspect kjanat/actionlint
 bun run beepboop repositories adopt kjanat/actionlint
 bun run beepboop executions list
-bun run beepboop secrets list
+bun run beepboop credentials list
 ```
 
 `auth login` asks for the server URL and whether to open your browser. It prints
@@ -194,8 +194,8 @@ Independent monorepo releases take a JSON plan, described in
 [release planning](release-planning.md):
 
 ```sh
-beepboop releases plan-set OWNER/REPO --stream main --plan release-plan.json
-beepboop releases prepare-set OWNER/REPO --stream main --plan release-plan.json \
+beepboop releases plan-set OWNER/REPO --stream main --release-set release-plan.json
+beepboop releases prepare-set OWNER/REPO --stream main --release-set release-plan.json \
   --source-sha REVIEWED_SOURCE_SHA --plan-id REVIEWED_PLAN_ID
 beepboop releases start-set PREPARATION_ID --source-sha RELEASE_COMMIT_SHA
 ```
@@ -207,18 +207,18 @@ Shared-version preparations follow the stream's publication policy instead.
 ## Secrets
 
 ```sh
-beepboop secrets list
-printf '%s' "$TOKEN" | beepboop secrets set crates-io
-beepboop secrets set SIGNING_KEY < signing-key.txt
-beepboop secrets set SIGNING_KEY --yes < next-signing-key.txt
-beepboop secrets reveal SIGNING_KEY
-beepboop secrets grant owner/repository crates-io --bootstrap cargo
-beepboop secrets grant owner/repository npm-token --bootstrap npm
-beepboop secrets revoke GRANT_ID
+beepboop credentials list
+printf '%s' "$TOKEN" | beepboop credentials set crates-io
+beepboop credentials set SIGNING_KEY < signing-key.txt
+beepboop credentials set SIGNING_KEY --yes < next-signing-key.txt
+beepboop credentials reveal SIGNING_KEY
+beepboop credentials grant owner/repository crates-io --first-publication crates.io
+beepboop credentials grant owner/repository npm-token --first-publication npm
+beepboop credentials revoke GRANT_ID
 ```
 
-`secrets list` prints secret names, versions, grants and deliveries. Values stay
-on the server. `secrets set` uses your signed-in admin session. It reads the value
+`credentials list` prints secret names, versions, grants and deliveries. Values stay
+on the server. `credentials set` uses your signed-in admin session. It reads the value
 as supplied on stdin, including line endings, or from a hidden prompt in a
 terminal. Confirm before replacing a stored value, or pass `--yes` to replace it
 when the command cannot prompt.
@@ -226,7 +226,7 @@ when the command cannot prompt.
 `reveal`, `grant`, and `revoke` need a touch of a registered security key. The
 CLI talks to the key directly over HID on Linux and macOS and through Windows
 WebAuthn on Windows. It asks for the key's PIN when the key has one.
-`secrets reveal` writes the stored value to stdout as-is. With `--json`, it
+`credentials reveal` writes the stored value to stdout as-is. With `--json`, it
 returns the alias, version, and value.
 
 When the repository owner merges a Beepboop setup PR, Beepboop grants each
@@ -234,11 +234,11 @@ secret that the PR's workflows request, for runtime delivery to that operation's
 workflow. It grants nothing when someone else merges the PR, when a generated
 file changed before the merge, or when no value is stored under the name.
 
-`--bootstrap npm` or `--bootstrap cargo` limits access to first publications
+`--first-publication npm` or `--first-publication crates.io` limits access to first publications
 through `actions/publish`. Beepboop retires fixed bootstrap alias grants
 after verifying trusted publishing for all covered packages. To grant one
 package access before configuring a repository, supply `--stream`,
-`--bootstrap` and `--package` and omit the alias. That registry grant stays
+`--first-publication` and `--package` and omit the alias. That registry grant stays
 in place until revoked. See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
 for how the publish action selects a token.
 
@@ -259,11 +259,11 @@ value to GitHub** in the dashboard. Environment delivery also needs
 
 ```sh
 beepboop notifications list
-beepboop notifications add --name releases --kind slack --secret slack-webhook
+beepboop notifications add --name releases --type slack --credential slack-webhook
 beepboop notifications subscribe DESTINATION_ID npm:svgo
 ```
 
-A destination posts to the webhook URL stored in a secret. `--kind` is `slack`
+A destination posts to the webhook URL stored in a secret. `--type` is `slack`
 or `http`. `--subscribe-new` subscribes the destination to every package that
 Beepboop starts watching later. `subscribe` takes a package as `npm:name` or
 `jsr:@scope/name`.
@@ -344,7 +344,7 @@ release.
 
 In the guided flow the CLI prints the inspected commit and the current and
 proposed files. It asks before it creates or refreshes the setup PR. Unresolved requirements block the
-apply. Merge the setup PR yourself, then run `repositories discover` to inspect
+apply. Merge the setup PR yourself, then run `repositories inspect` to inspect
 the default branch again.
 
 Every setup choice field also has a flag. With setup flags, `adopt` applies the
@@ -388,7 +388,7 @@ beepboop adopt owner/repository --release-file release.yml \
 - `--version-source`, `--version-files`, `--observe`, `--publication-needs`,
   `--operations` and `--actions-revision` take the JSON or text the choices file uses.
 
-With `--choices`, a flag replaces that one field of the file. `--plan` refuses
+With `--choices`, a flag replaces that one field of the file. `--setup-plan` refuses
 setup flags. These flags are deprecated: `--required` (use `--must-publish`),
 `--versioning` (`--version-scope`), `--start` (`--start-from`), `--bump`
 (`--version-lands`), `--approval` (`--publish-when`), `--needs`
@@ -405,7 +405,7 @@ you review the saved plan, apply it:
 
 ```sh
 beepboop adopt owner/repository --choices choices.json --output setup-plan.json --json
-beepboop adopt owner/repository --plan setup-plan.json --apply
+beepboop adopt owner/repository --setup-plan setup-plan.json --apply
 ```
 
 `--json` prints the full preview without prompts. Without `--choices` it prints
@@ -420,7 +420,7 @@ release tag or a full commit of the published Actions. The choices file is the
 setup API and uses the names and values of `.github/beepboop.json`. The names
 `versioning`, `required`, `start`, `bump`, `approval`, `needs` and a
 workflow's `triggers` are deprecated. They still load with their earlier values, and
-`beepboop adopt` warns for each one in a `--choices` or `--plan` file. Each
+`beepboop adopt` warns for each one in a `--choices` or `--setup-plan` file. Each
 stream has these fields:
 
 - `name`, `packages` (PURLs), `versionScope` (`one-for-stream`, `per-package`

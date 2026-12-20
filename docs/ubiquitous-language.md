@@ -912,9 +912,8 @@ scheduled sweep.
   - *Do not use* `beepboop runs`, `executions approve`
 - **`beepboop repositories adopt`** Run setup for a repository.
   - *Code* `adopt` (`commands/adopt/index.ts`), alias `setup`
-- **`beepboop secrets`** Store and rename credentials and create, list and revoke grants. Its name is
-  undecided, see [Undecided terms](#undecided-terms).
-  - *Code* `secrets` (`commands/secrets.ts`)
+- **`beepboop credentials`** Store and rename credentials and create, list and revoke grants.
+  - *Code* `credentials` (`commands/secrets.ts`)
 - **`beepboop tags`** Create missing package tags of released versions.
   - *Code* `tags` (`commands/tags.ts`)
 - **`beepboop auth`** Sign the CLI in and out.
@@ -991,7 +990,7 @@ current name.
   `publishWhen`, `startFrom`, `versionLands`, `existingTriggers`
   - *Code* saved setup documents, setup PR body markers
 - **`actionRelease`, `adoption` in a setup plan** `actionReleaseOffer`, `releasePlanMarkdownLines`
-  - *Code* `--plan` files
+  - *Code* `--setup-plan` files
 - **`reservation`** `publishKind`
   - *Code* stored executions and ledger records
 - **`automation/onboarding`** `automation/setup`
@@ -1044,9 +1043,8 @@ The code uses these names today:
   (`credentialAlias`, `routes.credentials*`, `credential.reveal`) and an
   enrolled WebAuthn device an authenticator (`Authenticators`,
   `/api/authenticators/*`).
-- The CLI calls a stored value a secret (`beepboop secrets`, "Store a secret
-  value", `packages/cli/src/commands/secrets.ts:35`) and the device a security
-  key (`packages/cli/src/commands/secrets.ts:30`, `packages/cli/src/fido2/`).
+- The CLI calls a stored value a credential (`beepboop credentials`) and the
+  device a security key (`packages/cli/src/fido2/`).
 - A GitHub Actions secret that a grant writes is a secret (`SecretGrant`,
   `secretName`, `SecretDelivery`).
 - The dashboard section ids are `secrets` and `security`
@@ -1055,9 +1053,8 @@ The code uses these names today:
 Options:
 
 1. Credential for the stored value, secret only for a GitHub Actions secret,
-   authenticator for the device, in the CLI too (`beepboop credentials`, with
-   `secrets` as a deprecated alias).
-2. Credential and authenticator in the dashboard and the API, secret and
+   authenticator for the device, in the CLI too.
+2. Credential everywhere and authenticator in the dashboard and the API, with
    security key in the CLI, as the code has them now.
 3. Secret for the stored value everywhere, and security key for the device.
 

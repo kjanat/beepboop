@@ -16,8 +16,8 @@ Store an existing registry token with its actual permissions. Grant the
 repository access to a package. Beepboop selects a matching token at run time.
 
 ```sh
-beepboop secrets set sdk-reader --ecosystem npm --package-access read --packages @octo/sdk
-beepboop secrets grant octo/cli --ecosystem npm --package @octo/sdk --access read
+beepboop credentials set sdk-reader --registry npm --package-access read --packages @octo/sdk
+beepboop credentials grant octo/cli --registry npm --package @octo/sdk --access read
 ```
 
 The action needs no inputs. Insert its `auth` output into the environment of
@@ -78,8 +78,8 @@ Organization and package permissions are independent.
 For a general credential, grant the alias to a workflow.
 
 ```sh
-beepboop secrets set BUILD_TOKEN
-beepboop secrets grant octo/cli BUILD_TOKEN --workflow ci.yml --ref refs/heads/main
+beepboop credentials set BUILD_TOKEN
+beepboop credentials grant octo/cli BUILD_TOKEN --workflow ci.yml --ref refs/heads/main
 ```
 
 Pass `aliases` as a JSON array to get masked values keyed by alias in the

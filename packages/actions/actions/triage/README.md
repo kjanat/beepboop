@@ -7,8 +7,8 @@ or Beepboop configuration file.
 Store the key and grant it to `.github/workflows/triage.yml`.
 
 ```sh
-beepboop secrets set TYPESAFE_API_KEY
-beepboop secrets grant octo/cli TYPESAFE_API_KEY --workflow triage.yml
+beepboop credentials set TYPESAFE_API_KEY
+beepboop credentials grant octo/cli TYPESAFE_API_KEY --workflow triage.yml
 ```
 
 To cover every current and future repository under `octo`, use `'octo/*'`

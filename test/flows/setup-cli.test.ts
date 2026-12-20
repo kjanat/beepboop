@@ -98,7 +98,7 @@ async function review(repository: string, choices: string, output: string): Prom
 }
 
 async function applyReview(repository: string, output: string) {
-	const applied = await run(['adopt', repository, '--plan', output, '--apply', '--json']);
+	const applied = await run(['adopt', repository, '--setup-plan', output, '--apply', '--json']);
 	expect(applied.exitCode).toBe(0);
 	return applied;
 }
@@ -623,11 +623,11 @@ test('scripted adoption previews choices and applies only the saved review, refu
 	const invalid = await run(['adopt', repository.name, '--apply', '--choices', choices]);
 	expect(invalid.exitCode).not.toBe(0);
 	expect(invalid.stderr.join('')).toContain('--apply needs --setup-plan');
-	const foreign = await run(['adopt', 'octo/other', '--plan', output, '--apply']);
+	const foreign = await run(['adopt', 'octo/other', '--setup-plan', output, '--apply']);
 	expect(foreign.exitCode).not.toBe(0);
 	expect(foreign.stderr.join('')).toContain('another repository');
 	world.github.push(repository, { 'README.md': '# Changed\n' }, 'Change source after review');
-	const stale = await run(['adopt', repository.name, '--plan', output, '--apply']);
+	const stale = await run(['adopt', repository.name, '--setup-plan', output, '--apply']);
 	expect(stale.exitCode).not.toBe(0);
 	expect(repository.pulls).toHaveLength(0);
 	expect(stale.stderr.join('')).toContain(
@@ -973,7 +973,7 @@ test('a saved plan with the earlier choice names applies and warns about each na
 	const { mustPublish, ...rest } = stream;
 	saved.choices.streams = [{ ...rest, required: mustPublish }];
 	await Bun.write(output, JSON.stringify(saved));
-	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
+	const applied = await run(['adopt', repository.name, '--setup-plan', output, '--apply']);
 	expect([applied.exitCode, repository.pulls.length]).toEqual([0, 1]);
 	expect(applied.stderr.join('')).toContain(
 		`--setup-plan ${output}: streams[0].required is deprecated. Use streams[0].mustPublish.`,
@@ -988,7 +988,7 @@ test('a saved plan with the earlier plan field names applies and warns about eac
 	const saved = decodeSync(mutableStruct({}).pipe(preserveUnknown), await Bun.file(output).json());
 	const offer = { manifests: ['action.yml'], files: [], missing: [], commands: '' };
 	await Bun.write(output, JSON.stringify({ ...saved, actionRelease: offer, adoption: ['## Release plan'] }));
-	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
+	const applied = await run(['adopt', repository.name, '--setup-plan', output, '--apply']);
 	expect([applied.exitCode, repository.pulls.length]).toEqual([0, 1]);
 	expect(applied.stderr.join('')).toContain(
 		`--setup-plan ${output}: actionRelease is deprecated. Use actionReleaseOffer.`,
@@ -1023,7 +1023,7 @@ test('a plan with choice fields this CLI does not know asks for an upgrade and s
 	const [stream] = saved.choices.streams;
 	if (stream) stream.channels = { stable: 'latest' };
 	await Bun.write(output, JSON.stringify(saved));
-	const applied = await run(['adopt', repository.name, '--plan', output, '--apply']);
+	const applied = await run(['adopt', repository.name, '--setup-plan', output, '--apply']);
 	expect(applied.exitCode).not.toBe(0);
 	expect(applied.stderr.join('')).toContain(
 		'The setup choices contain channels, which this beepboop version does not support. Upgrade beepboop and run the command again.',

@@ -275,6 +275,28 @@ test('every current Beepboop command flag has a visible short spelling', () => {
 	expect(missing).toEqual([]);
 });
 
+test('the retired CLI spellings are rejected', async () => {
+	for (const argv of [['secrets', 'list'], ['repositories', 'discover', 'octo/widget']]) {
+		expect(await app.inspect(argv, { env: {} })).toMatchObject({ kind: 'dispatch-error' });
+	}
+	for (const argv of [
+		['adopt', 'octo/widget', '--bootstrap', '[]'],
+		['adopt', 'octo/widget', '--plan', 'setup.json'],
+		['releases', 'plan-set', 'octo/widget', '--stream', 'main', '--plan', 'release.json'],
+		['releases', 'prepare-set', 'octo/widget', '--stream', 'main', '--plan', 'release.json'],
+		['credentials', 'set', 'token', '--ecosystem', 'npm'],
+		['credentials', 'grant', 'octo/widget', '--ecosystem', 'npm'],
+		['credentials', 'grant', 'octo/widget', '--bootstrap', 'npm'],
+		['notifications', 'add', '--kind', 'slack'],
+		['notifications', 'add', '--secret', 'hook'],
+	]) {
+		expect(await app.inspect(argv, { env: {} })).toMatchObject({
+			kind: 'command-error',
+			error: { code: 'UNKNOWN_FLAG' },
+		});
+	}
+});
+
 test('camelCase and kebab-case flags share the same command inputs', async () => {
 	const repository = await discoveredWidget(world, token);
 	const head = world.github.head(repository);
@@ -304,7 +326,7 @@ test('camelCase and kebab-case flags share the same command inputs', async () =>
 	for (const args of [
 		['executions', 'publish', '3ff28b790954', '--sourceSha', '34bcd339d829'],
 		['releases', 'start-set', '3ff28b790954', '--sourceSha', head],
-		['secrets', 'grant', repository.name, 'npm-token', '--secretName', 'NPM_TOKEN'],
+		['credentials', 'grant', repository.name, 'npm-token', '--secretName', 'NPM_TOKEN'],
 	]) {
 		const result = await app.execute([...args, ...offline], { isTTY: false, env: {} });
 		expect(result.stderr.join('')).not.toMatch(/deprecated|unknown flag/i);
@@ -409,46 +431,46 @@ test('secrets set preserves piped whitespace and accepts typed values without se
 		return world.handle(request);
 	});
 	const terminal = { isTTY: true, color: false, env: {} };
-	const saved = await app.execute(['secrets', 'set', 'npm-token'], { ...terminal, stdinData: 'secret\n' });
+	const saved = await app.execute(['credentials', 'set', 'npm-token'], { ...terminal, stdinData: 'secret\n' });
 	expect([saved.exitCode, saved.stderr.join('')]).toEqual([0, '']);
 	expect(saved.stdout.join('')).toBe('✔ Saved npm-token as version 1.\n');
 	expect(saved.activity).toEqual([
 		{ type: 'spinner:start', text: 'Reading the stored versions of npm-token' },
 		{ type: 'spinner:succeed', text: 'Read npm-token' },
 	]);
-	const replaced = await app.execute(['secrets', 'set', 'npm-token', '--yes', '--json'], {
+	const replaced = await app.execute(['credentials', 'set', 'npm-token', '--yes', '--json'], {
 		isTTY: false,
 		env: {},
 		stdinData: 'rotated\r\n',
 	});
 	expect(JSON.parse(replaced.stdout.join(''))).toEqual({ alias: 'npm-token', version: 2 });
-	const plain = await app.execute(['secrets', 'set', 'other-token'], { isTTY: false, env: {}, stdinData: 'value' });
+	const plain = await app.execute(['credentials', 'set', 'other-token'], { isTTY: false, env: {}, stdinData: 'value' });
 	expect(plain.stdout.join('')).toBe('✔ Saved other-token as version 1.\n');
 	expect(plain.stderr.join('')).toBe('');
-	const prompted = await runCli(['secrets', 'set', 'npm-token'], [true, 'typed']);
+	const prompted = await runCli(['credentials', 'set', 'npm-token'], [true, 'typed']);
 	expect(prompted.exitCode).toBe(0);
 	expect(prompted.stdout.join('')).toBe('✔ Saved npm-token as version 3.\n');
-	const redirected = await app.execute(['secrets', 'set', 'npm-token'], {
+	const redirected = await app.execute(['credentials', 'set', 'npm-token'], {
 		answers: [true, 'retyped'],
 		isTTY: false,
 		env: {},
 	});
 	expect([redirected.exitCode, redirected.stderr.join('')]).toEqual([0, '']);
 	expect(redirected.stdout.join('')).toBe('✔ Saved npm-token as version 4.\n');
-	const padded = await app.execute(['secrets', 'set', 'npm-token'], {
+	const padded = await app.execute(['credentials', 'set', 'npm-token'], {
 		...terminal,
 		answers: [true],
 		stdinData: '  padded \t\n',
 	});
 	expect(padded.stdout.join('')).toBe('✔ Saved npm-token as version 5.\n');
 	expect(stored).toEqual(['secret\n', 'rotated\r\n', 'value', 'typed', 'retyped', '  padded \t\n']);
-	const colonAlias = await runCli(['secrets', 'set', 'github:user:beepboop-by-kjanat'], ['typed']);
+	const colonAlias = await runCli(['credentials', 'set', 'github:user:beepboop-by-kjanat'], ['typed']);
 	expect(colonAlias.exitCode).toBe(0);
 	expect(colonAlias.stdout.join('')).toContain('Saved github:user:beepboop-by-kjanat');
-	const untyped = await app.execute(['secrets', 'set', 'empty-token'], terminal);
+	const untyped = await app.execute(['credentials', 'set', 'empty-token'], terminal);
 	expect(untyped.exitCode).not.toBe(0);
 	expect(untyped.stderr.join('')).toContain('Credential value is empty');
-	const empty = await app.execute(['secrets', 'set', 'empty-token'], { isTTY: false, env: {}, stdinData: '' });
+	const empty = await app.execute(['credentials', 'set', 'empty-token'], { isTTY: false, env: {}, stdinData: '' });
 	expect(empty.exitCode).not.toBe(0);
 	expect(empty.stderr.join('')).toContain('Credential value is empty');
 	expect(elevated).not.toHaveBeenCalled();
@@ -457,7 +479,7 @@ test('secrets set preserves piped whitespace and accepts typed values without se
 test('secrets set leaves an existing credential unchanged without overwrite confirmation', async () => {
 	const alias = 'build-token';
 	await world.sealCredential(alias);
-	const args = ['secrets', 'set', alias];
+	const args = ['credentials', 'set', alias];
 	const input = { env: {}, stdinData: 'fixture-replacement\n' };
 	const piped = await app.execute(args, { ...input, isTTY: false });
 	expect(piped.exitCode).not.toBe(0);
@@ -470,7 +492,7 @@ test('secrets set leaves an existing credential unchanged without overwrite conf
 });
 
 test('secrets set refuses a value on the command line and leaves it out of help', async () => {
-	const refused = await app.execute(['secrets', 'set', 'npm-token', '--value', 'secret'], {
+	const refused = await app.execute(['credentials', 'set', 'npm-token', '--value', 'secret'], {
 		isTTY: false,
 		env: {},
 		stdinData: 'secret',
@@ -479,7 +501,7 @@ test('secrets set refuses a value on the command line and leaves it out of help'
 	expect(refused.stderr.join('')).toContain('Unknown flag --value');
 	expect(refused.stderr.join('')).not.toContain('secret');
 	expect(refused.stdout.join('')).toBe('');
-	const help = await app.execute(['secrets', 'set', '--help'], { isTTY: false, env: {} });
+	const help = await app.execute(['credentials', 'set', '--help'], { isTTY: false, env: {} });
 	expect(help.stdout.join('')).not.toContain('--value');
 	const listed = await Effect.runPromise(client.call(routes.credentialsList, {}));
 	expect(listed.credentials).toEqual([]);
@@ -489,9 +511,9 @@ test('secrets reveal requires a security key for each read and preserves the exa
 	const alias = 'MY_SECRET';
 	const value = '  fixture-first λ\r\nfixture-second\t\r\n\r\n';
 	const pipe = { isTTY: false, env: {} };
-	const saved = await app.execute(['secrets', 'set', alias], { ...pipe, stdinData: value });
+	const saved = await app.execute(['credentials', 'set', alias], { ...pipe, stdinData: value });
 	expect(saved.exitCode).toBe(0);
-	const args = ['secrets', 'reveal', alias];
+	const args = ['credentials', 'reveal', alias];
 	const stdout = spyOn(Bun, 'write').mockResolvedValue(Buffer.byteLength(value));
 	const elevated = spyOn(client, 'elevated').mockReturnValue(Effect.fail(failure('Security key cancelled', 'ABORTED')));
 	const refused = await app.execute(args, pipe);
@@ -559,7 +581,7 @@ async function independent() {
 
 test('releases plan-set, prepare-set and start show the release set with spinners, tables and JSON', async () => {
 	const { repository, plan } = await independent();
-	const args = ['releases', 'plan-set', repository.name, '--stream', 'main', '--plan', plan];
+	const args = ['releases', 'plan-set', repository.name, '--stream', 'main', '--release-set', plan];
 	const planned = await modes(args, 'Reading octo/widget');
 	expect(planned.tty).toContain('Release set from ');
 	expect(planned.tty).toContain(
@@ -627,7 +649,7 @@ test('releases plan-set refuses a plan file that is not a release plan before ca
 	const { repository } = await independent();
 	const plan = join(directory, 'not-a-plan.json');
 	await Bun.write(plan, JSON.stringify({ groups: [{ id: 'widget', packages: [] }] }));
-	const refused = await runCli(['releases', 'plan-set', repository.name, '--stream', 'main', '--plan', plan]);
+	const refused = await runCli(['releases', 'plan-set', repository.name, '--stream', 'main', '--release-set', plan]);
 	expect(refused.exitCode).toBe(1);
 	expect(refused.stderr.join('')).toContain(`${plan} is not a release plan`);
 });

@@ -61,7 +61,7 @@ With an eligible token already stored in Beepboop, grant npm write access to
 one package.
 
 ```sh
-beepboop secrets grant octo/widget --ecosystem npm --package '@octo/widget' --access write
+beepboop credentials grant octo/widget --registry npm --package '@octo/widget' --access write
 ```
 
 For a package that requires a first publication before trusted publishing can
@@ -70,7 +70,7 @@ the release stream that ships the package. This example uses the default
 `release` operation in `main`.
 
 ```sh
-beepboop secrets grant octo/widget --stream main --bootstrap npm --package '@octo/widget'
+beepboop credentials grant octo/widget --stream main --first-publication npm --package '@octo/widget'
 ```
 
 See [registry authentication](../packages/actions/actions/publish/README.md#registry-authentication)
@@ -81,8 +81,8 @@ to a repository or owner. These commands give every current and future
 repository under `octo` access to the triage key from `triage.yml`.
 
 ```sh
-beepboop secrets set TYPESAFE_API_KEY
-beepboop secrets grant 'octo/*' TYPESAFE_API_KEY --workflow triage.yml
+beepboop credentials set TYPESAFE_API_KEY
+beepboop credentials grant 'octo/*' TYPESAFE_API_KEY --workflow triage.yml
 ```
 
 The [triage action](../packages/actions/actions/triage/README.md) fetches that
