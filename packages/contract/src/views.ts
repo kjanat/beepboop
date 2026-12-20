@@ -29,7 +29,7 @@ import {
 	workflowBeginResolvedInputView,
 } from '@/domain/workflow-begin-views.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
+import { looseStruct, mutableArray, mutableRecord, mutableStruct, strictStruct } from '@/kernel/schema/structs.ts';
 
 export const recoveryActionLabels = {
 	retry: 'Retry',
@@ -166,6 +166,12 @@ export const workflowBeginView = mutableStruct({
 	upstreamRelease: Schema.optional(workflowBeginReleaseReferenceView),
 	force: Schema.Boolean,
 });
+
+export const workflowChangelogRepair = strictStruct({
+	kind: Schema.Literal('changelog-repair'),
+	changelogPreparationId: executionIdentifier,
+});
+export type WorkflowChangelogRepair = Decoded<typeof workflowChangelogRepair>;
 
 export const hookUpdateReply = Schema.Union([
 	mutableStruct({
