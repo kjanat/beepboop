@@ -1632,7 +1632,12 @@ test('activity output stays out of JSON output', async () => {
 });
 
 test.each([
-	{ changelog: 'rotated during preparation', alreadyPrepared: false, movesDuringDispatch: false },
+	{
+		changelog: 'rotated during preparation after a dispatch is throttled',
+		alreadyPrepared: false,
+		movesDuringDispatch: false,
+		throttled: true,
+	},
 	{ changelog: 'already on the target version during preparation', alreadyPrepared: true, movesDuringDispatch: false },
 	{
 		changelog: 'edited in a newer unmerged preparation',
@@ -1648,7 +1653,7 @@ test.each([
 		unrelated: true,
 	},
 ])('automatically reconciles the managed changelog $changelog', async scenario => {
-	const { alreadyPrepared, movesDuringDispatch, unrelated, unmergedPreparation } = scenario;
+	const { alreadyPrepared, movesDuringDispatch, unrelated, unmergedPreparation, throttled } = scenario;
 	const repository = await cliStarts();
 	const path = 'CHANGELOG.md';
 	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
@@ -1728,30 +1733,44 @@ test.each([
 		await world.wait(16_000);
 	};
 	let moved = stale.sha;
-	if (movesDuringDispatch) {
+	let dispatchRetries = 0;
+	if (movesDuringDispatch || throttled) {
 		world.network.serve('api.github.com', request => {
 			const pathName = new URL(request.url).pathname;
 			if (
 				moved === stale.sha && request.method === 'POST'
 				&& pathName.endsWith('/actions/workflows/publish.yml/dispatches')
 			) {
-				moved = world.github.push(repository, {
-					[path]: changelog.replace(
-						'## [Unreleased]',
-						'## [Unreleased]\n\n### Fixed\n\n- Second fix\n\n- Late fix',
-					),
-					...(unrelated ? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' } : {}),
-				}, 'Add notes while GitHub resolves the dispatch branch').sha;
+				if (throttled && dispatchRetries++ === 0) {
+					return Response.json(
+						{ message: 'GitHub is rate limiting the dispatch' },
+						{ status: 429, headers: { 'Retry-After': '1' } },
+					);
+				}
+				if (movesDuringDispatch) {
+					moved = world.github.push(repository, {
+						[path]: changelog.replace(
+							'## [Unreleased]',
+							'## [Unreleased]\n\n### Fixed\n\n- Second fix\n\n- Late fix',
+						),
+						...(unrelated ? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' } : {}),
+					}, 'Add notes while GitHub resolves the dispatch branch').sha;
+				}
 			}
 			return world.github.handle(request);
 		});
 	}
 	await approve(stale.sha);
+	if (throttled) await world.wait(60_000);
 	const jobs = repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml');
 	expect(jobs).toHaveLength(2);
 	const job = jobs.at(-1);
 	const releaseId = job?.inputs.beepboop_execution_id;
 	if (!job || !releaseId) throw new Error('Expected the new release to dispatch');
+	if (throttled) {
+		expect(dispatchRetries).toBe(2);
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.attempts).toBe(2);
+	}
 	if (unmergedPreparation) {
 		const coordinator = world.coordinator(repository);
 		const original = await coordinator.execution(executionIdentifier.make(id));

@@ -229,7 +229,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					execution;
 				if (
 					execution.trigger.kind !== 'release' || operation !== releaseOperation || releaseSet || !version
-					|| execution.recoveryTag || execution.attempts !== 1 || execution.workflowSha
+					|| execution.recoveryTag || execution.supersededRuns?.length || execution.workflowSha
 					|| execution.artifacts.length || execution.resolvedInputs?.length
 					|| execution.publications.some(publication => publication.outcome === 'succeeded')
 				) {
