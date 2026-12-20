@@ -8,7 +8,6 @@ import { bearer } from '@root/test/support/http.ts';
 import { withIdentity } from '@root/test/support/ledger.ts';
 import { one } from '@root/test/support/lists.ts';
 import { packedRelease } from '@root/test/support/packed-release.ts';
-import { withConsoleLog } from '@root/test/support/process.ts';
 import { only } from '@root/test/support/releases.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -154,31 +153,6 @@ test('begin uses the supplied workflow for registration, outputs and execution c
 	expect(readdirSync(outer.path).sort()).toEqual(['env', 'output']);
 	expect(await Bun.file(ambient.GITHUB_OUTPUT).text()).toBe('prior output\n');
 	expect(await Bun.file(ambient.GITHUB_ENV).text()).toBe('prior environment\n');
-});
-
-test('begin stops the superseded run without writing execution context when Beepboop accepts a changelog repair', async () => {
-	using step = mkdtempDisposableSync(join(tmpdir(), 'beepboop-changelog-handoff-'));
-	const repository = widget(world.github);
-	const identity = { repository, runId: 1, sha: world.github.head(repository), file: 'publish.yml' };
-	const handoff = { kind: 'changelog-repair', changelogPreparationId: 'correction' };
-	world.network.serve(new URL(origin).host, () => Response.json(handoff));
-	const logs: string[] = [];
-	await expect(withIdentity(world, identity, () =>
-		withConsoleLog(
-			(...values: unknown[]) => logs.push(values.join(' ')),
-			() => run('begin', {
-				...tokenRequest,
-				SERVICE_ORIGIN: origin,
-				EXECUTION_ID: 'release',
-				RUNNER_TEMP: step.path,
-				GITHUB_OUTPUT: join(step.path, 'output'),
-				GITHUB_ENV: join(step.path, 'env'),
-			}),
-		))).rejects.toThrow();
-	expect(logs.filter(line => line.startsWith('::warning::'))).toEqual([
-		'::warning::Beepboop is continuing this release with changelog preparation correction. This run was superseded.',
-	]);
-	expect(readdirSync(step.path)).toEqual([]);
 });
 
 function packedBegin(fields: Record<string, unknown>, prepareSha?: string) {

@@ -28,6 +28,7 @@ import { saveSession } from '@/cli/client/session-store.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { binaryProgress, planReview } from '@/contract/views.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
@@ -1647,10 +1648,14 @@ test.each([
 	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
 	if (configuration === undefined) throw new Error('Missing stream configuration');
 	const config = decodeSync(
-		looseStruct({ streams: looseStruct({ main: looseStruct({}) }) }),
+		looseStruct({
+			streams: looseStruct({ main: looseStruct({ release: looseStruct({ workflow: looseStruct({}) }) }) }),
+		}),
 		JSON.parse(configuration),
 	);
 	config.streams.main.versionFiles = [{ path, format: 'keep-a-changelog' }];
+	config.streams.main.release.workflow.publications = ['pkg:npm/widget', 'github-release:octo/widget'];
+	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v' };
 	const unprepared = `\
 # Changelog
 
@@ -1716,85 +1721,88 @@ test.each([
 		expect((await api('/api/executions/publish', { id: execution.id, sourceSha: sha })).status).toBe(200);
 		await world.wait(16_000);
 	};
-	await approve(stale.sha);
-	const replaced = (await releaseExecutions()).find(execution => execution.sourceSha === stale.sha);
-	expect(replaced?.state).toBe('cancelled');
-	expect(replaced?.changelogPreparationId).toBeDefined();
-	expect(repository.runs.some(entry => entry.headSha === stale.sha)).toBe(false);
-
-	const corrected = world.github.head(repository);
-	expect(corrected).not.toBe(stale.sha);
-	const expected = changelog.replace('- First fix', '- First fix\n\n- Second fix');
-	expect(world.github.file(repository, path, corrected)).toBe(expected);
-	expect(world.github.file(repository, 'package.json', corrected)).toBe(
-		world.github.file(repository, 'package.json', stale.sha),
-	);
-	let moved = corrected;
+	let moved = stale.sha;
 	if (movesDuringDispatch) {
 		world.network.serve('api.github.com', request => {
 			const pathName = new URL(request.url).pathname;
 			if (
-				moved === corrected && request.method === 'POST'
+				moved === stale.sha && request.method === 'POST'
 				&& pathName.endsWith('/actions/workflows/publish.yml/dispatches')
 			) {
 				moved = world.github.push(repository, {
-					[path]: expected.replace('## [Unreleased]', '## [Unreleased]\n\n### Fixed\n\n- Late fix'),
+					[path]: changelog.replace(
+						'## [Unreleased]',
+						'## [Unreleased]\n\n### Fixed\n\n- Second fix\n\n- Late fix',
+					),
 					...(unrelated ? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' } : {}),
 				}, 'Add notes while GitHub resolves the dispatch branch').sha;
 			}
 			return world.github.handle(request);
 		});
 	}
-	await push(corrected);
-	const release = (await releaseExecutions()).find(execution => execution.sourceSha === corrected);
-	expect(release?.started?.preparationId).toBe(replaced?.changelogPreparationId);
-	if (movesDuringDispatch) {
-		const movedRun = repository.runs.find(entry => entry.headSha === moved);
-		if (!movedRun || !release || moved === corrected) {
-			throw new Error('Expected GitHub to dispatch from the moved branch');
-		}
-		movedRun.status = 'in_progress';
-		const identity = runIdentity(repository, movedRun, 'publish.yml');
-		const workflow = bearer(world, await world.runToken(identity));
-		const beginMoved = () => workflow('/api/workflow/begin', { executionId: release.id });
-		const result = await beginMoved();
-		const retired = await world.coordinator(repository).execution(release.id);
-		expect(retired?.workflowSha).toBeUndefined();
-		if (unrelated) {
-			expect(result.status).toBe(422);
-			expect(retired?.changelogPreparationId).toBeUndefined();
-			expect(world.github.head(repository)).toBe(moved);
-			return;
-		}
-		expect(result.status).toBe(200);
-		expect(retired?.state).toBe('cancelled');
-		expect(retired?.changelogPreparationId).toBeDefined();
-		expect(result.body).toEqual({ kind: 'changelog-repair', changelogPreparationId: retired?.changelogPreparationId });
-		expect((await beginMoved()).body).toEqual(result.body);
-
-		await world.wait(16_000);
-		const final = world.github.head(repository);
-		expect(final).not.toBe(moved);
-		expect(world.github.file(repository, path, final)).toBe(
-			expected.replace('- Second fix', '- Second fix\n\n- Late fix'),
-		);
-		await push(final);
-		const continued = (await releaseExecutions()).find(entry => entry.sourceSha === final);
-		const finalRun = repository.runs.find(entry => entry.headSha === final);
-		if (!continued || !finalRun) throw new Error('Expected the corrected release to dispatch');
-		expect(continued.started?.preparationId).toBe(retired?.changelogPreparationId);
-		finalRun.status = 'in_progress';
-		const finalWorkflow = bearer(world, await world.runToken(runIdentity(repository, finalRun, 'publish.yml')));
-		const registered = await finalWorkflow('/api/workflow/begin', { executionId: continued.id });
-		expect(registered.status).toBe(200);
-		expect(registered.body).toMatchObject({ id: continued.id, sourceSha: final });
+	await approve(stale.sha);
+	const jobs = repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml');
+	expect(jobs).toHaveLength(2);
+	const job = jobs.at(-1);
+	const releaseId = job?.inputs.beepboop_execution_id;
+	if (!job || !releaseId) throw new Error('Expected the new release to dispatch');
+	expect(job.headSha).toBe(moved);
+	job.status = 'in_progress';
+	const identity = runIdentity(repository, job, 'publish.yml');
+	const workflow = bearer(world, await world.runToken(identity));
+	if (unrelated) {
+		const refused = await workflow('/api/workflow/begin', { executionId: releaseId });
+		expect(refused.status).toBe(422);
+		expect(world.github.head(repository)).toBe(moved);
 		return;
 	}
-	await push(corrected);
-	expect(
-		repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml' && entry.headSha === corrected),
-	)
-		.toHaveLength(1);
+
+	const begun = await begin(world, identity, releaseId, 'main', 'release');
+	const corrected = world.github.head(repository);
+	expect(corrected).not.toBe(moved);
+	const additions = movesDuringDispatch ? '- Second fix\n\n- Late fix' : '- Second fix';
+	expect(world.github.file(repository, path, corrected)).toBe(
+		changelog.replace('- First fix', `- First fix\n\n${additions}`),
+	);
+	expect(world.github.file(repository, 'package.json', corrected)).toBe(
+		world.github.file(repository, 'package.json', stale.sha),
+	);
+	expect(repository.checks.has(corrected)).toBe(false);
+	expect(begun.outputs['execution-id']).toBe(releaseId);
+	expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ id: releaseId, sourceSha: corrected });
+	expect((await workflow('/api/workflow/begin', { executionId: releaseId })).body).toMatchObject({
+		id: releaseId,
+		sourceSha: corrected,
+	});
+	expect(world.github.head(repository)).toBe(corrected);
+
+	world.npm.publish('widget', '1.0.1');
+	await runAction(world, 'report', identity, {
+		EXECUTION_ID: releaseId,
+		PUBLICATIONS: JSON.stringify([
+			{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
+		]),
+	});
+	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: releaseId });
+	const refPlan = decodeSync(
+		mutableStruct({
+			changes: mutableArray(mutableStruct({ name: Schema.String, commit: Schema.String })),
+		}),
+		JSON.parse(planned.outputs.result ?? '{}'),
+	);
+	expect(refPlan.changes).toContainEqual({ name: 'v1.0.1', commit: corrected });
+	world.github.recordTag(repository, 'v1.0.1', 'a'.repeat(40), corrected, true);
+	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: releaseId });
+	await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseId });
+	job.status = 'completed';
+	job.conclusion = 'success';
+	await world.workflowRun(repository, job, 'success', 'workflow_dispatch');
+	await world.wait(16_000);
+	expect(repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml')).toHaveLength(2);
+	expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.state).toBe('succeeded');
+	expect(repository.releases.filter(entry => entry.tag === 'v1.0.1')).toEqual([
+		expect.objectContaining({ draft: false, target: corrected }),
+	]);
 }, 60_000);
 
 test('release help explains the flow, and the command list keeps the one-line description', async () => {

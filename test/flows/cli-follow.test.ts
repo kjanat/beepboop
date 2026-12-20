@@ -25,7 +25,7 @@ const running = {
 	requiredPublications: 1,
 };
 
-function follow(executions: unknown[] | (() => unknown[]), poll: Duration.Duration) {
+function follow(executions: unknown[], poll: Duration.Duration) {
 	const [out, captured] = createCaptureOutput();
 	const exit = spyOn(out, 'setExitCode');
 	return Effect.runPromise(
@@ -81,42 +81,4 @@ test('time spent on slow polls counts toward the 60 minutes, and the bound fails
 	expect(captured.activity).toContainEqual(expect.objectContaining({ type: 'spinner:succeed' }));
 	expect(captured.activity.at(-1)).toMatchObject({ type: 'progress:fail' });
 	expect(exit).toHaveBeenCalledWith(1);
-});
-
-test('follow continues through the recorded changelog correction to the corrected release', async () => {
-	const correctedSha = 'c'.repeat(40);
-	const stale = { ...running, state: 'cancelled', changelogPreparationId: 'changelog-1' };
-	const correction = {
-		...running,
-		id: stale.changelogPreparationId,
-		operation: 'prepare',
-		state: 'succeeded',
-		preparationResult: {
-			kind: 'via-direct-commit',
-			head: correctedSha,
-			url: `https://github.com/octo/widget/commit/${correctedSha}`,
-		},
-	};
-	const unrelated = {
-		...running,
-		sourceSha: correctedSha,
-		id: 'unrelated',
-		state: 'failed',
-		started: { via: 'cli', preparationId: 'unrelated-prepare' },
-	};
-	const published = {
-		...unrelated,
-		id: 'release-2',
-		state: 'succeeded',
-		started: { via: 'changelog-repair', preparationId: correction.id },
-		publications: running.publications.map(publication => ({ ...publication, outcome: 'succeeded' })),
-	};
-	const snapshots = [[stale], [stale, correction, unrelated], [stale, correction, unrelated, published]];
-	const { pauses, captured, exit } = await follow(() => snapshots.shift() ?? [], Duration.minutes(15));
-	expect(pauses).toHaveBeenCalledTimes(3);
-	expect(captured.stderr).toEqual([]);
-	expect(exit).not.toHaveBeenCalled();
-	const output = captured.stdout.join('');
-	expect(output).toContain('execution=changelog-1');
-	expect(output).toContain('Released');
 });

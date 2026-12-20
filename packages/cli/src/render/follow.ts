@@ -197,7 +197,7 @@ export function followRelease(
 		};
 		let started = false;
 		let announced = !followed.bumped;
-		let preparationExecutionId = followed.execution.id;
+		const preparationExecutionId = followed.execution.id;
 		let releaseExecutionId = followed.releaseExecution ?? (followed.bumped ? undefined : followed.execution.id);
 		let reran = false;
 		const start = yield* Clock.monotonicTimeNanos;
@@ -257,24 +257,6 @@ export function followRelease(
 							: 'Waiting for GitHub to merge the version PR and Beepboop to start publication',
 					);
 				}
-				continue;
-			}
-			const correction = releaseExecution.changelogPreparationId;
-			if (correction) {
-				preparationExecutionId = correction;
-				releaseExecutionId = undefined;
-				announced = false;
-				started = false;
-				bars.clear();
-				const link = look.link(
-					new URL(
-						`/executions?execution=${encodeURIComponent(correction)}#${encodeURIComponent(correction)}`,
-						client.origin,
-					).href,
-					look.id(correction),
-				);
-				line(out, `Reconciling the changelog · preparation ${link}`);
-				spinner.update(`Waiting for changelog preparation ${link}`);
 				continue;
 			}
 			releaseExecutionId = releaseExecution.id;
