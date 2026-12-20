@@ -1,11 +1,12 @@
 import type { APIContext } from 'astro';
-import { Cause, Clock, Effect, Exit } from 'effect';
+import { Cause, Clock, Data, Effect, Exit } from 'effect';
 import { administrator } from '@/auth/admin.ts';
 import { Automation, applicationLayer } from '@/automation/service.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import { DomainError } from '@/domain/problems/domain-error.ts';
 import type { GitHubStatusPageOutage } from '@/github/status.ts';
+import { GitHubStatusError } from '@/github/status.ts';
 import { responseBytes } from '@/kernel/http/body.ts';
 import { bindings } from '@/server/bindings.ts';
 import { errorPage } from '@/server/failure.ts';
@@ -16,6 +17,15 @@ import { loaders } from '@/server/loaders.ts';
 type DashboardContext = Pick<APIContext, 'request' | 'url' | 'locals'>;
 export type ExecutionsPage = readonly [ViewOf<'executions'>, Panel<GitHubStatusPageOutage | undefined>];
 
+const operations = new Map([
+	['authentication', 'verify your sign-in'],
+	['repositories', 'load the repository list'],
+	['executions', 'load the workflow runs'],
+	['completion-evidence', 'check which workflow runs completed'],
+	['attempt-evidence', 'check for newer workflow attempts'],
+	['render', 'render the workflow runs page'],
+]);
+
 export const dashboardSession = Effect.fnUntraced(function*({ request, locals }: DashboardContext) {
 	const env = yield* bindings;
 	const actor = yield* Automation.use(service => administrator(request, env, service.authentication)).pipe(
@@ -25,15 +35,17 @@ export const dashboardSession = Effect.fnUntraced(function*({ request, locals }:
 	return { actor, env };
 });
 
+class RenderError extends Data.TaggedError('RenderError')<{ readonly message: string }> {}
+
 // Astro can resolve next() before rendering has finished. Keep the document
 // replaceable until the last byte so a stalled stream can still return a retry page.
 const renderDocument = Effect.fnUntraced(function*(next: () => Promise<Response>) {
 	const response = yield* fromPromise(() => next());
 	const bytes = yield* responseBytes(response);
 	if (!response.ok || !bytes.length) {
-		return yield* Effect.fail(
-			new Error(`Rendering workflow runs returned HTTP ${response.status} with ${bytes.length} bytes`),
-		);
+		return yield* new RenderError({
+			message: `Rendering workflow runs returned HTTP ${response.status} with ${bytes.length} bytes`,
+		});
 	}
 	return new Response(bytes, response);
 });
@@ -73,7 +85,14 @@ export const executionsDashboard = Effect.fnUntraced(
 			const status = measure('github-status', githubOutage.pipe(Effect.timeout('1 second'))).pipe(
 				Effect.match({
 					onSuccess: value => ({ kind: 'loaded' as const, value }),
-					onFailure: () => ({ kind: 'failed' as const }),
+					onFailure: error => ({
+						kind: 'failed' as const,
+						message: Cause.isTimeoutError(error)
+							? 'The GitHub status check timed out.'
+							: error instanceof GitHubStatusError
+							? error.message
+							: undefined,
+					}),
 				}),
 			);
 			context.locals.executionsPage = yield* Effect.all([
@@ -102,7 +121,13 @@ export const executionsDashboard = Effect.fnUntraced(
 						if (step.outcome === 'interrupted') step.outcome = 'timeout';
 					}
 				}
-				const message = timeout ? 'The request took too long.' : 'Beepboop could not load this page.';
+				const stage = Object.keys(steps).find(name =>
+					operations.has(name) && steps[name]?.outcome === (timeout ? 'timeout' : 'failed')
+				);
+				const operation = operations.get(stage ?? '') ?? 'load this page';
+				const message = timeout
+					? `Beepboop could not ${operation} within the eight-second request limit.`
+					: `Beepboop could not ${operation}.`;
 				return Effect.succeed(new Response(
 					errorPage({
 						title: 'Workflow runs unavailable',

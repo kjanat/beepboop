@@ -54,7 +54,8 @@ const [view, outage] = preloaded ?? await Effect.runPromise(
 >
 	{section === 'executions' && outage.kind === 'failed' && (
 		<p class="notice" role="status">
-			GitHub status is unavailable. Refresh this page to check again.
+			{outage.message ?? 'GitHub status is unavailable.'} Refresh this page to
+			check again.
 		</p>
 	)}
 	{view.section === 'overview' && <Overview data={view} />}

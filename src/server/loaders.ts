@@ -51,7 +51,7 @@ function parsedPrepareQuery(query: LoaderContext['query']): PrepareQuery {
 	return parsed.success ? parsed.data : {};
 }
 
-export type Panel<T> = { kind: 'loaded'; value: T } | { kind: 'failed' };
+export type Panel<T> = { kind: 'loaded'; value: T } | { kind: 'failed'; message?: string };
 
 export function panel<T, R>(name: string, work: Effect.Effect<T, DomainError, R>): Effect.Effect<Panel<T>, never, R> {
 	return work.pipe(

@@ -1,8 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { toDomainError } from '@/domain/problems/classify.ts';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { upstream } from '@/domain/problems/domain-error.ts';
+import { DomainError } from '@/domain/problems/domain-error.ts';
 import { makeGitHubClient } from '@/github/execute.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
@@ -29,19 +27,38 @@ const githubStatusPageSummary = looseStruct({
 	incidents: mutableArray(looseStruct({ name: Schema.String, status: Schema.String, shortlink: Schema.String })),
 });
 
+// Keep response bodies and transport details out of the dashboard.
+export class GitHubStatusError extends DomainError {
+	constructor(message: string, cause?: unknown) {
+		super({ problem: { code: 'upstream', service: 'github', retryable: true }, message, cause });
+	}
+}
+
 export function fetchGitHubStatusPageOutage(
 	transport: Fetcher,
 	policy: GitHubStatusPagePolicy,
 ): Effect.Effect<GitHubStatusPageOutage | undefined, DomainError> {
-	return makeGitHubClient(transport, { baseUrl: githubStatusPageOrigin, headers: { accept: 'application/json' } }).pipe(
-		Effect.flatMap(client => client.raw('GET /api/v2/summary.json')),
-		Effect.map(response => response.data),
+	return Effect.gen(function*() {
+		const client = yield* makeGitHubClient(transport, {
+			baseUrl: githubStatusPageOrigin,
+			headers: { accept: 'application/json' },
+		}).pipe(Effect.mapError(error => new GitHubStatusError('The GitHub status check could not start.', error)));
+		const response = yield* client.raw('GET /api/v2/summary.json').pipe(
+			Effect.mapError(error => {
+				const { status } = error;
+				if (status === undefined) return new GitHubStatusError('Beepboop could not reach GitHub Status.', error);
+				if (status >= 200 && status < 300) return new GitHubStatusError('GitHub Status returned invalid JSON.', error);
+				return new GitHubStatusError(`GitHub Status returned HTTP ${status}.`, error);
+			}),
+		);
+		return yield* Effect.fromResult(decode(githubStatusPageSummary, response.data)).pipe(
+			Effect.mapError(error => new GitHubStatusError('GitHub Status returned an invalid summary.', error)),
+		);
+	}).pipe(
 		Effect.scoped,
-		Effect.mapError(toDomainError),
-		Effect.flatMap(value => Effect.fromResult(decode(githubStatusPageSummary, value))),
 		Effect.timeoutOrElse({
 			duration: '3 seconds',
-			orElse: () => Effect.fail(upstream('github', 'GitHub status lookup timed out')),
+			orElse: () => Effect.fail(new GitHubStatusError('The GitHub status check timed out.')),
 		}),
 		Effect.map(result => outageFromGitHubStatusPage(result, policy)),
 	);

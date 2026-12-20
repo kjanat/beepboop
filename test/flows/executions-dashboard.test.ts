@@ -4,7 +4,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, epoch, issuer, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { createContext } from 'astro/middleware';
-import { Effect, Fiber } from 'effect';
+import { Effect, Fiber, Layer } from 'effect';
 import { TestClock } from 'effect/testing';
 import { Store } from '@/automation/store.ts';
 import { upstream } from '@/domain/problems/domain-error.ts';
@@ -57,7 +57,7 @@ test('the signed-in Executions page still renders when GitHub status fails and c
 	expect(response.headers.get('Cache-Control')).toBe('no-store');
 	expect(html).toMatch(/<!doctype html>/i);
 	expect(html).toContain('No runs yet');
-	expect(html).toContain('GitHub status is unavailable');
+	expect(html).toContain('GitHub Status returned HTTP 503.');
 	const trace = response.headers.get('X-Beepboop-Request-Id');
 	expect(trace).toBeString();
 	const ok = { ms: expect.any(Number), outcome: 'ok' };
@@ -72,10 +72,26 @@ test('the signed-in Executions page still renders when GitHub status fails and c
 			executions: ok,
 			'completion-evidence': ok,
 			'attempt-evidence': ok,
-			'github-status': expect.objectContaining({ outcome: 'failed', error: expect.any(String) }),
+			'github-status': expect.objectContaining({ outcome: 'failed', error: 'GitHub Status returned HTTP 503.' }),
 			render: ok,
 		},
 	}));
+});
+
+test('network and malformed status responses stay distinguishable and do not cache a healthy check', async () => {
+	let attempts = 0;
+	world.network.serve('www.githubstatus.com', () => {
+		if (++attempts === 1) throw new Error('connection lost');
+		if (attempts === 2) return Response.json({ components: 'malformed' });
+		return Response.json({ components: [], incidents: [] });
+	});
+	for (const message of ['Beepboop could not reach GitHub Status.', 'GitHub Status returned an invalid summary.']) {
+		expect(await world.run(Effect.flip(githubOutage))).toMatchObject({
+			problem: { code: 'upstream', service: 'github' },
+			message,
+		});
+	}
+	expect(await world.run(githubOutage)).toBeUndefined();
 });
 
 test('one stalled GitHub status request cannot block a second request or overwrite its completed check', async () => {
@@ -112,6 +128,7 @@ test('a failed completion lookup returns a retry link instead of rendering runs 
 	const html = await response.text();
 	expect(html).toMatch(/<!doctype html>/i);
 	expect(html).toContain('href="/executions?repository=octo%2Fwidget&#38;execution=selected">Retry');
+	expect(html).toContain('Beepboop could not check which workflow runs completed.');
 	expect(html).not.toContain('evidence read failed');
 	expect(logs.events()).toContainEqual(expect.objectContaining({
 		steps: expect.objectContaining({
@@ -169,7 +186,7 @@ test.each(['authentication', 'executions', 'render', 'github-status'] as const)(
 				yield* Effect.promise(() => started.promise);
 				yield* TestClock.adjust(ms);
 				return yield* Fiber.join(pending);
-			}).pipe(Effect.provide(TestClock.layer()), Effect.provide(jsonLogging)),
+			}).pipe(Effect.provide(Layer.merge(TestClock.layer(), jsonLogging))),
 		);
 		expect(response.status).toBe(optional ? 200 : step === 'authentication' ? 503 : 504);
 		expect(stopped).toBe(true);
@@ -177,6 +194,11 @@ test.each(['authentication', 'executions', 'render', 'github-status'] as const)(
 		if (optional) expect(html).toBe('Workflow runs');
 		else {
 			expect(html).toContain('Retry');
+			expect(html).toContain(
+				step === 'authentication' ? 'verify your sign-in' : step === 'executions'
+					? 'load the workflow runs within the eight-second request limit'
+					: 'render the workflow runs page within the eight-second request limit',
+			);
 			expect(html).toContain(String(response.headers.get('X-Beepboop-Request-Id')));
 		}
 		expect(logs.events()).toContainEqual(expect.objectContaining({
