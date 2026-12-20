@@ -392,12 +392,12 @@ export function followRelease(
 			const retired = retiredStates.includes(releaseExecution.state);
 			const emptyBinaries: BinaryProgress = { legs: [], assets: [] };
 			const [binaries, progress] = yield* Effect.all([
-				releaseExecution.hasBinaryPlan === false
-					? Effect.succeed(emptyBinaries)
-					: client.call(routes.executionsBinaries, {
+				releaseExecution.hasBinaryPlan
+					? client.call(routes.executionsBinaries, {
 						id: releaseExecution.id,
 						repositoryId: releaseExecution.repositoryId,
-					}),
+					})
+					: Effect.succeed(emptyBinaries),
 				finished || retired ? Effect.undefined : progressFor(releaseExecution),
 			], { concurrency: 2 });
 			const report = () => {
