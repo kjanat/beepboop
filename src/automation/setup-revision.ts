@@ -15,7 +15,7 @@ import { encodeSetupDocumentForStorage, setupDocumentSchema } from '@/setup/docu
 const digest = (value: unknown) => fromPromise(() => sha256Hex(JSON.stringify(value)));
 
 // The release checkbox starts a release independently of the grants.
-function revisionKey(branch: string, head: string, text: string) {
+function revisionKey(branch: string, head: string | undefined, text: string) {
 	const normalized = text.replaceAll('\r\n', '\n').trim().replace(
 		re2(/^- \[[xX]\] <!-- beepboop:release-after-merge -->/m),
 		'- [ ] <!-- beepboop:release-after-merge -->',
@@ -24,7 +24,9 @@ function revisionKey(branch: string, head: string, text: string) {
 }
 export function setupRevision(body: string, branch: string, head: string) {
 	const proposal = proposalText(body);
-	return proposal?.includes('<!-- beepboop:approval:') ? revisionKey(branch, head, proposal) : Effect.undefined;
+	if (!proposal?.includes('<!-- beepboop:approval:')) return Effect.undefined;
+	const ordinary = re2(/<!-- beepboop:approval:[a-f0-9]+:ordinary -->/).test(proposal);
+	return revisionKey(branch, ordinary ? undefined : head, proposal);
 }
 
 export function hasSetupApprovals(document: SetupDocument | undefined): boolean {
@@ -51,8 +53,10 @@ export function stageSetup(
 			credentialBindings: document.credentialBindings,
 		});
 		const marker = yield* digest(snapshot);
-		const proposal = `${body.trimEnd()}\n\n<!-- beepboop:approval:${marker} -->`;
-		const revision = yield* revisionKey(branch, head, proposal);
+		// A retained workflow can change without altering the ordinary requests in the reviewed commit.
+		const ordinary = !document.approvedBootstrap?.length && !previous?.approvedBootstrap?.length;
+		const proposal = `${body.trimEnd()}\n\n<!-- beepboop:approval:${marker}${ordinary ? ':ordinary' : ''} -->`;
+		const revision = yield* revisionKey(branch, ordinary ? undefined : head, proposal);
 		yield* store.stage(repositoryId, revision, snapshot);
 		return proposal;
 	});

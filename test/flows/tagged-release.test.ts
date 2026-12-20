@@ -1084,7 +1084,7 @@ test.each(
 	expect(pull.body).toContain('beepboop:approval:');
 	if (legacy) {
 		world.db.sqlite.run("UPDATE setup_documents SET document=json_remove(document,'$.credentialBindings')");
-		pull.body = pull.body.replace(/\n\n<!-- beepboop:approval:[a-f0-9]+ -->/, '');
+		pull.body = pull.body.replace(/\n\n<!-- beepboop:approval:[a-f0-9]+(?::ordinary)? -->/, '');
 	}
 	const rotate = () =>
 		world.run(

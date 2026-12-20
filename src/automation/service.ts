@@ -610,6 +610,15 @@ export class AutomationService {
 				).pipe(Effect.as(false));
 			};
 			if (!(yield* approvedFilesMatch(merged.files, 'at merge'))) return;
+			const retainedWorkflows = workflows.filter(path => !generatedPaths.includes(path));
+			const reviewed = phase === 'pull_request_merged' && merge.revision && retainedWorkflows.length
+				&& saved.head && saved.head !== pull.merge_commit_sha
+				? yield* setupSnapshot(saved.head, retainedWorkflows)
+				: undefined;
+			const reviewedFiles = reviewed && {
+				...reviewed.files,
+				...Object.fromEntries(generated.map(edit => [edit.path, edit.after])),
+			};
 			yield* this.catalog.refresh(repository.name, repository.id);
 			const current = yield* this.store.repositories.get(repository.id);
 			if (!current) return;
@@ -700,8 +709,9 @@ export class AutomationService {
 			if (phase === 'pull_request_merged') {
 				for (const stream of choices.streams) {
 					const { requests: requested } = streamCredentialRequests(stream, merged.files);
+					const reviewedRequests = reviewedFiles && streamCredentialRequests(stream, reviewedFiles).requests;
 					const approved = ready.configuration.streams[stream.name]?.credentials ?? [];
-					for (const { operation, alias, environment } of requested) {
+					for (const { operation, file, alias, environment } of requested) {
 						if (!approved.includes(alias) || environment?.includes('${{')) {
 							yield* Effect.logWarning('setup.grant.skipped').pipe(
 								Effect.annotateLogs({
@@ -711,6 +721,18 @@ export class AutomationService {
 									alias,
 									environment,
 								}),
+							);
+							continue;
+						}
+						if (reviewedRequests && !reviewedRequests.some(request =>
+							request.operation === operation && request.file === file && request.alias === alias
+							&& request.environment === environment
+						)) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								'The merged workflow request differs from the reviewed scope. Review the workflow and grant access again.',
 							);
 							continue;
 						}
@@ -753,6 +775,15 @@ export class AutomationService {
 							...(environment === undefined ? {} : { environment }),
 						});
 						const grant = yield* configuredGrant(ready, selection);
+						if (grant.workflow !== file) {
+							yield* reviewGrant(
+								stream.name,
+								operation,
+								alias,
+								'The configured workflow changed after merge. Review the workflow and grant access again.',
+							);
+							continue;
+						}
 						if ([...existing, ...granted].some(other => sameRuntimeGrant(other, grant))) continue;
 						yield* this.vault().grant(grant, { kind: 'merge', login: pull.merged_by.login }, checked);
 						granted.push(grant);
