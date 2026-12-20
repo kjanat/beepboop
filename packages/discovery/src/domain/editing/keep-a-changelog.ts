@@ -20,46 +20,50 @@ function releaseHeadings(source: string, children = markdown.parse(source).child
 	});
 }
 
-function trimBlankLines(source: string) {
-	const lines = source.split('\n');
-	let start = 0, end = lines.length;
-	while (start < end && !lines[start]?.trim()) start++;
-	while (end > start && !lines[end - 1]?.trim()) end--;
-	return lines.slice(start, end).join('\n');
-}
+type NoteSection = { heading: string; entries: { separator: string; text: string; definition: boolean }[] };
 
-// A line break can continue a paragraph, code block or list item. Only split
-// at a top-level entry, including sibling items in the same list.
-function addedNotes(body: string, prior: string) {
-	const appended = body.startsWith(`${prior}\n`), prepended = body.endsWith(`\n${prior}`);
-	if (!appended && !prepended) return;
-	const count = prior.split('\n').length;
-	const suffixStart = body.split('\n').length - count + 1;
-	for (const node of markdown.parse(body).children) {
+// Keep each top-level block or list item intact, including its indentation,
+// nested lists and continuation lines. Definitions between notes are blocks too.
+function noteSections(source: string) {
+	let section: NoteSection = { heading: '', entries: [] };
+	const sections = [section];
+	let end = 0;
+	for (const node of markdown.parse(source).children) {
 		for (const { position } of node.type === 'list' ? node.children : [node]) {
-			if (appended && position?.end.line === count) return trimBlankLines(body.slice(prior.length));
-			if (prepended && position?.start.line === suffixStart) return trimBlankLines(body.slice(0, -prior.length));
+			if (position?.start.offset === undefined || position.end.offset === undefined) continue;
+			const start = position.start.offset - position.start.column + 1;
+			const text = source.slice(start, position.end.offset);
+			if (node.type === 'heading' && node.depth === 3) {
+				section = { heading: text, entries: [] };
+				sections.push(section);
+			} else {
+				section.entries.push({ separator: source.slice(end, start), text, definition: node.type === 'definition' });
+			}
+			end = position.end.offset;
 		}
 	}
+	return sections;
 }
 
-function noteSections(source: string) {
-	const headings = markdown.parse(source).children.flatMap(node =>
-		node.type === 'heading' && node.depth === 3 && node.position?.start.offset !== undefined
-			&& node.position.end.offset !== undefined
-			? [node.position]
-			: []
-	);
-	return [
-		{ heading: '', body: trimBlankLines(source.slice(0, headings[0]?.start.offset)) },
-		...headings.map(({ start, end }, index) => ({
-			heading: source.slice(start.offset, end.offset),
-			body: trimBlankLines(source.slice(end.offset, headings[index + 1]?.start.offset)),
-		})),
-	];
+function notesByHeading(sections: NoteSection[]) {
+	const notes = new Map<string, { section: NoteSection; texts: Set<string> }>();
+	for (const section of sections) {
+		const key = section.heading.trim().toLowerCase();
+		const category = notes.get(key) ?? { section, texts: new Set<string>() };
+		for (const entry of section.entries) category.texts.add(entry.text);
+		notes.set(key, category);
+	}
+	return notes;
 }
 
-/** Move notes added after preparation under the existing version heading. */
+function renderNotes(sections: NoteSection[]) {
+	return sections.flatMap(({ heading, entries }) => [
+		heading,
+		entries.map(({ separator, text }, index) => index ? separator + text : text).join(''),
+	]).filter(Boolean).join('\n\n');
+}
+
+/** Move new and edited notes under the prepared version, preserving the selected order. */
 export function reconcilePreparedChangelog(prepared: string, selected: string, version: string) {
 	if (prepared === selected) return Result.succeed(selected);
 	return Result.gen(function*() {
@@ -71,11 +75,9 @@ export function reconcilePreparedChangelog(prepared: string, selected: string, v
 			return yield* Result.fail(precondition('Cannot locate both versions of the Unreleased section'));
 		}
 		const eol = selected.slice(unreleased.end).startsWith('\r\n') ? '\r\n' : '\n';
-		const previous = trimBlankLines(
-			prepared.slice(preparedUnreleased.end, preparedRelease.start).replaceAll('\r\n', '\n'),
-		);
-		const current = trimBlankLines(selected.slice(unreleased.end, release.start).replaceAll('\r\n', '\n'));
-		if (!current || current === previous) return selected;
+		const previous = prepared.slice(preparedUnreleased.end, preparedRelease.start).replaceAll('\r\n', '\n');
+		const current = selected.slice(unreleased.end, release.start).replaceAll('\r\n', '\n');
+		if (!current.trim() || current === previous) return selected;
 		// Only trailing definitions form a footer. References between notes stay
 		// in their original category.
 		let end = next?.start ?? selected.length;
@@ -85,35 +87,40 @@ export function reconcilePreparedChangelog(prepared: string, selected: string, v
 			if (node.type !== 'definition') break;
 			end = start.offset - start.column + 1;
 		}
-		const original = noteSections(previous);
-		const unreleasedSections = noteSections(current);
+		const prior = notesByHeading(noteSections(previous));
 		const releaseSections = noteSections(selected.slice(release.end, end).replaceAll('\r\n', '\n'));
-		if (
-			[original, unreleasedSections, releaseSections].some(sections =>
-				new Set(sections.map(section => section.heading)).size < sections.length
-			)
-		) return yield* Result.fail(precondition('Cannot reconcile repeated changelog categories'));
-		const remaining: typeof unreleasedSections = [];
-		for (const { heading, body } of unreleasedSections) {
-			const prior = original.find(section => section.heading === heading)?.body ?? '';
-			const added = prior && body && body !== prior ? addedNotes(body, prior) : body;
-			if (added === undefined) {
-				return yield* Result.fail(
-					precondition('Cannot distinguish new notes from edits to the existing Unreleased notes'),
-				);
+		const published = notesByHeading(releaseSections);
+		const remaining: NoteSection[] = [];
+		let changed = false;
+		for (const { heading, entries } of noteSections(current)) {
+			const key = heading.trim().toLowerCase();
+			const known = prior.get(key)?.texts;
+			const kept: NoteSection = { heading, entries: [] };
+			let target = published.get(key);
+			let first = true;
+			for (const entry of entries) {
+				if (entry.definition || known?.has(entry.text)) {
+					kept.entries.push(entry);
+					continue;
+				}
+				changed = true;
+				if (target?.texts.has(entry.text)) continue;
+				if (!target) {
+					target = { section: { heading, entries: [] }, texts: new Set() };
+					releaseSections.push(target.section);
+					published.set(key, target);
+				}
+				target.section.entries.push(first ? { ...entry, separator: '\n\n' } : entry);
+				target.texts.add(entry.text);
+				first = false;
 			}
-			if (body === prior || (body && prior)) remaining.push({ heading, body: prior });
-			if (!added || added === prior) continue;
-			const target = releaseSections.find(section => section.heading === heading);
-			if (!target) releaseSections.push({ heading, body: added });
-			else if (target.body !== added) target.body = [target.body, added].filter(Boolean).join('\n\n');
+			if (kept.entries.length || !entries.length) remaining.push(kept);
 		}
-		const notes = (sections: typeof releaseSections) =>
-			sections.flatMap(({ heading, body }) => [heading, body].filter(Boolean)).join('\n\n');
+		if (!changed) return selected;
 		const block = (value: string) =>
 			value ? `${eol.repeat(2)}${value.replaceAll('\r\n', '\n').replaceAll('\n', eol)}` : '';
-		return selected.slice(0, unreleased.end) + block(notes(remaining)) + eol.repeat(2)
-			+ selected.slice(release.start, release.end) + block(notes(releaseSections))
+		return selected.slice(0, unreleased.end) + block(renderNotes(remaining)) + eol.repeat(2)
+			+ selected.slice(release.start, release.end) + block(renderNotes(releaseSections))
 			+ (end === selected.length ? eol : eol.repeat(2) + selected.slice(end));
 	});
 }
