@@ -27,7 +27,7 @@ export function downloadFailure(error: unknown, { message, problem }: DomainErro
 	const detail = redact(diagnostic);
 	return new DomainError({
 		problem,
-		message,
+		message: detail === message ? message : `${message}: ${detail}`,
 		detail,
 		cause: keepOriginal && cause === undefined && diagnostic === detail ? error : new Error(detail),
 	});

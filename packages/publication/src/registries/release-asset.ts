@@ -12,10 +12,11 @@ import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 
 // Limit Worker memory during transfer.
-export const maxArchiveBytes = 8 * 1024 * 1024;
+const maxArchiveMiB = 8;
+export const maxArchiveBytes = maxArchiveMiB * 1024 * 1024;
 
 function oversized(filename: string, size: string) {
-	return precondition(`${filename} exceeds the 8 MiB release asset limit (${size} bytes)`);
+	return precondition(`${filename} exceeds the ${maxArchiveMiB} MiB release asset limit (${size} bytes)`);
 }
 
 export const publicationArchive = Effect.fnUntraced(function*(publication: Publication) {
@@ -67,9 +68,9 @@ export const registryReleaseAsset = Effect.fn('registryReleaseAsset')(
 				if (error._tag === 'ResponseReadError') return failure(error.cause);
 				// Stop at the limit instead of consuming an unbounded stream to measure it.
 				const length = Number(response.headers.get('content-length'));
-				const size = Number.isSafeInteger(length) && length > error.maxBytes
+				const size = Number.isSafeInteger(length) && length >= error.receivedBytes
 					? `registry reported ${length}`
-					: `received at least ${error.maxBytes + 1}`;
+					: `received at least ${error.receivedBytes}`;
 				return oversized(filename, size);
 			}),
 		);

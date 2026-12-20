@@ -1,7 +1,10 @@
 import { Data, Effect } from 'effect';
 
 export class ResponseReadError extends Data.TaggedError('ResponseReadError')<{ readonly cause: unknown }> {}
-export class BodyTooLarge extends Data.TaggedError('BodyTooLarge')<{ readonly maxBytes: number }> {}
+export class BodyTooLarge extends Data.TaggedError('BodyTooLarge')<{
+	readonly maxBytes: number;
+	readonly receivedBytes: number;
+}> {}
 const readFailure = (cause: unknown) => new ResponseReadError({ cause });
 
 type Body = Pick<Response, 'body'>;
@@ -55,37 +58,48 @@ export function responseText(
 	}));
 }
 
+function readChunks(response: Body, limit: number) {
+	return readBody(response, reader => Effect.gen(function*() {
+		const chunks: Uint8Array[] = [];
+		let size = 0;
+		while (reader && size < limit) {
+			const chunk = yield* Effect.tryPromise({ try: () => reader.read(), catch: readFailure });
+			if (chunk.done) break;
+			chunks.push(chunk.value);
+			size += chunk.value.byteLength;
+		}
+		return { chunks, size };
+	}));
+}
+
+function joinChunks(chunks: Uint8Array[], size: number) {
+	const bytes = new Uint8Array(size);
+	let offset = 0;
+	for (const chunk of chunks) {
+		bytes.set(chunk.subarray(0, size - offset), offset);
+		offset += chunk.byteLength;
+	}
+	return bytes;
+}
+
 export function responseBytes(
 	response: Body,
 	options: { readonly maxBytes?: number } = {},
 ): Effect.Effect<Uint8Array<ArrayBuffer>, ResponseReadError> {
-	return readBody(response, reader => Effect.gen(function*() {
-		const chunks: Uint8Array[] = [];
-		let size = 0;
-		const limit = options.maxBytes ?? Infinity;
-		while (reader && size < limit) {
-			const chunk = yield* Effect.tryPromise({ try: () => reader.read(), catch: readFailure });
-			if (chunk.done) break;
-			const bytes = limit - size < chunk.value.byteLength ? chunk.value.subarray(0, limit - size) : chunk.value;
-			chunks.push(bytes);
-			size += bytes.byteLength;
-		}
-		const bytes = new Uint8Array(size);
-		let offset = 0;
-		for (const chunk of chunks) {
-			bytes.set(chunk, offset);
-			offset += chunk.byteLength;
-		}
-		return bytes;
-	}));
+	const limit = options.maxBytes ?? Infinity;
+	return readChunks(response, limit).pipe(Effect.map(({ chunks, size }) => joinChunks(chunks, Math.min(size, limit))));
 }
 
 export function boundedBytes(
 	body: Body,
 	maxBytes: number,
 ): Effect.Effect<Uint8Array<ArrayBuffer>, ResponseReadError | BodyTooLarge> {
-	return responseBytes(body, { maxBytes: maxBytes + 1 }).pipe(
-		Effect.filterOrFail(bytes => bytes.byteLength <= maxBytes, () => new BodyTooLarge({ maxBytes })),
+	return readChunks(body, maxBytes + 1).pipe(
+		Effect.filterOrFail(
+			({ size }) => size <= maxBytes,
+			({ size }) => new BodyTooLarge({ maxBytes, receivedBytes: size }),
+		),
+		Effect.map(({ chunks, size }) => joinChunks(chunks, size)),
 	);
 }
 

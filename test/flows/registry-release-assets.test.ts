@@ -241,7 +241,7 @@ test.each(['registry', 'artifact'])(
 		const logged = loggedErrors();
 		await world.wait(20_000);
 		const pending = await consumer();
-		expect(pending?.archives?.[0]?.observation).toContain('ECONNRESET');
+		expect(pending?.archives?.[0]?.observation?.match(/ECONNRESET/g)).toHaveLength(1);
 		world.advance(10 * 60_000);
 		await world.wait(1);
 		const failed = await consumer();
@@ -378,12 +378,17 @@ test('Cargo archive verification uses the registry checksum and the same GitHub 
 	expect(asset?.name).toBe('widget-1.0.0.crate');
 	expect(asset?.digest).toBe('sha256:' + checksum);
 	await expect(download('0'.repeat(64))).rejects.toThrow();
-	const over = new Uint8Array(maxArchiveBytes + 1);
-	await expect(download(checksum, new Response(over))).rejects.toThrow('received at least 8388609 bytes');
-	await expect(download(checksum, new Response(over, { headers: { 'content-length': '9437184' } })))
-		.rejects.toThrow('registry reported 9437184 bytes');
+	const over = new Uint8Array(maxArchiveBytes + 4096);
+	await expect(download(checksum, new Response(over))).rejects.toThrow(`received at least ${over.byteLength} bytes`);
+	const reported = over.byteLength * 2;
+	await expect(download(checksum, new Response(over, { headers: { 'content-length': String(reported) } })))
+		.rejects.toThrow(`registry reported ${reported} bytes`);
 	const cause = new Error('socket closed during transfer');
 	const broken = new Response(new ReadableStream<Uint8Array>({ start: controller => controller.error(cause) }));
 	const failure = await download(checksum, broken).catch((error: unknown) => error);
-	expect(failure).toMatchObject({ detail: cause.message, cause });
+	expect(failure).toMatchObject({
+		message: 'Could not download widget-1.0.0.crate from the registry: socket closed during transfer',
+		detail: cause.message,
+		cause,
+	});
 });

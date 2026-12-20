@@ -342,7 +342,7 @@ test('distribution downloads retain fetch and response read failures as retryabl
 			Effect.flip(gateway.downloadWorkflowArtifact(repository, 456, 'synthetic', 100)),
 		);
 		expect(failure.problem).toEqual({ code: 'upstream', service: 'github', retryable: true });
-		expect(failure.message).toBe('GitHub unreachable downloading workflow artifact');
+		expect(failure.message).toBe(`GitHub unreachable downloading workflow artifact: ${failure.detail}`);
 		expect(failure.cause).toBe(cause);
 		expect(failure.detail).toContain(cause === reset ? 'ECONNRESET' : 'storage read timed out');
 	}
@@ -365,7 +365,7 @@ test('distribution download diagnostics omit signed URLs and credentials from lo
 		const logs = Cause.pretty(Cause.fail(failure));
 		expect(failure.detail).toContain('connection reset');
 		expect(logs).toContain('connection reset');
-		expect(failure.message).toBe('GitHub unreachable downloading workflow artifact');
+		expect(failure.message).toContain('GitHub unreachable downloading workflow artifact: connection reset');
 		expect(logs + JSON.stringify(failure)).not.toMatch(/private-|[?]sig=|expires=/);
 	}
 });

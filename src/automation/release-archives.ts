@@ -291,9 +291,10 @@ export class ReleaseArchives extends Context.Service<ReleaseArchives, {
 						if (result._tag === 'Failure') {
 							const error = result.failure;
 							yield* logFailure('release.archive-transfer-failed', error, { executionId: id, archive: check.name });
-							check.observation = error.problem.code === 'upstream' && error.detail && error.detail !== error.message
-								? `${error.message} (${error.detail})`
-								: error.message;
+							check.observation =
+								error.problem.code === 'upstream' && error.detail && !error.message.includes(error.detail)
+									? `${error.message} (${error.detail})`
+									: error.message;
 							if (!retryable(error)) {
 								failure = check.observation;
 								break;
