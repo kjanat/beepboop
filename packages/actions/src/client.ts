@@ -19,13 +19,17 @@ import { parseBotIdentity } from '@/github/bot-identity.ts';
 import type { OutputFailure } from '@/host/github-output.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
-import { mask, warning } from '@/host/workflow-commands.ts';
+import { mask, runWarning, warning } from '@/host/workflow-commands.ts';
 
 function outputWriter(environment: Environment) {
 	return (name: string, value: string) => writeOutputTo(environment.GITHUB_OUTPUT, name, value);
 }
 
-function writeBegin(begun: ResponseOf<Routes['workflowBegin']>, body: unknown, environment: Environment) {
+function writeBegin(
+	begun: Extract<ResponseOf<Routes['workflowBegin']>, { id: string }>,
+	body: unknown,
+	environment: Environment,
+) {
 	const writeOutput = outputWriter(environment);
 	return Effect.gen(function*() {
 		yield* writeOutput('publication-url', begun.publicationUrl ?? '');
@@ -136,6 +140,12 @@ function action(input: string | undefined, environment: Environment): Effect.Eff
 		switch (mode) {
 			case 'begin': {
 				const begun = yield* exchange(modeRoutes.begin, send);
+				if ('kind' in begun.response) {
+					yield* runWarning(
+						`Beepboop is continuing this release with changelog preparation ${begun.response.changelogPreparationId}. This run was superseded.`,
+					);
+					return yield* Effect.interrupt;
+				}
 				return yield* writeBegin(begun.response, begun.body, environment);
 			}
 			case 'credentials':
