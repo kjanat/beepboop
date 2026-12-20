@@ -203,6 +203,24 @@ function stopped(run: Execution) {
 	return run.releaseCancelledBy || run.cancelledBy;
 }
 
+// Older coordinators could create another approval while publication was still
+// running. Only a verified release that overlapped the push can retire it.
+export function publishedDuringApproval(candidate: Execution, runs: readonly Execution[]) {
+	if (
+		candidate.operation !== releaseOperation || candidate.trigger.kind !== 'release' || candidate.releaseSet
+		|| (candidate.state !== 'awaiting-approval' && candidate.state !== 'cancelled')
+		|| candidate.attempts || candidate.initiatedBy || candidate.approvedBy || stopped(candidate)
+		|| candidate.publications.length
+	) return;
+	const target = attemptTarget(candidate);
+	return runs.find(run =>
+		run.state === 'succeeded' && run.trigger.kind === 'release' && attemptTarget(run) === target
+		&& run.createdAt <= candidate.createdAt && run.updatedAt >= candidate.createdAt
+		&& run.publications.some(p => p.outcome === 'succeeded')
+		&& resolvedBy(candidate, run.publications.filter(p => p.outcome === 'succeeded'))
+	);
+}
+
 function needsApproval(run: Execution) {
 	return run.state === 'awaiting-approval' && !publishesAutomatically(run);
 }
@@ -223,6 +241,10 @@ export function releaseAttention(
 		let verified: Publication[] | undefined;
 		for (const run of attempts.reverse()) {
 			if (run.stopProgress || inFlightStates.includes(run.state)) continue;
+			if (publishedDuringApproval(run, attempts)) {
+				current.delete(run);
+				continue;
+			}
 			if (retiredStates.includes(run.state)) {
 				if (run !== latest || completedLater(run, completed)) current.delete(run);
 				continue;

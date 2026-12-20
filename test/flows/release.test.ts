@@ -11,7 +11,7 @@ import { bearer, text } from '@root/test/support/http.ts';
 import { packedRelease } from '@root/test/support/packed-release.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { prepareReleaseSet, releaseSet } from '@root/test/support/release-sets.ts';
-import { approveRelease, only, prepareRelease } from '@root/test/support/releases.ts';
+import { approveRelease, only, prepareRelease, releaseExecutions } from '@root/test/support/releases.ts';
 import { editableConfiguration, jsonFile, npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
 import { streamName } from '@root/test/support/streams.ts';
@@ -178,6 +178,84 @@ async function finishedRelease(outcome: 'pending' | 'skipped' | 'cancelled', pub
 }
 
 describe('publishing a version commit', () => {
+	test('prose edits in a version file during publication keep the original release commit', async () => {
+		const repo = widget(world.github);
+		const api = bearer(world, await world.cliSession());
+		world.npm.publish('widget', '1.0.0');
+		const config = editableConfiguration();
+		config.streams.main.versionFiles = [{
+			path: 'CHANGELOG.md',
+			format: 'text',
+			pattern: '^# (?<version>\\d+\\.\\d+\\.\\d+)',
+		}];
+		world.github.push(repo, {
+			'.github/beepboop.json': jsonFile(config),
+			'CHANGELOG.md': '# 1.0.0\n',
+		}, 'Track the version in the changelog');
+		expect((await api('/api/repositories/discover', { repository: repo.name })).status).toBe(200);
+		const push = async (notes: string, version?: string) => {
+			const { sha } = world.github.push(repo, {
+				...(version ? { 'package.json': npmManifest('widget', version) } : {}),
+				'CHANGELOG.md': `# ${version ?? widgetVersion}\n\n${notes}\n`,
+			}, notes);
+			passChecks(repo, sha);
+			await world.push(repo);
+			await world.wait(2_000);
+			return sha;
+		};
+		const source = await push('Release widget', widgetVersion);
+		const { releaseExecution, approved } = await approveRelease(api, source);
+		expect(approved.status).toBe(200);
+		const publisher = await startPublisher(repo, releaseExecution.id);
+		await push('Fix a typo');
+		expect((await releaseExecutions(api)).map(run => run.sourceSha)).toEqual([source]);
+		await publisher.report([{ ...npmWidget, outcome: 'pending' }]);
+		await publisher.end('success');
+		await push('Add a usage example');
+		expect(await only(api, 'release')).toMatchObject({ sourceSha: source, state: 'verifying' });
+		world.npm.publish('widget', widgetVersion);
+		await world.wait(61_000);
+		expect(await only(api, 'release')).toMatchObject({ sourceSha: source, state: 'succeeded' });
+		const next = await push('Release the next version', '1.2.0');
+		const runs = await releaseExecutions(api);
+		expect(runs.map(run => [run.sourceSha, run.state])).toEqual([
+			[next, 'awaiting-approval'],
+			[source, 'succeeded'],
+		]);
+		expect((await api('/api/executions/publish', { id: defined(runs[0]).id, sourceSha: next })).status).toBe(200);
+	});
+
+	test('publication retires a duplicate push already waiting on a newer commit and preserves its history', async () => {
+		const { repository, api, releaseExecution, finished } = await finishedRelease('pending');
+		const { sha } = world.github.push(repository, { 'README.md': 'More docs' }, 'More docs');
+		const trigger = { kind: 'release' as const, sourceSha: sha, version: widgetVersion };
+		const id = await world.run(executionId(repository.id, releaseExecution.stream, 'release', trigger));
+		await world.coordinator(repository).enqueue({
+			...releaseExecution,
+			id,
+			trigger,
+			sourceSha: sha,
+			createdAt: Date.now(),
+			updatedAt: Date.now(),
+		});
+		world.npm.publish('widget', widgetVersion);
+		await world.wait(61_000);
+		const runs = await releaseExecutions(api);
+		expect(runs.find(run => run.id === id)).toMatchObject({
+			state: 'cancelled',
+			attempts: 0,
+			reason: `Superseded by ${finished.id}`,
+		});
+		expect(world.github.dispatches).toHaveLength(1);
+		const board = overview(overviewData(runs));
+		expect(board).toMatchObject({ attention: 0, releases: [{ commit: finished.sourceSha, verified: 1 }] });
+		await using page = await runsPage(runs);
+		expect(page.words('.release-pipeline > header .badge')).toEqual(['✓ 1.1.0']);
+		expect(page.all('.stage-text > a').map(a => a.getAttribute('href'))).toEqual([`#${finished.id}`]);
+		expect(page.words('form[data-action="publish"]')).toEqual([]);
+		expect(page.document.getElementById(id)).not.toBeNull();
+	});
+
 	test('the approved merge reaches the registry and records one release event for the same commit', async () => {
 		const repo = widget(world.github);
 		const api = bearer(world, await world.cliSession());

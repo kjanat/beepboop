@@ -54,6 +54,7 @@ import {
 	rememberWaitingChecks,
 	stoppedByGateFindings,
 } from '@/release/domain/gate-evaluation.ts';
+import { publishedDuringApproval } from '@/release/domain/summaries.ts';
 import { manifestProblems } from '@/release/domain/version.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -439,6 +440,11 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				}),
 				approve,
 				review: Effect.fnUntraced(function*(execution: Execution, all: Execution[]) {
+					const published = publishedDuringApproval(execution, all);
+					if (published) {
+						yield* executions.put(supersededBy(execution, published.id));
+						return 'continue' as const;
+					}
 					const request = execution.approvalRequest;
 					if (request) {
 						const attempt = request.sourceSha === execution.sourceSha

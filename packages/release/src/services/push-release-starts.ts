@@ -5,6 +5,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
+import { activeStates } from '@/domain/execution-state-groups.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -298,12 +299,22 @@ export class PushReleaseStarts {
 				// Skip a stopped version without interrupting discovery of other streams.
 				// Enqueue rechecks the stop under the lock in case cancellation races discovery.
 				if (yield* this.ports.releaseStopped(repository.id, name, version)) continue;
+				// Once admitted, the release owns this version until publication settles.
+				// A later edit to a version file must not move it to the new HEAD.
+				const releases = yield* this.ports.releaseExecutions(repository.id, name, version);
+				if (
+					releases.some(run =>
+						run.trigger.kind === 'release' && !run.releaseSet
+						&& (activeStates.includes(run.state) || run.state === 'uncertain')
+					)
+				) continue;
 				const { started, merge, held, snapshot } = yield* this.releaseSource(
 					repository,
 					name,
 					stream,
 					version,
 					packages,
+					releases,
 				);
 				const plan = yield* planRelease(
 					snapshot,
@@ -431,6 +442,7 @@ export class PushReleaseStarts {
 		stream: Stream,
 		version: string,
 		packages: Package[],
+		previous?: Execution[],
 	): Effect.Effect<
 		{
 			snapshot: Snapshot;
@@ -443,7 +455,7 @@ export class PushReleaseStarts {
 		return Effect.gen({ self: this }, function*() {
 			const started = yield* this.startedPreparation(repository, name, version, repository.sha);
 			const merge = started ? undefined : yield* this.mergedPreparation(repository, name, version, repository.sha);
-			const releaseExecutions = yield* this.ports.releaseExecutions(repository.id, name, version);
+			const releaseExecutions = previous ?? (yield* this.ports.releaseExecutions(repository.id, name, version));
 			const prepared = started?.sha ?? merge;
 			const retired = preparedCommitHasARetiredReleaseExecution(releaseExecutions, prepared);
 			const held = prepared === undefined || retired
