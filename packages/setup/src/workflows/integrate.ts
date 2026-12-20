@@ -143,8 +143,11 @@ function condition(value: unknown): string {
 	const source = String(value ?? '').trim();
 	return (re2(/^\$\{\{([\s\S]*)\}\}$/).exec(source)?.[1] ?? source).replace(re2(/\s+/g), '');
 }
+function guardedOperation(job: unknown) {
+	return re2(`^inputs\\.${operationInput}=='([^']+)'$`).exec(condition(object(job).if))?.[1];
+}
 function guards(job: unknown, operation: Operation): boolean {
-	return condition(object(job).if) === condition(operationGate(operation));
+	return guardedOperation(job) === operation;
 }
 const releaseGuardWrittenByPreviousGenerator =
 	`inputs.${operationInput} == '${releaseJobMarkersWrittenByPreviousGenerator.dispatchedOperationInputValue}'`;
@@ -162,14 +165,18 @@ function guardsRelease(job: unknown): boolean {
 function disabled(entry: unknown): boolean {
 	return condition(object(entry).if) === 'false';
 }
-function skippedJobs(jobs: Record<string, unknown>): Set<string> {
+function skippedJobs(jobs: Record<string, unknown>, operation?: string): Set<string> {
 	const skipped = new Set<string>(), visited = new Set<string>();
 	const visit = (name: string): boolean => {
 		if (visited.has(name)) return skipped.has(name);
 		visited.add(name);
 		const job = object(jobs[name]);
+		const guard = operation === undefined ? undefined : guardedOperation(job);
 		const requiresSuccessfulNeeds = !checksNonSuccessStatus(String(job.if ?? ''));
-		if (disabled(job) || (requiresSuccessfulNeeds && jobNeeds(job.needs).some(need => visit(String(need))))) {
+		if (
+			disabled(job) || (guard !== undefined && guard !== operation)
+			|| (requiresSuccessfulNeeds && jobNeeds(job.needs).some(need => visit(String(need))))
+		) {
 			skipped.add(name);
 		}
 		return skipped.has(name);
@@ -199,20 +206,21 @@ function publishCredentialInput(step: Record<string, unknown>) {
 	const key = publishCredentialKey(step.uses, inputs);
 	return { key, value: String(inputs[key] ?? '') || '{}' };
 }
-/** Pass undefined to inspect all runnable jobs in a single-operation workflow. */
+/** A lone binding runs unguarded jobs and jobs matching its dispatched operation input. */
 export function workflowCredentials(
 	source: string | undefined,
-	operation: Operation | undefined,
+	operation: Operation,
 	selected?: string,
+	singleBindingInput?: string,
 ): WorkflowCredentials {
 	const found = new Map<string, WorkflowCredential>(), unresolved = new Set<string>();
 	const definitions = jobsOf(source);
-	const skipped = skippedJobs(definitions);
+	const skipped = skippedJobs(definitions, singleBindingInput);
 	const jobs = Object.entries(definitions);
 	const integrated = selected || (jobs.length === 1 ? jobs[0]?.[0] : undefined);
 	for (const [name, job] of jobs) {
 		if (skipped.has(name)) continue;
-		if (operation !== undefined && name !== integrated && !runsOperation(job, operation)) continue;
+		if (singleBindingInput === undefined && name !== integrated && !runsOperation(job, operation)) continue;
 		const declared = object(job).environment;
 		const environment = typeof declared === 'string' ? declared : object(declared).name;
 		for (const step of stepsOf(job)) {

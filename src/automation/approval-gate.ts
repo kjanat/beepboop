@@ -30,6 +30,7 @@ import { currentGateFindings, gatedRelease, gateFindingsReason, gateLabel, sameG
 import type { Operation } from '@/domain/release-operation.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+import { operationInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { listLatestCommitCheckRuns, readCombinedCommitStatus, readExistingCommit } from '@/github/commit-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
@@ -286,7 +287,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 			});
 			const credentialJobs = Effect.fnUntraced(function*(
 				{ repository, repositoryId }: Execution,
-				bindings: readonly (OperationBinding & { operation: Operation; job?: string })[],
+				bindings: readonly (OperationBinding & { operation: Operation; job?: string; input: string })[],
 			) {
 				const token = yield* gateway.token(repository, repositoryId, { contents: 'read' });
 				const files = Arr.groupBy(bindings, ({ file, ref }) => `${file}@${ref}`);
@@ -294,8 +295,8 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const { file, ref } = group[0];
 					const source = yield* gateway.file(repository, workflowPath(file), ref, token);
 					return group.flatMap(binding => {
-						const operation = group.length === 1 ? undefined : binding.operation;
-						return workflowCredentials(source ?? undefined, operation, binding.job).credentials
+						const input = group.length === 1 ? binding.input : undefined;
+						return workflowCredentials(source ?? undefined, binding.operation, binding.job, input).credentials
 							.map(request => ({ ...request, binding }));
 					});
 				}), { concurrency: ioConcurrency });
@@ -311,6 +312,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 					const ref = binding.ref ?? defaultBranch;
 					return [{
 						operation,
+						input: String(binding.inputs[operationInput] ?? operation),
 						file: binding.file,
 						job: binding.setup?.job,
 						ref: ref.startsWith('refs/') ? ref : `refs/heads/${ref}`,

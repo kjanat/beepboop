@@ -1376,26 +1376,31 @@ test('an exact workflow grant wakes a waiting release and stays usable after act
 
 test.each(
 	[
-		['matching environment', { workflow: 'publish.yml', environment: 'production' }, 'production', true],
-		['wrong environment', { environment: 'production' }, 'staging', false],
-		['missing environment', { environment: 'production' }, undefined, false],
-		['another workflow', { workflow: 'check.yml' }, 'production', false],
-		['another branch', { ref: 'refs/heads/maintenance' }, 'production', false],
-		['configured grant without an environment', undefined, 'production', false],
+		['matching environment', { workflow: 'publish.yml', environment: 'production' }, 'production', true, 'shared'],
+		['wrong environment', { environment: 'production' }, 'staging', false, 'shared'],
+		['missing environment', { environment: 'production' }, undefined, false, 'shared'],
+		['another workflow', { workflow: 'check.yml' }, 'production', false, 'shared'],
+		['another branch', { ref: 'refs/heads/maintenance' }, 'production', false, 'shared'],
+		['configured grant without an environment', undefined, 'production', false, 'shared'],
+		['single binding', { environment: 'production' }, 'production', true, 'single'],
+		['distinct refs', { environment: 'production' }, 'production', true, 'split'],
+		['explicit publish input', { environment: 'production' }, 'production', true, 'legacy'],
 	] as const,
 )(
 	'a release checks the signing job’s grant before dispatch (%s)',
-	async (_, filter, environment, dispatch) => {
+	async (_, filter, environment, dispatch, layout) => {
 		const api = bearer(world, await world.cliSession());
 		const repository = widget(world.github);
 		const alias = 'SIGNING_KEY';
-		// Two operations share publish.yml. Only the live signing job requests the key.
+		// A lone release binding also runs unguarded jobs, but never the verify job.
+		const shared = layout === 'shared';
+		const signingOperation = shared ? 'release' : layout === 'legacy' ? 'publish' : undefined;
 		const request = `- uses: kjanat/beepboop/actions/credentials@v1
         with: { aliases: '["SIGNING_KEY"]' }`;
 		const workflow = publishWorkflow
 			.replace('    inputs:', '    inputs:\n      beepboop_operation: { type: string, default: release }')
 			.replace('  publish:', '  publish:\n    environment: production') + `  sign:
-    if: inputs.beepboop_operation == 'release'
+    ${signingOperation ? `if: inputs.beepboop_operation == '${signingOperation}'` : ''}
     runs-on: ubuntu-latest
     ${environment ? `environment: { name: ${environment} }` : ''}
     steps:
@@ -1409,10 +1414,11 @@ test.each(
       ${request}
   verify:
     if: inputs.beepboop_operation == 'verify'
+    environment: staging
     runs-on: ubuntu-latest
     steps:
       ${request}
-        if: false
+        ${shared ? 'if: false' : ''}
 `;
 		const config = JSON.parse(widgetConfiguration('version-commit-pushed'));
 		config.streams.main.credentials = [alias];
@@ -1420,12 +1426,25 @@ test.each(
 			verify: { file: 'publish.yml', mode: 'dispatch', inputs: { beepboop_operation: 'verify' } },
 			check: { file: 'check.yml', mode: 'dispatch', ref: 'maintenance' },
 		};
+		if (layout === 'single' || layout === 'legacy') delete config.streams.main.workflows.verify;
+		if (layout === 'legacy') config.streams.main.release.workflow.inputs = { beepboop_operation: 'publish' };
+		if (layout === 'split') config.streams.main.workflows.verify.ref = 'maintenance';
 		world.github.push(repository, {
 			'.github/beepboop.json': JSON.stringify(config),
 			'.github/workflows/publish.yml': workflow,
 			'.github/workflows/check.yml': publishWorkflow.replace('operation: release', 'operation: check'),
 		}, 'Sign release artifacts');
 		repository.refs.set('heads/maintenance', world.github.head(repository));
+		if (layout === 'split') {
+			world.github.push(
+				repository,
+				{
+					'.github/workflows/publish.yml': publishWorkflow.replace('operation: release', 'operation: verify'),
+				},
+				'Verify without signing',
+				'maintenance',
+			);
+		}
 		world.npm.publish('widget', '1.0.0');
 		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 		if (filter) {
@@ -1442,6 +1461,7 @@ test.each(
 		const [execution] = await releaseExecutions(api);
 		if (dispatch) {
 			expect(world.github.dispatches.map(run => run.inputs.beepboop_execution_id)).toEqual([execution?.id]);
+			if (layout === 'legacy') expect(world.github.dispatches[0]?.inputs.beepboop_operation).toBe('publish');
 		} else {
 			expect(execution).toMatchObject({
 				state: 'awaiting-approval',
