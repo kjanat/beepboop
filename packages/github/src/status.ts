@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
+import { fetchGitHubSummary } from 'github-up/browser';
 import { DomainError } from '@/domain/problems/domain-error.ts';
 import { githubUserAgent } from '@/github/origins.ts';
-import { responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { looseStruct, mutableArray, safeDecode, schemaIssues } from '@/kernel/schema/structs.ts';
 import { listed } from '@/kernel/text/listing.ts';
@@ -28,7 +28,6 @@ const githubStatusPageSummary = looseStruct({
 });
 
 const SUMMARY_TIMEOUT_SECONDS = 3;
-const summaryUrl = `${githubStatusPageOrigin}/api/v2/summary.json`;
 
 function statusFailure(message: string, cause?: unknown) {
 	return new DomainError({ problem: { code: 'upstream', service: 'github', retryable: true }, message, cause });
@@ -72,28 +71,30 @@ export function fetchGitHubStatusPageOutage(
 	policy: GitHubStatusPagePolicy,
 ): Effect.Effect<GitHubStatusPageOutage | undefined, DomainError> {
 	return Effect.gen(function*() {
-		const response = yield* scopedResponse(Effect.tryPromise({
-			try: signal => transport(summaryUrl, {
+		const result = yield* Effect.tryPromise({
+			try: signal => fetchGitHubSummary({
+				fetch: transport,
 				signal,
 				headers: { accept: 'application/json', 'user-agent': githubUserAgent },
 			}),
-			catch: cause => transportFailure('Could not connect to GitHub Status', cause),
-		}));
-		if (!response.ok) {
-			return yield* statusFailure(`GitHub Status returned HTTP ${response.status} for its incident summary.`);
-		}
-		const body = yield* responseText(response).pipe(
-			Effect.mapError(({ cause }) => transportFailure(`Could not read the GitHub Status summary (HTTP ${response.status})`, cause)),
-		);
-		const value = yield* Effect.try({
-			try: (): unknown => JSON.parse(body),
-			catch: cause => statusFailure(`GitHub Status returned malformed JSON (HTTP ${response.status}).`, cause),
+			catch: cause => transportFailure('Could not check GitHub Status', cause),
 		});
-		const summary = safeDecode(githubStatusPageSummary, value);
-		if (!summary.success) return yield* invalidSummary(value, summary.error);
+		if (result.kind === 'unknown') {
+			switch (result.step) {
+				case 'connect':
+					return yield* transportFailure('Could not connect to GitHub Status', result.cause);
+				case 'http':
+					return yield* statusFailure(`GitHub Status returned HTTP ${result.status} for its incident summary.`);
+				case 'read':
+					return yield* transportFailure(`Could not read the GitHub Status summary (HTTP ${result.status})`, result.cause);
+				case 'parse':
+					return yield* statusFailure(`GitHub Status returned malformed JSON (HTTP ${result.status}).`, result.cause);
+			}
+		}
+		const summary = safeDecode(githubStatusPageSummary, result.summary);
+		if (!summary.success) return yield* invalidSummary(result.summary, summary.error);
 		return outageFromGitHubStatusPage(summary.data, policy);
 	}).pipe(
-		Effect.scoped,
 		Effect.timeoutOrElse({
 			duration: `${SUMMARY_TIMEOUT_SECONDS} seconds`,
 			orElse: () =>

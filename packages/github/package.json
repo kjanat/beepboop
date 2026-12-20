@@ -12,6 +12,7 @@
 		"@kjanat/effect-octokit": "0.11.4",
 		"effect": "^4.1.2",
 		"git-up": "^9.0.0",
+		"github-up": "https://pkg.pr.new/kjanat/github-up@048aadb69e899a199642de6e7384842ea2f8b2ad",
 		"tweetnacl-sealedbox-js": "^1.2.0"
 	}
 }

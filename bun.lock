@@ -14,7 +14,6 @@
         "@simplewebauthn/server": "^14.0.3",
         "astro": "^7.5.0",
         "effect": "^4.1.2",
-        "github-up": "^0.1.4",
         "jsonc-parser": "^3.3.1",
         "micro509": "0.22.0",
         "packageurl-js": "^2.0.1",
@@ -162,6 +161,7 @@
         "@kjanat/effect-octokit": "0.11.4",
         "effect": "^4.1.2",
         "git-up": "^9.0.0",
+        "github-up": "https://pkg.pr.new/kjanat/github-up@048aadb69e899a199642de6e7384842ea2f8b2ad",
         "tweetnacl-sealedbox-js": "^1.2.0",
       },
     },
@@ -1097,7 +1097,7 @@
 
     "github-slugger": ["github-slugger@2.0.0", "", {}, "sha512-IaOQ9puYtjrkq7Y0Ygl9KDZnrf/aiUJYUpVf89y8kyaxbRG7Y1SrX/jaumrv81vc61+kiMempujsM3Yw7w5qcw=="],
 
-    "github-up": ["github-up@0.1.4", "", { "dependencies": { "@kjanat/dreamcli": "^3.0.1", "ansispeck": "^0.4.1" }, "bin": { "github-up": "dist/bin/cli.mjs" } }, "sha512-HD+ExAul4vDK8YTcnRY8fWum++jlIq6rlTJJfvXfFaMPNPt4eBtEV9I/p2qDFMYyzaHCDwsJdEztZE+15t2U9A=="],
+    "github-up": ["github-up@https://pkg.pr.new/kjanat/github-up@048aadb69e899a199642de6e7384842ea2f8b2ad", { "dependencies": { "@kjanat/dreamcli": "^3.0.1", "ansispeck": "^0.4.1" }, "bin": { "github-up": "dist/bin/cli.mjs" } }, "sha512-xUUykSx4dMAKJ7p2m1z24+u4clhDkN/JHTBl/1cPZbzdtuGCkr8ZVR5KDcTaGcjpuLqtbwW2V5UVetGwstC7QQ=="],
 
     "gopd": ["gopd@1.2.0", "", {}, "sha512-ZUKRh6/kUFoAiTAtTYPZJ3hw9wNxx+BIBOijnlG9PnrJsCcSjs1wyyD6vJpaYtgnzDrKYRSqf3OO6Rfa93xsRg=="],
 
