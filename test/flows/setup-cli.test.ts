@@ -1,7 +1,9 @@
 import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { PromptEngine, ResolvedPromptConfig } from '@kjanat/dreamcli';
+import type { FlagDefinition, PromptEngine, ResolvedPromptConfig } from '@kjanat/dreamcli';
+import { createCommandSchema, parse as parseArgv, resolve as resolveArgv } from '@kjanat/dreamcli';
+import publishedGrantHelp from '@root/test/fixtures/cli/beepboop-1.3.0-grant.json';
 import { gitOutput } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { defined } from '@root/test/support/defined.ts';
@@ -62,6 +64,30 @@ beforeEach(async () => {
 const run = (args: string[], answers?: unknown[]) => runCli(['repositories', ...args], answers);
 
 const proposalPrompt = 'Setup plan';
+
+// The fixture is the secrets grant definition from the published binary's --help --json.
+async function inspectPublishedGrant(argv: string[]) {
+	const [group, command, ...options] = argv;
+	const namespace = defined(publishedGrantHelp.commands.find(entry => entry.name === group));
+	const definition = defined(namespace.commands.find(entry => entry.name === command));
+	const schema = createCommandSchema({
+		name: definition.name,
+		args: definition.args.map(({ name, presence }) => ({
+			name,
+			schema: { kind: 'string', presence: presence === 'required' ? 'required' : 'optional' },
+		})),
+		flags: Object.fromEntries(
+			Object.entries(definition.flags).map(([name, value]): [string, FlagDefinition] => [
+				name,
+				'enumValues' in value
+					? { kind: 'enum', enumValues: value.enumValues }
+					// The exported custom flags consume a string. The current CLI checks their values below.
+					: { kind: value.kind === 'boolean' ? 'boolean' : 'string' },
+			]),
+		),
+	});
+	return resolveArgv(schema, parseArgv(schema, options), { env: {} });
+}
 
 function defaults(
 	overrides: Record<string, string> = {},
@@ -283,12 +309,19 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	);
 	expect(declined.exitCode).toBe(0);
 	expect(declined.stdout.join('')).toContain('release-widget.yml');
-	const grant = defined(
+	const previewGrant = defined(
 		declined.stdout.join('').split('\n').find(line => line.startsWith('beepboop credentials grant ')),
 	);
-	expect(grant).toBe(
-		'beepboop credentials grant --stream main --operation release --first-publication npm --package widget --workflow release-widget.yml -- octo/widget',
-	);
+	const grantTarget = {
+		args: { repository: repository.name },
+		flags: { stream: 'main', operation: 'release', package: 'widget', workflow: 'release-widget.yml' },
+	};
+	expect(await app.inspect(previewGrant.split(' ').slice(1), { env: {} })).toMatchObject({
+		kind: 'match',
+		path: ['credentials', 'grant'],
+		...grantTarget,
+		flags: { ...grantTarget.flags, 'first-publication': 'npm' },
+	});
 	expect(repository.pulls).toHaveLength(0);
 	expect((await Effect.runPromise(client.call(routes.repositoriesList, {}))).map(row => row.name)).toContain(
 		repository.name,
@@ -304,10 +337,13 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 		'uses: kjanat/beepboop/actions/publish@v1',
 	);
 	expect(accepted.stdout.join('')).toContain('/pull/1');
-	expect(repository.pulls[0]?.body).toContain(`\
-\`\`\`sh
-beepboop secrets grant --stream main --operation release --bootstrap npm --package widget --workflow release-widget.yml -- octo/widget
-\`\`\``);
+	const pullBody = defined(repository.pulls[0]?.body);
+	const publishedGrant = defined(/```sh\n(beepboop [^\n]+)\n```/.exec(pullBody)?.[1]);
+	const publishedArgv = publishedGrant.split(' ').slice(1);
+	expect(await inspectPublishedGrant(publishedArgv)).toMatchObject({
+		...grantTarget,
+		flags: { ...grantTarget.flags, bootstrap: 'npm' },
+	});
 	expect(world.github.resolve(repository, initialSetupBranch).message).toContain(
 		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
 	);
@@ -315,11 +351,11 @@ beepboop secrets grant --stream main --operation release --bootstrap npm --packa
 	const reopened = await run(['setup', repository.name], ['release-widget.yml', 'managed', false]);
 	expect(reopened.exitCode).toBe(0);
 	expect(reopened.stdout.join('')).toContain('Release setup already matches.');
-	expect(reopened.stdout.join('')).not.toContain(grant);
+	expect(reopened.stdout.join('')).not.toContain(previewGrant);
 
 	await world.elevate();
 	spyOn(client, 'elevated').mockReturnValue(Effect.succeed('proof'));
-	const granted = await runCli(grant.split(' ').slice(1));
+	const granted = await runCli(publishedArgv);
 	expect([granted.exitCode, granted.stderr]).toEqual([0, []]);
 	expect((await Effect.runPromise(client.call(routes.credentialsList, {}))).registryGrants).toMatchObject([{
 		repository: repository.name,
