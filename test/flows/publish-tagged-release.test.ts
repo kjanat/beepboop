@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 const script = fileURLToPath(
 	new URL('../../packages/actions/actions/publish-tagged-release/publish.sh', import.meta.url),
 );
+const create = ['test/demo', 'test-app-token', 'release', 'create', '--verify-tag', '--title'];
+const tag = 'v1.2.3';
+const notesFromStdin = ['--notes-file', '-', '--'];
 let directory: string;
 
 beforeEach(() => {
@@ -15,7 +18,12 @@ beforeEach(() => {
 		join(directory, 'gh'),
 		`\
 #!/usr/bin/env bash
+if [[ -n $REJECT_CREATE ]]; then exec >>gh-calls; fi
 printf "%s\\n" "$GH_REPO" "$GH_TOKEN" "$@"
+if [[ -n $REJECT_CREATE && $1 == release && $2 == create ]]; then
+  echo "$REJECT_CREATE" >&2
+  exit 1
+fi
 for arg in "$@"; do
   if [[ $arg == --notes-file ]]; then cat; break; fi
 done
@@ -34,10 +42,17 @@ function publish(env: Record<string, string> = {}) {
 			GH_REPO: 'test/demo',
 			GH_TOKEN: 'test-app-token',
 			GITHUB_REF_TYPE: 'tag',
-			GITHUB_REF_NAME: 'v1.2.3',
+			GITHUB_REF_NAME: tag,
 			...env,
 		},
 	});
+}
+
+function expectCreated(env: Record<string, string>, ...args: string[]) {
+	const result = publish(env);
+	expect(result.exitCode, result.stderr.toString()).toBe(0);
+	expect(result.stderr.toString()).toBe('');
+	expect(result.stdout.toString()).toBe([...create, ...args, ''].join('\n'));
 }
 
 test('publishes only the exact changelog section and passes each downloaded asset as one argument', () => {
@@ -61,167 +76,63 @@ ${notes}
 Earlier change.`;
 	writeFileSync(join(directory, 'CHANGELOG.md'), changelog.replaceAll('\n', '\r\n'));
 	mkdirSync(join(directory, 'build'));
-	writeFileSync(join(directory, 'build/first binary.tgz'), '');
-	writeFileSync(join(directory, 'build/sha256sum.txt'), '');
-	const result = publish({ RELEASE_CHANGELOG: 'CHANGELOG.md', RELEASE_ASSET_DIRECTORY: 'build' });
-	expect(result.exitCode).toBe(0);
-	expect(result.stdout.toString().trimEnd().split('\n')).toEqual([
-		'test/demo',
-		'test-app-token',
-		'release',
-		'create',
-		'--verify-tag',
-		'--title',
-		'v1.2.3',
-		'--notes-file',
-		'-',
-		'--',
-		'v1.2.3',
-		'build/first binary.tgz',
-		'build/sha256sum.txt',
-		...notes.split('\n'),
-	]);
+	const assets = ['build/first binary.tgz', 'build/sha256sum.txt'];
+	for (const file of assets) writeFileSync(join(directory, file), '');
+	const env = { RELEASE_CHANGELOG: 'CHANGELOG.md', RELEASE_ASSET_DIRECTORY: 'build' };
+	expectCreated(env, tag, ...notesFromStdin, tag, ...assets, notes);
 });
 
 test('can publish a prerelease with its own title and notes', () => {
-	writeFileSync(join(directory, 'release notes.md'), 'WASI Preview 1 guest.\n');
-	const result = publish({
-		GITHUB_REF_NAME: 'v1.2.3-pre.1',
+	const notes = 'WASI Preview 1 guest.';
+	writeFileSync(join(directory, 'release notes.md'), notes + '\n');
+	const preview = 'v1.2.3-pre.1';
+	const env = {
+		GITHUB_REF_NAME: preview,
 		RELEASE_TITLE: 'Demo preview',
 		RELEASE_PRERELEASE: 'true',
 		RELEASE_NOTES_FILE: 'release notes.md',
-	});
-	expect(result.exitCode).toBe(0);
-	expect(result.stdout.toString()).toEndWith(
-		`\
---title
-Demo preview
---prerelease
---latest=false
---notes-file
--
---
-v1.2.3-pre.1
-WASI Preview 1 guest.
-`,
-	);
+	};
+	expectCreated(env, 'Demo preview', '--prerelease', '--latest=false', ...notesFromStdin, preview, notes);
 });
 
 test('can generate GitHub notes without publishing assets', () => {
-	const result = publish();
-	expect(result.exitCode).toBe(0);
-	expect(result.stdout.toString()).toEndWith(`\
---generate-notes
---
-v1.2.3
-`);
+	expectCreated({}, tag, '--generate-notes', '--', tag);
 });
 
-function createNotesAndAssets() {
+const notesAndAssets = [...notesFromStdin, tag, 'dist/sha256sums.txt', 'dist/tool.tar.gz'];
+function releaseFiles(draft: boolean) {
 	writeFileSync(join(directory, 'release-notes.txt'), 'Release notes for review.\n');
 	mkdirSync(join(directory, 'dist'));
 	writeFileSync(join(directory, 'dist/tool.tar.gz'), 'archive bytes');
 	writeFileSync(join(directory, 'dist/sha256sums.txt'), 'checksums');
+	return {
+		RELEASE_DRAFT: String(draft),
+		RELEASE_NOTES_FILE: 'release-notes.txt',
+		RELEASE_ASSET_DIRECTORY: 'dist',
+	};
 }
 
-const notesAndAssetArgs = [
-	'--notes-file',
-	'-',
-	'--',
-	'v1.2.3',
-	'dist/sha256sums.txt',
-	'dist/tool.tar.gz',
-];
-
-test('draft mode creates an unpublished draft with an existing notes file and assets', () => {
-	createNotesAndAssets();
-	const result = publish({
-		RELEASE_DRAFT: 'true',
-		RELEASE_NOTES_FILE: 'release-notes.txt',
-		RELEASE_ASSET_DIRECTORY: 'dist',
-	});
-	expect(result.exitCode).toBe(0);
-	expect(result.stderr.toString()).toBe('');
-	expect(result.stdout.toString().trimEnd().split('\n')).toEqual([
-		'test/demo',
-		'test-app-token',
-		'release',
-		'create',
-		'--verify-tag',
-		'--title',
-		'v1.2.3',
-		'--draft',
-		...notesAndAssetArgs,
-		'Release notes for review.',
-	]);
+test.each([true, false])('creates a release with notes and assets, draft=%s', draft => {
+	const flags = draft ? ['--draft'] : [];
+	expectCreated(releaseFiles(draft), tag, ...flags, ...notesAndAssets, 'Release notes for review.');
 });
 
-test('default mode publishes with an existing notes file and assets', () => {
-	createNotesAndAssets();
-	const result = publish({
-		RELEASE_DRAFT: 'false',
-		RELEASE_NOTES_FILE: 'release-notes.txt',
-		RELEASE_ASSET_DIRECTORY: 'dist',
-	});
-	expect(result.exitCode).toBe(0);
-	expect(result.stderr.toString()).toBe('');
-	const output = result.stdout.toString().trimEnd().split('\n');
-	expect(output).toEqual([
-		'test/demo',
-		'test-app-token',
-		'release',
-		'create',
-		'--verify-tag',
-		'--title',
-		'v1.2.3',
-		...notesAndAssetArgs,
-		'Release notes for review.',
-	]);
-	expect(output).not.toContain('--draft');
-});
-
-test('a retry against an existing release exits with the create error after a single draft create', () => {
-	createNotesAndAssets();
-	// Overwrite the shared mock with one that logs each invocation and always rejects `gh release create`.
-	const calls = join(directory, 'gh-calls');
-	writeFileSync(
-		join(directory, 'gh'),
-		`\
-#!/usr/bin/env bash
-set -euo pipefail
-{
-  printf 'gh'
-  for arg in "$@"; do printf '\\t%s' "\${arg}"; done
-  printf '\\n'
-} >> "$GH_CALLS"
-if [[ \${1:-} == release && \${2:-} == create ]]; then
-  printf "a release with the same tag name already exists\\n" >&2
-  exit 1
-fi
-`,
-		{ mode: 0o700 },
-	);
-	const result = publish({
-		RELEASE_DRAFT: 'true',
-		RELEASE_NOTES_FILE: 'release-notes.txt',
-		RELEASE_ASSET_DIRECTORY: 'dist',
-		GH_CALLS: calls,
-	});
+test('an existing release stops the action after one draft create', () => {
+	const error = 'a release with the same tag name already exists';
+	const result = publish({ ...releaseFiles(true), REJECT_CREATE: error });
 	expect(result.exitCode).not.toBe(0);
-	expect(result.stderr.toString()).toContain('a release with the same tag name already exists');
-	const invocations = readFileSync(calls, 'utf8').trimEnd().split('\n');
-	expect(invocations).toHaveLength(1);
-	const [invocation = ''] = invocations;
-	const args = invocation.split('\t');
-	expect(args.slice(0, 3)).toEqual(['gh', 'release', 'create']);
-	expect(args).toContain('--draft');
-	expect(args[args.indexOf('--') + 1]).toBe('v1.2.3');
+	expect(result.stderr.toString()).toContain(error);
+	const calls = readFileSync(join(directory, 'gh-calls'), 'utf8');
+	expect(calls).toBe([...create, tag, '--draft', ...notesAndAssets, ''].join('\n'));
 });
 
 test('rejects invalid release inputs before calling GitHub CLI', () => {
-	writeFileSync(join(directory, 'CHANGELOG.md'), `\
+	writeFileSync(
+		join(directory, 'CHANGELOG.md'),
+		`\
 ## [v1.2.2]
-Earlier release.`);
+Earlier release.`,
+	);
 	for (
 		const [env, message] of [
 			[{ RELEASE_CHANGELOG: 'CHANGELOG.md' }, 'Changelog has no notes'],

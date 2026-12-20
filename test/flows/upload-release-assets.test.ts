@@ -41,10 +41,13 @@ function run(transport: Fetcher, extra: Record<string, string> = {}) {
 test('uploads exact bytes with an optional filename and display label to the draft by ID', async () => {
 	const name = 'download.tgz';
 	const label = 'Installer (arm64 & amd64)';
-	writeFileSync(join(workspace, 'assets.csv'), `\
+	writeFileSync(
+		join(workspace, 'assets.csv'),
+		`\
 asset,sha256,displayname,name
 ${file},${digest},${label},${name}
-`);
+`,
+	);
 	const requests: string[] = [];
 	await run(async (input, init) => {
 		const url = new URL(String(input));
@@ -65,54 +68,52 @@ ${file},${digest},${label},${name}
 	expect(requests).toEqual([`GET ${releasePath}`, `GET ${releasePath}/assets`, `POST ${releasePath}/assets`]);
 });
 
-test('validates every SHA-256 and workspace path before calling GitHub', async () => {
+const readDraft = `GET ${releasePath}`;
+const upload = `POST ${releasePath}/assets`;
+const assetPath = '/repos/test/demo/releases/assets/17';
+const starter = { ...remote, state: 'starter', size: 0, digest: null };
+type Exchange = [request: string, reply: unknown];
+
+function listing(...assets: unknown[]): Exchange[] {
+	return [[readDraft, draft], [`GET ${releasePath}/assets`, assets]];
+}
+
+async function checkRequests(exchanges: Exchange[], env: Record<string, string> = {}, error?: string) {
+	const requests: string[] = [];
+	const result = run(async (input, init) => {
+		const reply = exchanges[requests.length]?.[1];
+		requests.push(`${init?.method} ${new URL(String(input)).pathname}`);
+		if (reply instanceof Error) throw reply;
+		if (reply instanceof Response) return reply;
+		return Response.json(reply, { status: init?.method === 'POST' ? 201 : 200 });
+	}, env);
+	if (error) await expect(result).rejects.toThrow(error);
+	else await result;
+	expect(requests).toEqual(exchanges.map(([request]) => request));
+}
+
+test('rejects invalid hashes, paths and execution IDs before contacting GitHub', async () => {
 	writeFileSync(join(workspace, 'bad'), content);
 	symlinkSync(tmpdir(), join(workspace, 'outside'));
-	let calls = 0;
-	const transport = async () => {
-		calls++;
-		return Response.json(null);
-	};
-	await expect(run(transport, {
-		ASSETS: JSON.stringify([{ asset: file }, { asset: 'bad', sha256: '0'.repeat(64) }]),
-		MANIFEST_FORMAT: 'json',
-	})).rejects.toThrow('SHA-256 mismatch');
-	await expect(run(transport, { ASSETS: 'outside' })).rejects.toThrow('inside the workspace');
-	expect(calls).toBe(0);
+	const assets = [{ asset: file }, { asset: 'bad', sha256: '0'.repeat(64) }];
+	await checkRequests([], { ASSETS: JSON.stringify(assets), MANIFEST_FORMAT: 'json' }, 'SHA-256 mismatch');
+	await checkRequests([], { ASSETS: 'outside' }, 'inside the workspace');
+	await checkRequests([], { DRAFT_RELEASE_ID: '999' }, "this execution's draft release");
 });
 
-test('rejects a published release and an unexpected credential destination before upload', async () => {
-	for (const release of [
-		{ ...draft, draft: false },
-		{ ...draft, tag_name: 'wrong' },
-		{ ...draft, upload_url: 'https://example.org/upload' },
-	]) {
-		let calls = 0;
-		await expect(run(async () => {
-			calls++;
-			return Response.json(release);
-		})).rejects.toThrow();
-		expect(calls).toBe(1);
+test('rejects a published release, mismatched tag or unexpected credential destination before upload', async () => {
+	for (const change of [{ draft: false }, { tag_name: 'wrong' }]) {
+		await checkRequests([[readDraft, { ...draft, ...change }]], {}, 'not the requested draft');
 	}
+	const foreign = { ...draft, upload_url: 'https://example.org/upload' };
+	await checkRequests([[readDraft, foreign]], {}, 'Unexpected GitHub upload URL');
 });
 
-test('rechecks the draft after a lost upload response and reuses a matching remote digest', async () => {
-	let published = false;
-	let posts = 0;
-	let releases = 0;
-	await run(async (input, init) => {
-		if (String(input).endsWith(releasePath)) {
-			releases++;
-			return Response.json(draft);
-		}
-		if (init?.method === 'GET') return Response.json(published ? [remote] : []);
-		posts++;
-		published = true;
-		throw new Error('connection closed after upload');
-	});
-	expect(posts).toBe(1);
-	expect(releases).toBe(2);
+test('a lost upload response triggers another draft check and reuses the matching digest', async () => {
+	await checkRequests([...listing(), [upload, new Error('connection closed after upload')], ...listing(remote)]);
 });
+
+const relabel = { ASSETS: JSON.stringify([{ asset: file, displayname: 'Wasm' }]) };
 
 test('finds a later-page upload and updates only its display label', async () => {
 	const requests: string[] = [];
@@ -126,106 +127,43 @@ test('finds a later-page upload and updates only its display label', async () =>
 		if (url.searchParams.get('page') === '2') return Response.json([remote]);
 		expect(JSON.parse(String(init?.body))).toEqual({ label: 'Wasm' });
 		return Response.json({ ...remote, label: 'Wasm' });
-	}, { ASSETS: JSON.stringify([{ asset: file, displayname: 'Wasm' }]), MANIFEST_FORMAT: 'json' });
+	}, { ...relabel, MANIFEST_FORMAT: 'json' });
 	expect(requests.at(-1)).toBe('PATCH /repos/test/demo/releases/assets/17');
 	expect(requests.length).toBe(4);
 });
 
 test('a remote digest conflict prevents all uploads in the batch', async () => {
 	writeFileSync(join(workspace, 'one'), content);
-	const methods: string[] = [];
-	await expect(run(async (input, init) => {
-		methods.push(String(init?.method));
-		return Response.json(String(input).endsWith(releasePath) ? draft : [{ ...remote, digest: 'sha256:wrong' }]);
-	}, { ASSETS: `\
-one
-${file}` })).rejects.toThrow('asset ID 17');
-	expect(methods).toEqual(['GET', 'GET']);
+	const conflict = { ...remote, digest: 'sha256:wrong' };
+	await checkRequests(listing(conflict), { ASSETS: 'one\n' + file }, 'asset ID 17');
 });
 
-const starter = { ...remote, state: 'starter', size: 0, digest: null };
-
-test('rerun waits for a pre-existing starter and reuses it once uploaded', async () => {
-	let lists = 0;
-	await run(async (input, init) => {
-		expect(init?.method).toBe('GET');
-		if (String(input).endsWith(releasePath)) return Response.json(draft);
-		lists++;
-		return Response.json(lists === 1 ? [starter] : [remote]);
-	});
-	expect(lists).toBe(2);
+test('a rerun waits for a foreign starter without deleting it and stops after three checks', async () => {
+	await checkRequests([...listing(starter), ...listing(remote)]);
+	const waiting = listing(starter);
+	await checkRequests([...waiting, ...waiting, ...waiting], {}, 'incomplete (asset ID 17)');
 });
 
-test('rerun polls a persistent foreign starter with bounded reads and reports its ID', async () => {
-	const methods: string[] = [];
-	await expect(run(async (input, init) => {
-		methods.push(String(init?.method));
-		return Response.json(String(input).endsWith(releasePath) ? draft : [starter]);
-	})).rejects.toThrow('incomplete (asset ID 17)');
-	expect(methods).toEqual(Array(6).fill('GET'));
-});
-
-test('refuses an ID from a different execution before contacting GitHub', async () => {
-	let calls = 0;
-	await expect(run(async () => {
-		calls++;
-		return Response.json(null);
-	}, { DRAFT_RELEASE_ID: '999' })).rejects.toThrow("this execution's draft release");
-	expect(calls).toBe(0);
-});
+function interruptedUpload(): Exchange[] {
+	return [...listing(), [upload, new Response(null, { status: 502 })], ...listing(starter)];
+}
 
 test('recovers the empty starter left by its own failed 502 upload', async () => {
-	let posts = 0;
-	let deletes = 0;
-	await run(async (input, init) => {
-		if (String(input).endsWith(releasePath)) return Response.json(draft);
-		if (init?.method === 'GET') {
-			if (String(input).endsWith('/releases/assets/17')) return Response.json(starter);
-			return Response.json(posts ? [starter] : []);
-		}
-		if (init?.method === 'DELETE') {
-			expect(String(input)).toEndWith('/releases/assets/17');
-			deletes++;
-			return new Response(null, { status: 204 });
-		}
-		posts++;
-		return posts === 1 ? new Response(null, { status: 502 }) : Response.json(remote, { status: 201 });
-	});
-	expect(posts).toBe(2);
-	expect(deletes).toBe(1);
+	await checkRequests([
+		...interruptedUpload(),
+		[`GET ${assetPath}`, starter],
+		[`DELETE ${assetPath}`, new Response(null, { status: 204 })],
+		[upload, remote],
+	]);
 });
 
 test('a starter completed between listing and cleanup survives recovery after a 502', async () => {
-	let lists = 0;
-	let posts = 0;
-	let rechecks = 0;
-	await run(async (input, init) => {
-		if (init?.method === 'POST') {
-			posts++;
-			return new Response(null, { status: 502 });
-		}
-		expect(init?.method).toBe('GET');
-		if (String(input).endsWith(releasePath)) return Response.json(draft);
-		if (String(input).endsWith('/releases/assets/17')) {
-			rechecks++;
-			return Response.json(remote);
-		}
-		lists++;
-		return Response.json(lists === 1 ? [] : [lists === 2 ? starter : remote]);
-	});
-	expect({ lists, posts, rechecks }).toEqual({ lists: 3, posts: 1, rechecks: 1 });
+	await checkRequests([...interruptedUpload(), [`GET ${assetPath}`, remote], ...listing(remote)]);
 });
 
-test('a successful relabel response must confirm the requested label on the same asset', async () => {
-	for (
-		const [receipt, reason] of [
-			[remote, 'did not apply the label'],
-			[{ ...remote, id: 18, label: 'Wasm' }, 'different asset ID'],
-		] as const
-	) {
-		await expect(run(async (input, init) => {
-			if (String(input).endsWith(releasePath)) return Response.json(draft);
-			return Response.json(init?.method === 'PATCH' ? receipt : [remote]);
-		}, { ASSETS: JSON.stringify([{ asset: file, displayname: 'Wasm' }]) })).rejects.toThrow(reason);
-	}
+test('a successful relabel response must confirm the label on the same asset', async () => {
+	const patch = `PATCH ${assetPath}`;
+	await checkRequests([...listing(remote), [patch, remote]], relabel, 'did not apply the label');
+	const other = { ...remote, id: 18, label: 'Wasm' };
+	await checkRequests([...listing(remote), [patch, other]], relabel, 'different asset ID');
 });
