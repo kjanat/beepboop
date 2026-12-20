@@ -78,6 +78,10 @@ function plan(snapshot: Snapshot) {
 	};
 }
 
+function namedWorkflowJob(on: string, job: string, steps: string, settings?: string): string {
+	return workflowJob(on, steps, settings).replace('\n  publish:\n', `\n  ${job}:\n`);
+}
+
 function inMemory(files: Record<string, string>, id: number, name: string): Snapshot {
 	return { repository: { id, name, defaultBranch: 'master' }, sha: 'a'.repeat(40), files, paths: Object.keys(files) };
 }
@@ -134,15 +138,14 @@ function roleOf(proposal: StreamProposal, file: string): string | undefined {
 
 describe('release streams', () => {
 	test('token notes follow active action steps and ignore comments and printed examples', () => {
-		const workflow = (step: string) => `\
-on: push
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
+		const workflow = (step: string) =>
+			workflowJob(
+				'push',
+				`\
       - run: echo "kjanat/beepboop/actions/token@v1"
       - uses: ${step}
-`;
+`,
+			);
 		const files = {
 			'.github/workflows/actual.yml': workflow(
 				'kjanat/beepboop/actions/token@v1 # uses: kjanat/beepboop/actions/report@v1',
@@ -416,18 +419,16 @@ jobs:
 
 	test('snapshot discovery follows parsed actions and directories, ignoring commented references', async () => {
 		const files = {
-			'.github/workflows/release.yml': `\
-on: push
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
+			'.github/workflows/release.yml': workflowJob(
+				'push',
+				`\
       # uses: ./unused
       # working-directory: stale
       # run: scripts/old.sh
       - { uses: "octo/widget/local action@main" }
       - { working-directory: "tools dir", run: bash publish.sh }
 `,
+			),
 			'local action/main.js': 'console.log("active")',
 			'tools dir/publish.sh': 'npm publish',
 			'unused/main.js': 'console.log("unused")',
@@ -517,16 +518,15 @@ jobs:
     steps:
       - run: cd packages/b && npm publish
 `,
-			'.github/workflows/ci.yml': `\
-on: { push: { branches: [master] } }
-jobs:
-  snapshot:
-    runs-on: ubuntu-latest
-    steps:
+			'.github/workflows/ci.yml': namedWorkflowJob(
+				'{ push: { branches: [master] } }',
+				'snapshot',
+				`\
       - uses: goreleaser/goreleaser-action@v7
         with: { args: release --snapshot --clean }
       - run: npm run publish:docs
 `,
+			),
 			[`.github/workflows/${long}-a.yml`]: runWorkflow('{ workflow_dispatch: {} }', 'gh release create v1'),
 			[`.github/workflows/${long}-b.yml`]: runWorkflow('{ workflow_dispatch: {} }', 'gh release create v1'),
 		};
@@ -568,24 +568,19 @@ runs:
 #!/bin/sh
 npm publish
 `,
-			'.github/workflows/ci.yml':
+			'.github/workflows/ci.yml': namedWorkflowJob(
+				'{ push: { branches: [master] } }',
+				'build',
 				`\
-on: { push: { branches: [master] } }
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
       - uses: ./.github/actions/build
 `,
-			'.github/workflows/release.yml':
+			),
+			'.github/workflows/release.yml': workflowJob(
+				'{ push: { tags: ["v*"] } }',
 				`\
-on: { push: { tags: ["v*"] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
       - uses: ./.github/actions/publish
 `,
+			),
 		};
 		const { graph } = plan(inMemory(files, 1, 'octo/widget'));
 		expect(graph.streams.map(proposal => proposal.workflows.map(entry => entry.file))).toEqual([['release.yml']]);
@@ -684,23 +679,19 @@ runs:
       run: cd packages/a && npm publish
 `,
 			'.github/workflows/build.yml': runWorkflow('{ push: { branches: [master] } }', 'npm run build -- release'),
-			'.github/workflows/local.yml': `\
-on: { push: { tags: ["local-v*"] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
+			'.github/workflows/local.yml': workflowJob(
+				'{ push: { tags: ["local-v*"] } }',
+				`\
       - working-directory: packages/a
         run: npm run release
 `,
-			'.github/workflows/action.yml': `\
-on: { push: { tags: ["action-v*"] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
+			),
+			'.github/workflows/action.yml': workflowJob(
+				'{ push: { tags: ["action-v*"] } }',
+				`\
       - uses: ./actions/publish
 `,
+			),
 		};
 		const snapshot = await snapshotFrom(files, 1, 'octo/mono');
 		expect(snapshot.files['actions/publish/action.yml']).toBe(files['actions/publish/action.yml']);
@@ -879,15 +870,12 @@ runs:
       working-directory: packages/a
       run: npm run release
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': workflowJob(
+				'{ push: { tags: ["v*"] } }',
 				`\
-on: { push: { tags: ["v*"] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
       - uses: ./.github/actions/release
 `,
+			),
 		};
 		const { graph } = plan(inMemory(composite, 2, 'octo/mono'));
 		expect(target(stream(graph, 'main'), 'npm').names).toEqual(['a']);
@@ -1010,15 +998,14 @@ release:
 npm publish
 `,
 			'package.json': JSON.stringify({ name: 'root-tool', version: '1.0.0' }),
-			'.github/workflows/release.yml': `\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
+				`\
       - working-directory: packages/a
         run: make release
 `,
+			),
 			'.github/workflows/root.yml': runWorkflow("{ push: { tags: ['root-v*'] } }", 'source scripts/publish.sh'),
 		};
 		const snapshot = await snapshotFrom(nested, 3, 'octo/mono');
@@ -1248,36 +1235,34 @@ version = "1.0.0"
 name = "c"
 version = "1.0.0"
 `,
-					'.github/workflows/release.yml':
+					'.github/workflows/release.yml': workflowJob(
+						"{ push: { tags: ['v*'] } }",
 						`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
+      - run: cargo publish -p \${{ matrix.crate }}
+`,
+						`\
     strategy:
       matrix:
         crate: [a, b]
-    steps:
-      - run: cargo publish -p \${{ matrix.crate }}
 `,
+					),
 				}
 				: {
 					'package.json': JSON.stringify({ name: 'root', private: true, workspaces: ['packages/*'] }),
 					'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 					'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
 					'packages/c/package.json': JSON.stringify({ name: 'c', version: '1.0.0' }),
-					'.github/workflows/release.yml':
+					'.github/workflows/release.yml': workflowJob(
+						"{ push: { tags: ['v*'] } }",
 						`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
+      - run: npm publish --workspace \${{ matrix.package }}
+`,
+						`\
     strategy:
       matrix:
         package: [a, b]
-    steps:
-      - run: npm publish --workspace \${{ matrix.package }}
 `,
+					),
 				};
 		const planned = (files: Record<string, string>, id = 1) => plan(inMemory(files, id, 'octo/mono'));
 		expect(target(stream(planned(matrixed(true)).graph, 'main'), 'crates-io').packages).toEqual([
@@ -1288,16 +1273,15 @@ jobs:
 		const scoped = planned({
 			'packages/core/package.json': JSON.stringify({ name: '@octo/core', version: '1.0.0' }),
 			'packages/cli/package.json': JSON.stringify({ name: '@octo/cli', version: '1.0.0' }),
-			'.github/workflows/release.yml': `\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
+				`\
       - run: npx @octo/cli check
       - run: cd packages/core && npm publish
       - run: npm view @octo/cli version
 `,
+			),
 		});
 		expect(target(stream(scoped.graph, 'main'), 'npm').packages).toEqual(['pkg:npm/%40octo/core']);
 		const excluded = planned({
@@ -1428,15 +1412,14 @@ version = "1.0.0"
 name = "foo-bar"
 version = "1.0.0"
 `,
-			'.github/workflows/release.yml': `\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
+				`\
       - run: cd foo && uv publish
       - run: cd foo-bar && uv publish
 `,
+			),
 		});
 		expect(target(stream(prefixed.graph, 'main'), 'pypi').packages).toEqual(['pkg:pypi/foo', 'pkg:pypi/foo-bar']);
 		expect(prefixed.graph.omissions).toEqual([]);
@@ -1493,32 +1476,28 @@ jobs:
 		})).toEqual(['github-release', 'npm']);
 		expect(publishes({
 			'package.json': tool,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				'{ push: { branches: [master] } }',
+				'release',
 				`\
-on: { push: { branches: [master] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - uses: googleapis/release-please-action@v4
         id: release
       - if: \${{ steps.release.outputs.release_created }}
         run: npm publish
 `,
+			),
 		})).toEqual(['github-release', 'npm']);
 		expect(publishes({
 			'package.json': tool,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				'{ push: { branches: [master] } }',
+				'release',
 				`\
-on: { push: { branches: [master] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - uses: changesets/action@v1
         with:
           publish: npm run release
 `,
+			),
 		})).toEqual(['npm']);
 		const py = `\
 [project]
@@ -1534,16 +1513,14 @@ version = "1.0.0"
 		})).toEqual([]);
 		expect(publishes({
 			'pyproject.toml': py,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				'{ push: { branches: [master] } }',
+				'release',
 				`\
-on: { push: { branches: [master] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with: { repository-url: https://test.pypi.org/legacy/ }
 `,
+			),
 		})).toEqual([]);
 		expect(publishes({
 			'.goreleaser.yaml': `\
@@ -1555,16 +1532,14 @@ module github.com/octo/tool
 
 go 1.22
 `,
-			'.github/workflows/ci.yml':
+			'.github/workflows/ci.yml': namedWorkflowJob(
+				'{ pull_request: {}, push: { tags: ["v*"] } }',
+				'build',
 				`\
-on: { pull_request: {}, push: { tags: ["v*"] } }
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
       - uses: goreleaser/goreleaser-action@v6
         with: { args: release --clean --skip-publish }
 `,
+			),
 		})).toEqual([]);
 		const crate = `\
 [package]
@@ -1637,15 +1612,13 @@ runs:
     - shell: bash
       run: npm publish
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
 				`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - uses: octo/tool/.github/actions/publish@master
 `,
+			),
 		})).toEqual(['npm']);
 	});
 
@@ -1782,47 +1755,49 @@ publish version:
 			'package.json': JSON.stringify({ name: 'root-tool', version: '1.0.0', workspaces: ['packages/*'] }),
 			'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 			'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
 				`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        dir: [packages/a, packages/b]
-    steps:
       - working-directory: \${{ matrix.dir }}
         run: npm publish
 `,
+				`\
+    strategy:
+      matrix:
+        dir: [packages/a, packages/b]
+`,
+			),
 		};
 		expect(packages(matrixed, 5)).toEqual(['pkg:npm/a', 'pkg:npm/b']);
 		expect(packages({
 			...matrixed,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
 				`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
+      - working-directory: \${{ matrix.dir }}
+        run: npm publish
+`,
+				`\
     strategy:
       matrix:
         dir: [packages/a, packages/b]
         exclude:
           - dir: packages/b
-    steps:
-      - working-directory: \${{ matrix.dir }}
-        run: npm publish
 `,
+			),
 		}, 6)).toEqual(['pkg:npm/a']);
 		expect(packages({
 			...matrixed,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
 				`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
+      - working-directory: \${{ matrix.dir }}
+        run: npm publish
+`,
+				`\
     strategy:
       matrix:
         dir: [packages/a, packages/b]
@@ -1830,10 +1805,8 @@ jobs:
         exclude:
           - dir: packages/b
             os: windows
-    steps:
-      - working-directory: \${{ matrix.dir }}
-        run: npm publish
 `,
+			),
 		}, 7)).toEqual(['pkg:npm/a', 'pkg:npm/b']);
 	});
 
@@ -1875,16 +1848,14 @@ if sys.argv[1] == "publish":
 import os
 os.system("npm publish")
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
 				`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - working-directory: packages/a
         run: python -m tooling.release
 `,
+			),
 		}, 8);
 		expect(target(stream(nested.graph, 'main'), 'npm').packages).toEqual(['pkg:npm/a']);
 		const entry = await modulePlan({
@@ -1915,15 +1886,13 @@ runs:
     - shell: bash
       run: npm publish
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['v*'] } }",
+				'release',
 				`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - uses: octo/tool/actions/publish@master
 `,
+			),
 		};
 		const snapshot = await snapshotFrom(files, 10, 'octo/tool');
 		expect(snapshot.files['actions/publish/action.yml']).toBe(files['actions/publish/action.yml']);
@@ -1939,6 +1908,24 @@ jobs:
 			'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 			'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
 		};
+		const cargoWorkspace = {
+			'Cargo.toml': '[workspace]\nmembers = ["crates/a", "crates/b"]\n',
+			'crates/a/Cargo.toml': '[package]\nname = "a"\nversion = "1.0.0"\n',
+			'crates/b/Cargo.toml': '[package]\nname = "b"\nversion = "1.0.0"\n',
+		};
+		const directoryPublisher = (command: string) => `\
+on:
+  workflow_call:
+    inputs:
+      directory:
+        type: string
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - working-directory: \${{ inputs.directory }}
+        run: ${command}
+`;
 		const release = (steps: string, extra = '') => workflowJob("{ push: { tags: ['v*'] } }", steps, extra);
 		expect(selected(
 			{
@@ -1974,20 +1961,7 @@ jobs:
 		)).toEqual(['pkg:npm/a']);
 		expect(selected(
 			{
-				'Cargo.toml': `\
-[workspace]
-members = ["crates/a", "crates/b"]
-`,
-				'crates/a/Cargo.toml': `\
-[package]
-name = "a"
-version = "1.0.0"
-`,
-				'crates/b/Cargo.toml': `\
-[package]
-name = "b"
-version = "1.0.0"
-`,
+				...cargoWorkspace,
 				'.github/workflows/release.yml': release(
 					`\
       - run: cargo publish -p a
@@ -2025,20 +1999,7 @@ version = "1.0.0"
 		)).toEqual(['pkg:npm/a', 'pkg:npm/b']);
 		expect(selected(
 			{
-				'Cargo.toml': `\
-[workspace]
-members = ["crates/a", "crates/b"]
-`,
-				'crates/a/Cargo.toml': `\
-[package]
-name = "a"
-version = "1.0.0"
-`,
-				'crates/b/Cargo.toml': `\
-[package]
-name = "b"
-version = "1.0.0"
-`,
+				...cargoWorkspace,
 				'.github/workflows/release.yml': release(
 					`\
       - working-directory: crates
@@ -2125,20 +2086,7 @@ os.system("npm publish")
 		expect(selected(
 			{
 				...workspace,
-				'.github/workflows/publish.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      directory:
-        type: string
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - working-directory: \${{ inputs.directory }}
-        run: npm publish
-`,
+				'.github/workflows/publish.yml': directoryPublisher('npm publish'),
 				'.github/workflows/release.yml':
 					`\
 on: { push: { tags: ['v*'] } }
@@ -2172,17 +2120,15 @@ runs:
       working-directory: \${{ inputs.directory }}
       run: npm publish
 `,
-				'.github/workflows/release.yml':
+				'.github/workflows/release.yml': namedWorkflowJob(
+					"{ push: { tags: ['v*'] } }",
+					'release',
 					`\
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - uses: ./actions/publish
         with:
           directory: packages/a
 `,
+				),
 			},
 			34,
 			'npm',
@@ -2286,20 +2232,7 @@ npm run release
 		expect(selected(
 			{
 				...workspace,
-				'.github/workflows/c.yml':
-					`\
-on:
-  workflow_call:
-    inputs:
-      directory:
-        type: string
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - working-directory: \${{ inputs.directory }}
-        run: npm publish
-`,
+				'.github/workflows/c.yml': directoryPublisher('npm publish'),
 				'.github/workflows/b.yml':
 					`\
 on:
@@ -2358,20 +2291,7 @@ runs:
 			43,
 			'npm',
 		)).toEqual(['pkg:npm/a', 'pkg:npm/b']);
-		const callee =
-			`\
-on:
-  workflow_call:
-    inputs:
-      directory:
-        type: string
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - working-directory: \${{ inputs.directory }}
-        run: npm publish
-`;
+		const callee = directoryPublisher('npm publish');
 		const caller = (tag: string, directory: string) =>
 			`\
 on: { push: { tags: ['${tag}-v*'] } }
@@ -2585,20 +2505,7 @@ run = "bash scripts/publish.sh"
 		const reusableScripts = await built({
 			...workspace,
 			'packages/a/scripts/publish.sh': 'npm publish\n',
-			'.github/workflows/publish.yml':
-				`\
-on:
-  workflow_call:
-    inputs:
-      directory:
-        type: string
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - working-directory: \${{ inputs.directory }}
-        run: bash scripts/publish.sh
-`,
+			'.github/workflows/publish.yml': directoryPublisher('bash scripts/publish.sh'),
 			'.github/workflows/release.yml':
 				`\
 on: { push: { tags: ['v*'] } }
@@ -2612,20 +2519,7 @@ jobs:
 		expect(reusableScripts.files['packages/a/scripts/publish.sh']).toBe('npm publish\n');
 		expect(selected(
 			{
-				'Cargo.toml': `\
-[workspace]
-members = ["crates/a", "crates/b"]
-`,
-				'crates/a/Cargo.toml': `\
-[package]
-name = "a"
-version = "1.0.0"
-`,
-				'crates/b/Cargo.toml': `\
-[package]
-name = "b"
-version = "1.0.0"
-`,
+				...cargoWorkspace,
 				'.github/workflows/release.yml': release('      - run: cargo publish --package=a\n'),
 			},
 			56,
@@ -2670,21 +2564,8 @@ jobs:
 		).toEqual([['pkg:npm/a'], ['pkg:npm/b']]);
 		expect(selected(
 			{
-				'Cargo.toml': `\
-[workspace]
-members = ["crates/a", "crates/b"]
-default-members = ["crates/a"]
-`,
-				'crates/a/Cargo.toml': `\
-[package]
-name = "a"
-version = "1.0.0"
-`,
-				'crates/b/Cargo.toml': `\
-[package]
-name = "b"
-version = "1.0.0"
-`,
+				...cargoWorkspace,
+				'Cargo.toml': `${cargoWorkspace['Cargo.toml']}default-members = ["crates/a"]\n`,
 				'.github/workflows/release.yml': release('      - run: cargo publish\n'),
 			},
 			59,
@@ -2693,20 +2574,7 @@ version = "1.0.0"
 		const nestedScripts = await built({
 			...workspace,
 			'packages/a/scripts/publish.sh': 'npm publish\n',
-			'.github/workflows/c.yml':
-				`\
-on:
-  workflow_call:
-    inputs:
-      directory:
-        type: string
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - working-directory: \${{ inputs.directory }}
-        run: bash scripts/publish.sh
-`,
+			'.github/workflows/c.yml': directoryPublisher('bash scripts/publish.sh'),
 			'.github/workflows/b.yml':
 				`\
 on:
@@ -2779,20 +2647,7 @@ runs:
 		)).toEqual(['pkg:npm/root-tool']);
 		expect(selected(
 			{
-				'Cargo.toml': `\
-[workspace]
-members = ["crates/a", "crates/b"]
-`,
-				'crates/a/Cargo.toml': `\
-[package]
-name = "a"
-version = "1.0.0"
-`,
-				'crates/b/Cargo.toml': `\
-[package]
-name = "b"
-version = "1.0.0"
-`,
+				...cargoWorkspace,
 				'.github/workflows/release.yml': release(
 					'      - run: cargo publish --workspace --manifest-path crates/a/Cargo.toml\n',
 				),
@@ -2985,13 +2840,9 @@ version = "1.0.0"
 		const guarded = planned({
 			'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 			'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': workflowJob(
+				"{ push: { tags: ['a-v*', 'b-v*'] } }",
 				`\
-on: { push: { tags: ['a-v*', 'b-v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
       - if: startsWith(github.ref, 'refs/tags/a-v')
         working-directory: packages/a
         run: npm publish
@@ -2999,6 +2850,7 @@ jobs:
         working-directory: packages/b
         run: npm publish
 `,
+			),
 		}, 81);
 		const bindings = guarded.choices.flatMap(choice => choice.observe ?? []);
 		expect(bindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual(['pkg:npm/a']);
@@ -3006,15 +2858,7 @@ jobs:
 		const asked: string[] = [];
 		const releaseFiles: Record<string, string> = {
 			'package.json': JSON.stringify({ name: 'widget', version: '1.2.0' }),
-			'.github/workflows/release.yml':
-				`\
-on: { release: { types: [published] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
+			'.github/workflows/release.yml': runWorkflow('{ release: { types: [published] } }', 'npm publish'),
 		};
 		const releaseSnapshot = await Effect.runPromise(buildSnapshot({
 			...source(releaseFiles, 82, 'octo/widget'),
@@ -3063,15 +2907,12 @@ runs:
       working-directory: packages/b
       run: npm publish
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': workflowJob(
+				"{ push: { tags: ['a-v*', 'b-v*'] } }",
 				`\
-on: { push: { tags: ['a-v*', 'b-v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
       - uses: ./actions/publish
 `,
+			),
 		}, 84);
 		const composedBindings = composed.choices.flatMap(choice => choice.observe ?? []);
 		expect(composedBindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual(['pkg:npm/a']);
@@ -3079,18 +2920,15 @@ jobs:
 		const guardedPrefix = planned({
 			'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 			'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': workflowJob(
+				"{ push: { tags: ['a-v*', 'b-v*'] } }",
 				`\
-on: { push: { tags: ['a-v*', 'b-v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
       - if: startsWith(github.ref, 'refs/tags/a-v')
         run: npm --prefix packages/a publish
       - if: startsWith(github.ref, 'refs/tags/b-v')
         run: npm --prefix packages/b publish
 `,
+			),
 		}, 85);
 		const guardedPrefixBindings = guardedPrefix.choices.flatMap(choice => choice.observe ?? []);
 		expect(guardedPrefixBindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual([
@@ -3114,15 +2952,12 @@ runs:
       shell: bash
       run: bash scripts/publish.sh
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': workflowJob(
+				"{ push: { tags: ['a-v*', 'b-v*'] } }",
 				`\
-on: { push: { tags: ['a-v*', 'b-v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
       - uses: ./actions/publish
 `,
+			),
 		};
 		const conditions = publishers(inMemory(helperFiles, 86, 'octo/widget')).map(effect => effect.condition);
 		for (const tag of ['a-v', 'b-v']) expect(conditions).toContainEqual(expect.stringContaining(tag));
@@ -3203,20 +3038,7 @@ packages:
 		const callSites = planned({
 			'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 			'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-			'.github/workflows/publish.yml':
-				`\
-on:
-  workflow_call:
-    inputs:
-      directory:
-        type: string
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - working-directory: \${{ inputs.directory }}
-        run: npm publish
-`,
+			'.github/workflows/publish.yml': directoryPublisher('npm publish'),
 			'.github/workflows/release.yml':
 				`\
 on: { push: { tags: ['a-v*', 'b-v*'] } }
@@ -3246,15 +3068,12 @@ runs:
       shell: bash
       run: bash "\${{ github.action_path }}/publish.sh"
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': workflowJob(
+				"{ push: { tags: ['a-v*', 'b-v*'] } }",
 				`\
-on: { push: { tags: ['a-v*', 'b-v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
       - uses: ./actions/publish
 `,
+			),
 		};
 		const expressionEffects = publishers(inMemory(expressionFiles, 93, 'octo/widget'));
 		expect(expressionEffects.length).toBeGreaterThan(0);
@@ -3514,15 +3333,13 @@ module github.com/octo/mono
 
 go 1.22
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				"{ push: { tags: ['*'] } }",
+				'release',
 				`\
-on: { push: { tags: ['*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - run: gh release create "$GITHUB_REF_NAME" dist/*
 `,
+			),
 		}, 107);
 		expect(
 			broad.choices.flatMap(choice => choice.observe ?? []).find(binding => binding.ref === 'refs/tags/*')
@@ -3637,13 +3454,9 @@ version = "1.0.0"
 name = "pb"
 version = "1.0.0"
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': workflowJob(
+				"{ push: { tags: ['a-v*', 'b-v*'] } }",
 				`\
-on: { push: { tags: ['a-v*', 'b-v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
       - if: startsWith(github.ref, 'refs/tags/a-v')
         working-directory: packages/a
         run: uv publish
@@ -3651,6 +3464,7 @@ jobs:
         working-directory: packages/b
         run: uv publish
 `,
+			),
 		}, 118);
 		expect(
 			sameJob.graph.streams.flatMap(proposal =>
@@ -3892,18 +3706,18 @@ ${body}`;
 				{
 					'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 					'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-					'.github/workflows/leaf.yml': `\
-on: ${publishInput}
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        pkg: [a, b]
-    steps:
+					'.github/workflows/leaf.yml': workflowJob(
+						publishInput,
+						`\
       - if: matrix.pkg == 'a' || inputs.publish
         run: npm --prefix packages/\${{ matrix.pkg }} publish
 `,
+						`\
+    strategy:
+      matrix:
+        pkg: [a, b]
+`,
+					),
 					'.github/workflows/release.yml': callWorkflow('leaf', `publish: ${value}`),
 				},
 				id,
@@ -4230,16 +4044,14 @@ jobs:
 name = "tool"
 version = "1.0.0"
 `,
-			'.github/workflows/release.yml':
+			'.github/workflows/release.yml': namedWorkflowJob(
+				'{ push: { branches: [master] } }',
+				'release',
 				`\
-on: { push: { branches: [master] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with: { repository-url: "${url}" }
 `,
+			),
 		});
 		const kinds = (url: string) => {
 			const input = py(url);
@@ -4294,15 +4106,13 @@ runs:
     - shell: bash
       run: npm publish
 `,
-			'.github/workflows/ci.yml':
+			'.github/workflows/ci.yml': namedWorkflowJob(
+				'{ push: { branches: [master] } }',
+				'build',
 				`\
-on: { push: { branches: [master] } }
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
       - uses: ./actions/build
 `,
+			),
 		};
 		const { graph } = plan(inMemory(files, 1, 'octo/widget'));
 		expect(graph.streams).toEqual([]);
@@ -4321,16 +4131,15 @@ name = "widget"
 version = "1.0.0"
 `,
 			'.github/workflows/release.yml': runWorkflow("{ push: { tags: ['v*'] } }", 'npm publish --dry-run=false'),
-			'.github/workflows/check.yml': `\
-on: { push: { branches: [master] }, workflow_dispatch: {} }
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
+			'.github/workflows/check.yml': namedWorkflowJob(
+				'{ push: { branches: [master] }, workflow_dispatch: {} }',
+				'check',
+				`\
       - run: cargo publish -n
       - uses: JS-DevTools/npm-publish@v3
         with: { dry-run: true }
 `,
+			),
 		};
 		const { graph } = plan(inMemory(files, 1, 'octo/widget'));
 		expect(graph.streams.map(proposal => proposal.workflows.map(entry => entry.file))).toEqual([['release.yml']]);
@@ -4346,15 +4155,13 @@ version = "1.0.0"
 name = "quill"
 version = "1.0.0"
 `,
-			'.github/workflows/publish.yml': `\
-on: { push: { tags: ['v*'] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
+			'.github/workflows/publish.yml': workflowJob(
+				"{ push: { tags: ['v*'] } }",
+				`\
       - working-directory: packages/python
         run: uv build && uv publish
 `,
+			),
 		};
 		const pypi = plan(inMemory(python, 2, 'octo/python'));
 		expect(target(stream(pypi.graph, 'main'), 'pypi').packages).toEqual(['pkg:pypi/quill']);
