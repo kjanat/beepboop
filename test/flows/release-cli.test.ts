@@ -1634,6 +1634,12 @@ test('activity output stays out of JSON output', async () => {
 test.each([
 	{ changelog: 'rotated during preparation', alreadyPrepared: false, movesDuringDispatch: false },
 	{ changelog: 'already on the target version during preparation', alreadyPrepared: true, movesDuringDispatch: false },
+	{
+		changelog: 'edited in a newer unmerged preparation',
+		alreadyPrepared: true,
+		movesDuringDispatch: false,
+		unmergedPreparation: true,
+	},
 	{ changelog: 'changed again while GitHub dispatches', alreadyPrepared: true, movesDuringDispatch: true },
 	{
 		changelog: 'changed with a source file while dispatching',
@@ -1642,7 +1648,7 @@ test.each([
 		unrelated: true,
 	},
 ])('automatically reconciles the managed changelog $changelog', async scenario => {
-	const { alreadyPrepared, movesDuringDispatch, unrelated } = scenario;
+	const { alreadyPrepared, movesDuringDispatch, unrelated, unmergedPreparation } = scenario;
 	const repository = await cliStarts();
 	const path = 'CHANGELOG.md';
 	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
@@ -1746,6 +1752,51 @@ test.each([
 	const job = jobs.at(-1);
 	const releaseId = job?.inputs.beepboop_execution_id;
 	if (!job || !releaseId) throw new Error('Expected the new release to dispatch');
+	if (unmergedPreparation) {
+		const coordinator = world.coordinator(repository);
+		const original = await coordinator.execution(executionIdentifier.make(id));
+		const preparationId = original?.started?.preparationId;
+		const stored = preparationId && await coordinator.execution(preparationId);
+		if (!stored || !stored.preparation) throw new Error('Expected the original landed preparation');
+		const branch = 'alternate-version-preparation';
+		repository.refs.set(`heads/${branch}`, prepared);
+		const alternative = world.github.push(
+			repository,
+			{
+				[path]: changelog.replace('## [Unreleased]', '## [Unreleased]\n\n### Fixed\n\n- Second fix'),
+			},
+			'Keep the late note unreleased in an alternative proposal',
+			branch,
+		);
+		const number = 500;
+		repository.pulls.push({
+			number,
+			head: { ref: branch, sha: alternative.sha },
+			base: repository.defaultBranch,
+			state: 'open',
+			merged: false,
+			title: 'Alternative preparation',
+			body: '',
+			labels: [],
+			assignees: [],
+			reviewers: [],
+		});
+		const alternateId = executionIdentifier.make('unmerged-changelog-preparation');
+		await world.coordinators.instance(String(repository.id)).storage.put(`execution:${alternateId}`, {
+			...stored,
+			id: alternateId,
+			createdAt: Date.now(),
+			started: undefined,
+			preparation: {
+				...stored.preparation,
+				result: {
+					kind: 'pull-request',
+					head: alternative.sha,
+					url: `https://github.com/${repository.name}/pull/${number}`,
+				},
+			},
+		});
+	}
 	expect(job.headSha).toBe(moved);
 	job.status = 'in_progress';
 	const identity = runIdentity(repository, job, 'publish.yml');

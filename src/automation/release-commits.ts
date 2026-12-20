@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Result } from 'effect';
-import { commitVersion } from '@/automation/preparation-pull-requests.ts';
+import { commitVersion, preparationMerge } from '@/automation/preparation-pull-requests.ts';
 import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
@@ -152,28 +152,56 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					rule.format === 'keep-a-changelog'
 				);
 				if (!rules?.length) return repair;
+				const preparationId = releaseSet?.preparationId ?? execution.started?.preparationId;
 				const preparations = (yield* executions.all).filter(candidate =>
 					candidate.stream === stream && candidate.state === 'succeeded' && candidate.preparation?.result
-					&& (releaseSet ? candidate.id === releaseSet.preparationId : candidate.version === version)
+					&& (preparationId ? candidate.id === preparationId : candidate.version === version)
 				).sort((a, b) => b.createdAt - a.createdAt);
 				for (const { path, group: ruleGroup } of rules) {
-					const prepared = preparations.find(candidate => {
+					let preparedHead: string | undefined;
+					for (const candidate of preparations) {
 						const plan = candidate.preparation?.plan;
-						if (!plan) return false;
+						const result = candidate.preparation?.result;
+						if (!plan || !result) continue;
 						const implicitGroup = plan._tag === 'Release'
 							? 'release'
 							: plan.groups.length === 1
 							? plan.groups[0]?.id
 							: undefined;
-						return (ruleGroup ?? implicitGroup) === group
+						const configured = (ruleGroup ?? implicitGroup) === group
 							&& candidate.configuration.streams[stream]?.versionFiles?.some(rule =>
 								rule.format === 'keep-a-changelog' && rule.path === path && (rule.group ?? implicitGroup) === group
 							);
-					})?.preparation?.result;
-					if (!prepared || prepared.head === sourceSha) continue;
-					const before = yield* gateway.file(repository, path, prepared.head, token);
+						if (!configured) continue;
+						if (preparationId) {
+							preparedHead = execution.started?.ownerMerge?.mergeSha ?? result.head;
+							break;
+						}
+						if (result.kind === 'commit') {
+							const comparison = result.head === sourceSha
+								? undefined
+								: yield* compareCommits(gateway, repository, result.head, sourceSha, token);
+							if (comparison && comparison.status !== 'ahead') continue;
+						} else {
+							const merge = yield* preparationMerge(
+								gateway,
+								repository,
+								execution.repositoryId,
+								result,
+								sourceSha,
+								'lineage',
+							).pipe(
+								Effect.catchIf(error => error.problem.code === 'precondition', () => Effect.undefined),
+							);
+							if (!merge) continue;
+						}
+						preparedHead = result.head;
+						break;
+					}
+					if (!preparedHead || preparedHead === sourceSha) continue;
+					const before = yield* gateway.file(repository, path, preparedHead, token);
 					const selected = yield* gateway.file(repository, path, sourceSha, token);
-					const context = `${path} for ${version}: prepared commit ${prepared.head}, selected source ${sourceSha}`;
+					const context = `${path} for ${version}: prepared commit ${preparedHead}, selected source ${sourceSha}`;
 					if (before === null || selected === null) {
 						return {
 							...repair,
