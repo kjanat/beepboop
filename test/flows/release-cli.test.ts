@@ -1880,7 +1880,10 @@ test('a release of a stream that publishes on merge starts anyway and asks to st
 test('release output carries color and links in a terminal and the same text without them', async () => {
 	const repository = await cliStarts();
 	const normalized = (lines: readonly string[]) =>
-		lines.join('').replace(/(?<![0-9a-f])[0-9a-f]{12,64}(?![0-9a-f])/g, '<id>');
+		lines.join('').replace(/(?<![0-9a-f])[0-9a-f]{12,64}(?![0-9a-f])/g, '<id>').replace(
+			/(?<=\/actions\/runs\/)\d+/g,
+			'<run>',
+		);
 	releaseRun(repository);
 	const colored = await app.execute(['release', 'patch', '--repository', repository.name, '--yes'], {
 		isTTY: true,
@@ -1890,7 +1893,9 @@ test('release output carries color and links in a terminal and the same text wit
 	expect([colored.exitCode, colored.stderr.join('')]).toEqual([0, '']);
 	const text = normalized(colored.stdout);
 	expect(text).toContain('\u001b[');
-	expect(text).toContain('\u001b]8;;https://github.com/octo/widget/actions/runs/');
+	expect(colored.stdout.join('')).toContain(
+		`\u001b]8;;https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}\u001b\\`,
+	);
 	expect(text).toMatchSnapshot('colored');
 	expect(strip(text)).toMatchSnapshot('plain');
 	expect(strip(text)).toContain('Release octo/widget / main → 1.0.1');
