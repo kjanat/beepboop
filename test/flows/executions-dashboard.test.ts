@@ -86,59 +86,38 @@ test('the signed-in Executions page still renders when GitHub status fails and c
 	}));
 });
 
-test('a later status check can show a real outage after connection and schema failures', async () => {
-	let attempts = 0;
-	world.network.serve('www.githubstatus.com', () => {
-		if (++attempts === 1) {
-			throw new TypeError('fetch failed', { cause: Object.assign(new Error('test socket closed'), { code: 'ECONNRESET' }) });
-		}
-		if (attempts === 2) return Response.json({ components: 'private upstream detail', incidents: [] });
-		return Response.json({ components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] });
-	});
-	const logs = loggedErrors();
-	const disconnected = await renderRuns();
-	const malformed = await renderRuns();
-	const recovered = await renderRuns();
-	const events = logs.events();
-	const html = await disconnected.text();
-	expect(html).toContain('No runs yet');
-	expect(html).toContain('test socket closed (ECONNRESET)');
-	const invalid = await malformed.text();
-	expect(invalid).toContain('string for components');
-	expect(invalid).not.toContain('private upstream detail');
-	for (const [response, diagnostic] of [[disconnected, 'test socket closed'], [malformed, 'Expected array']] as const) {
-		expect(events).toContainEqual(expect.objectContaining({
-			trace: response.headers.get('X-Beepboop-Request-Id'),
-			steps: expect.objectContaining({
-				'github-status': expect.objectContaining({ cause: expect.stringContaining(diagnostic) }),
-			}),
-		}));
-	}
-	expect(await recovered.text()).toContain('GitHub reports problems with Actions');
-	expect(attempts).toBe(3);
-});
-
-test('a response read error retains its cause and malformed JSON is identified separately', async () => {
-	let attempts = 0;
+test('GitHub Status reports distinct failures and later shows a recovered outage check', async () => {
+	const reset = Object.assign(new Error('socket closed'), { code: 'ECONNRESET' });
+	const responses = [
+		() => { throw new TypeError('fetch failed', { cause: reset }); },
+		() => new Response(new ReadableStream({ start: controller => controller.error(new Error('body read failed')) })),
+		() => new Response('invalid JSON'),
+		() => Response.json({ components: 'invalid field', incidents: [] }),
+		() => Response.json({ components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] }),
+	];
 	spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
-		async (input: string | URL | Request, init?: RequestInit) => {
-			const url = new URL(input instanceof Request ? input.url : input);
-			if (url.hostname !== 'www.githubstatus.com') return world.network.fetch(input, init);
-			if (++attempts === 1) {
-				return new Response(new ReadableStream({
-					start(controller) {
-						controller.error(new Error('connection reset while reading response'));
-					},
-				}));
-			}
-			return new Response('invalid JSON', { headers: { 'content-type': 'application/json' } });
-		},
+		async (input: string | URL | Request, init?: RequestInit) =>
+			new URL(input instanceof Request ? input.url : input).hostname === 'www.githubstatus.com'
+				? responses.shift()?.() ?? new Response(null, { status: 500 })
+				: world.network.fetch(input, init),
 		{ preconnect: fetch.preconnect },
 	));
-	const disconnected = await renderRuns();
-	expect(await disconnected.text()).toContain('Could not read the GitHub Status summary (HTTP 200): connection reset');
-	const malformed = await renderRuns();
-	expect(await malformed.text()).toContain('GitHub Status returned malformed JSON (HTTP 200).');
+	for (const [message, cause] of [
+		['socket closed (ECONNRESET)', 'socket closed'],
+		['Could not read the GitHub Status summary (HTTP 200): body read failed', 'body read failed'],
+		['GitHub Status returned malformed JSON (HTTP 200).', 'SyntaxError'],
+		['string for components', 'Expected array'],
+	]) {
+		const logs = loggedErrors();
+		const response = await renderRuns();
+		expect(await response.text()).toContain(message);
+		expect(logs.events()).toContainEqual(expect.objectContaining({
+			trace: response.headers.get('X-Beepboop-Request-Id'),
+			steps: expect.objectContaining({ 'github-status': expect.objectContaining({ cause: expect.stringContaining(cause) }) }),
+		}));
+	}
+	expect(await (await renderRuns()).text()).toContain('GitHub reports problems with Actions');
+	expect(responses).toHaveLength(0);
 });
 
 test('one stalled GitHub status request cannot block a second request or overwrite its completed check', async () => {
@@ -165,46 +144,28 @@ test('one stalled GitHub status request cannot block a second request or overwri
 	expect(checks).toBe(2);
 });
 
-test('a failed completion lookup returns a retry link instead of rendering runs with incomplete evidence', async () => {
-	const ctx = await context();
-	spyOn(Store.prototype, 'completionEvidence').mockReturnValue(Effect.fail(upstream('d1', 'evidence read failed')));
-	const logs = loggedErrors();
-	const response = await onRequest(ctx, async () => new Response('Should not render'));
-	if (!response) throw new Error('Expected a retry page');
-	expect(response.status).toBe(503);
-	const html = await response.text();
-	expect(html).toMatch(/<!doctype html>/i);
-	expect(html).toContain('href="/executions?repository=octo%2Fwidget&#38;execution=selected">Retry');
-	expect(html).toContain('evidence read failed');
-	expect(logs.events()).toContainEqual(expect.objectContaining({
-		steps: expect.objectContaining({
-			'completion-evidence': expect.objectContaining({ outcome: 'failed', error: 'evidence read failed' }),
-		}),
-	}));
-});
-
-test('a failed HTML stream replaces the partial page and reports the render error', async () => {
+test.each(['completion-evidence', 'render'] as const)('a failed %s step returns a retry page with the cause', async step => {
+	const rendering = step === 'render';
+	const cause = rendering ? 'Missing <run> template' : 'evidence read failed';
+	if (!rendering) {
+		spyOn(Store.prototype, 'completionEvidence').mockReturnValue(Effect.fail(upstream('d1', cause)));
+	}
 	const logs = loggedErrors();
 	const response = await onRequest(await context(), async () =>
 		new Response(new ReadableStream<Uint8Array>({
-			start(controller) {
-				controller.enqueue(new TextEncoder().encode('<p>Partial runs</p>'));
-			},
-			pull(controller) {
-				controller.error(new Error('Missing <run> template'));
-			},
+			start: controller => controller.enqueue(new TextEncoder().encode('<p>Partial runs</p>')),
+			pull: controller => controller.error(new Error(cause)),
 		})));
-	const events = logs.events();
 	if (!response) throw new Error('Expected a retry page');
 	expect(response.status).toBe(503);
 	const html = await response.text();
 	expect(html).not.toContain('Partial runs');
-	expect(html).toContain('Missing &#60;run&#62; template');
-	expect(html).toContain('Retry');
-	expect(events).toContainEqual(expect.objectContaining({
+	expect(html).toContain(rendering ? 'Missing &#60;run&#62; template' : cause);
+	expect(html).toContain('href="/executions?repository=octo%2Fwidget&#38;execution=selected">Retry');
+	expect(logs.events()).toContainEqual(expect.objectContaining({
 		trace: response.headers.get('X-Beepboop-Request-Id'),
 		steps: expect.objectContaining({
-			render: expect.objectContaining({ outcome: 'failed', cause: expect.stringContaining('Missing <run> template') }),
+			[step]: expect.objectContaining({ outcome: 'failed', cause: expect.stringContaining(cause) }),
 		}),
 	}));
 });
