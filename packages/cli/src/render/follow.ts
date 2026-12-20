@@ -2,7 +2,7 @@ import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
 import { Clock, Duration, Effect, Result } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import type { Look, State } from '@/cli/render/look.ts';
-import { line, lookOf, registryOf, section, short, table } from '@/cli/render/look.ts';
+import { line, look, registryOf, section, short, table } from '@/cli/render/look.ts';
 import { prompted, unprompted } from '@/cli/render/output.ts';
 import { buildState, publicationLookState } from '@/cli/render/states.ts';
 import { routes } from '@/contract/routes.ts';
@@ -18,6 +18,10 @@ import type { CheckChoice, GateStop } from '@/domain/release-gates.ts';
 import { rerunnable, stoppedByGates, waitingCheckNames } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
+
+export function releaseLookOf(out: Out): Look {
+	return look(out.color, out.isHyperlinkSupported);
+}
 
 export const followInterval = 5_000;
 export const followLimit = Duration.minutes(60);
@@ -247,7 +251,7 @@ export function followRelease(
 	answers: CheckAnswers = { yes: false },
 ): Effect.Effect<void, CLIError> {
 	return Effect.gen(function*() {
-		const look = lookOf(out);
+		const look = releaseLookOf(out);
 		const source = commitLink(look, followed.repository, followed.execution.sourceSha);
 		const prepare = followed.execution.workflowFile
 			? `Dispatching ${workflowLink(look, followed.execution, followed.repository)} for ${source}`

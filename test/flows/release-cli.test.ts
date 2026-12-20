@@ -2098,7 +2098,7 @@ test('release links the version PR of a started release and stops following for 
 	expect(result.exitCode).toBe(0);
 	expect(result.activity).toContainEqual({
 		type: 'spinner:succeed',
-		text: `Version PR https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`,
+		text: expect.stringContaining(`\u001b]8;;https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`),
 	});
 	expect(result.stdout.join('')).toContain('Merging the version PR publishes the release, and nothing asks again.');
 	const executions = await Effect.runPromise(client.call(routes.executionsList, {}));

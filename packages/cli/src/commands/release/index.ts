@@ -12,8 +12,8 @@ import {
 	versionPrMergeOf,
 } from '@/cli/commands/release/review.ts';
 import { checkoutRepository } from '@/cli/git-checkout.ts';
-import { commitLink, executionLink, followRelease } from '@/cli/render/follow.ts';
-import { line, lookOf, step } from '@/cli/render/look.ts';
+import { commitLink, executionLink, followRelease, releaseLookOf } from '@/cli/render/follow.ts';
+import { line, step } from '@/cli/render/look.ts';
 import { emit, failure, prompted, unprompted } from '@/cli/render/output.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
 import type { InputOf } from '@/contract/routes.ts';
@@ -44,7 +44,7 @@ function releaseRepository(
 	cwd = process.cwd(),
 ): Effect.Effect<void, CLIError> {
 	return Effect.gen(function*() {
-		const look = lookOf(out);
+		const look = releaseLookOf(out);
 		const reference = options.repository ?? (yield* checkoutRepository(cwd));
 		const repository = yield* step(
 			out,

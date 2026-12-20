@@ -47,7 +47,7 @@ export function short(value: string): string {
 }
 
 export function lookOf(out: Out): Look {
-	return look(out.color, out.isHyperlinkSupported);
+	return look(out.color, out.isHyperlinkSupported && out.color.isColorSupported);
 }
 
 export function step<A, E>(

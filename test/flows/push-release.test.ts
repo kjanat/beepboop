@@ -23,6 +23,7 @@ import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
 import { streamName } from '@root/test/support/streams.ts';
 import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
+import { strip } from 'ansispeck';
 import { Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
@@ -967,20 +968,21 @@ test('executions recover --action redispatch follows the release of the current 
 		.toContainEqual({ repository: 'octo/widget', stream: 'main', version: '1.0.0' });
 	expect(followed.exitCode).toBe(0);
 	const output = followed.stdout.join('');
-	expect(output).toContain('✔ Released 1.0.0 of octo/widget');
-	expect(output).toContain(
+	const visible = strip(output);
+	expect(visible).toContain('✔ Released 1.0.0 of octo/widget');
+	expect(visible).toContain(
 		'package      registry        version  state      \n'
 			+ '-----------  --------------  -------  -----------\n'
 			+ 'octo/widget  workflow        1.0.0    ✔ succeeded\n'
 			+ 'widget       npm             1.0.0    ✔ succeeded\n'
 			+ 'octo/widget  GitHub release  v1.0.0   ✔ succeeded\n',
 	);
-	expect(output).toContain('GitHub release: https://github.com/octo/widget/releases/tag/v1.0.0');
+	expect(visible).toContain('GitHub release v1.0.0');
+	expect(output).toContain('\u001b]8;;https://github.com/octo/widget/releases/tag/v1.0.0');
 	const current = repository.runs.filter(entry => entry.inputs.beepboop_execution_id === releaseExecution.id)[1];
-	expect(followed.activity).toEqual(expect.arrayContaining([
-		{ type: 'spinner:start', text: `Dispatching ${releaseExecution.id.slice(0, 12)}` },
-		{ type: 'spinner:succeed', text: `GitHub workflow run https://github.com/octo/widget/actions/runs/${current?.id}` },
-	]));
+	expect(visible).toContain(`GitHub workflow run ${current?.id}`);
+	expect(output).toContain(`\u001b]8;;https://github.com/octo/widget/actions/runs/${current?.id}`);
+	expect(followed.activity).toContainEqual({ type: 'spinner:start', text: `Dispatching ${releaseExecution.id.slice(0, 12)}` });
 }, 60_000);
 
 test('a redispatch drops the outputs of the superseded run', async () => {
