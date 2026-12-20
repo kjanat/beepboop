@@ -43,6 +43,7 @@ import type { ReadStoredExecution } from '@/release/domain/identity-keys.ts';
 import {
 	executionId,
 	managedReleaseForObservedTag,
+	releaseEventSource,
 	resolveObservedExecution,
 	sameReleaseEvent,
 } from '@/release/domain/identity-keys.ts';
@@ -105,8 +106,9 @@ export function deriveExecution(
 	}, request).pipe(
 		Effect.map(execution => {
 			if (parent.initiatedBy !== undefined) execution.initiatedBy = parent.initiatedBy;
-			if (parent.releaseEventSourceSha !== undefined && sameExecutionTrigger(parent.trigger, execution.trigger)) {
-				execution.releaseEventSourceSha = parent.releaseEventSourceSha;
+			const origin = releaseEventSource(parent);
+			if (origin !== parent.sourceSha && sameExecutionTrigger(parent.trigger, execution.trigger)) {
+				execution.releaseEventSourceSha = origin;
 			}
 			return execution;
 		}),
