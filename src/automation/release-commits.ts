@@ -27,6 +27,7 @@ export interface RefHead {
 
 interface ChangelogRepair {
 	edits: Edit[];
+	validated: Set<string>;
 	reason?: string;
 }
 
@@ -81,7 +82,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 	readonly moved: (
 		execution: Execution,
 		token: string,
-		observedRef?: string,
+		options?: { observedRef?: string; allowChangelogCorrection?: true },
 	) => Effect.Effect<string | undefined, DomainError>;
 }>()('beepboop/automation/ReleaseCommits') {
 	static readonly layer = Layer.effect(
@@ -169,8 +170,9 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 			const changelogRepair = Effect.fnUntraced(function*(
 				execution: Execution,
 				token: string,
+				changed?: ReadonlySet<string>,
 			): Effect.fn.Return<ChangelogRepair, DomainError> {
-				const repair: ChangelogRepair = { edits: [] };
+				const repair: ChangelogRepair = { edits: [], validated: new Set<string>() };
 				const { operation, releaseSet, sourceSha, repository, stream, version } = execution;
 				if (
 					!version || (operation !== releaseOperation && !releaseSet) || operation === prepareOperation
@@ -227,9 +229,11 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						preparedHead = result.head;
 						break;
 					}
-					if (!preparedHead || preparedHead === sourceSha) continue;
+					if (!preparedHead || (preparedHead === sourceSha && !changed?.has(path))) continue;
 					const before = yield* gateway.file(repository, path, preparedHead, token);
-					const selected = yield* gateway.file(repository, path, sourceSha, token);
+					const selected = preparedHead === sourceSha
+						? before
+						: yield* gateway.file(repository, path, sourceSha, token);
 					const context = `${path} for ${version}: prepared commit ${preparedHead}, selected source ${sourceSha}`;
 					if (before === null || selected === null) {
 						return {
@@ -241,6 +245,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					if (Result.isFailure(result)) {
 						return { ...repair, reason: `${context}. ${result.failure.message}.` };
 					}
+					repair.validated.add(path);
 					if (result.success === selected) continue;
 					repair.edits.push({ path, before: selected, after: result.success });
 				}
@@ -250,19 +255,19 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				execution: Execution,
 				runHead: string,
 				token: string,
+				knownBranch?: RefHead,
 			) {
 				const { changelogCorrection, repository, repositoryId, sourceSha, stream } = execution;
 				if (!canReconcileChangelog(execution)) return undefined;
 				if (changelogCorrection && execution.runHeadSha !== runHead) return undefined;
-				const base = changelogCorrection?.base ?? runHead;
 				const current = yield* store.repositories.get(repositoryId);
-				const branch = yield* head(execution, token);
+				const branch = knownBranch ?? (yield* head(execution, token));
 				if (
 					current?.access.kind !== 'active' || !branch || branch.tag || branch.ref !== current.defaultBranch
 				) {
 					return undefined;
 				}
-				const rules = execution.configuration.streams[stream]?.versionFiles ?? [];
+				const base = changelogCorrection?.base ?? branch.sha;
 				let edits: Edit[] = [];
 				if (changelogCorrection) {
 					if (
@@ -270,24 +275,31 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						&& !(yield* versionKept({ ...execution, sourceSha: changelogCorrection.head }, branch.sha))
 					) return undefined;
 				} else {
-					if (base !== sourceSha && branch.sha !== base) return undefined;
-					const comparison = base === sourceSha
-						? undefined
-						: yield* compareCommits(gateway, repository, sourceSha, base, token);
-					if (
-						comparison && (
+					const rules = execution.configuration.streams[stream]?.versionFiles ?? [];
+					const changed = new Set<string>();
+					for (const [from, to] of [[sourceSha, runHead], [runHead, base]] as const) {
+						if (from === to) continue;
+						const comparison = yield* compareCommits(gateway, repository, from, to, token);
+						if (
 							comparison.status !== 'ahead' || !comparison.files.length || comparison.files.length >= 300
 							|| comparison.files.some(file =>
 								file.previous_filename !== undefined
 								|| !rules.some(rule => rule.format === 'keep-a-changelog' && rule.path === file.filename)
 							)
-						)
-					) return undefined;
-					const repair = yield* changelogRepair({ ...execution, sourceSha: base }, token);
+						) {
+							if (runHead === sourceSha) {
+								const approved = yield* changelogRepair(execution, token);
+								if (approved.reason) return yield* precondition(approved.reason);
+								if (approved.edits.length) return yield* precondition(moved(execution, branch));
+							}
+							return undefined;
+						}
+						for (const file of comparison.files) changed.add(file.filename);
+					}
+					const repair = yield* changelogRepair({ ...execution, sourceSha: base }, token, changed);
 					if (repair.reason) return yield* precondition(repair.reason);
 					if (
-						!repair.edits.length
-						|| comparison?.files.some(file => !repair.edits.some(edit => edit.path === file.filename))
+						(!changed.size && !repair.edits.length) || [...changed].some(path => !repair.validated.has(path))
 					) {
 						return undefined;
 					}
@@ -310,24 +322,23 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				const { repository, base, edits } = plan;
 				if (yield* executions.releaseStopped(execution)) return yield* precondition('The release was cancelled');
 				yield* checkDeadline;
-				const corrected = yield* commitVersion(
-					gateway,
-					{ repository, sha: base },
-					`chore(release): reconcile changelog for ${execution.version}`,
-					edits,
-					execution.changelogCorrection?.head,
-					head =>
-						executions.put(
-							{ ...execution, runHeadSha: runHead, changelogCorrection: { base, head } },
-							[],
-							checkDeadline,
-						),
-				);
+				const checkpoint = (head: string) =>
+					executions.put({ ...execution, runHeadSha: runHead, changelogCorrection: { base, head } }, [], checkDeadline);
+				const corrected = !edits.length && !execution.changelogCorrection
+					? yield* checkpoint(base).pipe(Effect.as(base))
+					: (yield* commitVersion(
+						gateway,
+						{ repository, sha: base },
+						`chore(release): reconcile changelog for ${execution.version}`,
+						edits,
+						execution.changelogCorrection?.head,
+						checkpoint,
+					)).head;
 				return {
 					...execution,
-					sourceSha: corrected.head,
+					sourceSha: corrected,
 					runHeadSha: runHead,
-					changelogCorrection: { base, head: corrected.head },
+					changelogCorrection: { base, head: corrected },
 					draftRelease: undefined,
 				};
 			});
@@ -344,10 +355,10 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				recoveryTagProblem,
 				contains,
 				head,
-				moved: Effect.fnUntraced(function*(execution: Execution, token: string, observedRef?: string) {
+				moved: Effect.fnUntraced(function*(execution, token, options) {
 					const tagProblem = yield* recoveryTagProblem(execution, token);
 					if (tagProblem) return tagProblem;
-					const current = yield* head(execution, token, observedRef);
+					const current = yield* head(execution, token, options?.observedRef);
 					if (!current) return undefined;
 					if (execution.trigger.kind === 'backfill') {
 						if (current.sha !== execution.configurationSha) {
@@ -370,6 +381,12 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						}`;
 					}
 					if (yield* contains(execution, current.sha, token)) return undefined;
+					if (
+						options?.allowChangelogCorrection
+						&& (yield* planChangelogCorrection(execution, current.sha, token, current))
+					) {
+						return undefined;
+					}
 					if (execution.trigger.kind !== 'observed') return moved(execution, current);
 					return `${current.ref} at ${current.sha.slice(0, 12)} no longer contains ${execution.sourceSha.slice(0, 12)}`;
 				}),
