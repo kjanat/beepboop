@@ -124,7 +124,7 @@ const publicationAccess = Effect.fnUntraced(function*(context: WorkflowContext, 
 
 export const credentialEndpoints = {
 	credentialsList: admin(routes.credentialsList, (_, { service }) => listCredentials(endpoints(service))),
-	credentialsReplace: elevated(
+	credentialsReplace: admin(
 		routes.credentialsReplace,
 		(input, { service, adminActor }) => replaceCredential(endpoints(service), input, adminActor),
 	),

@@ -209,19 +209,25 @@ Shared-version preparations follow the stream's publication policy instead.
 ```sh
 beepboop secrets list
 printf '%s' "$TOKEN" | beepboop secrets set crates-io
+beepboop secrets set SIGNING_KEY < signing-key.txt
+beepboop secrets set SIGNING_KEY --yes < next-signing-key.txt
+beepboop secrets reveal SIGNING_KEY
 beepboop secrets grant owner/repository crates-io --bootstrap cargo
 beepboop secrets grant owner/repository npm-token --bootstrap npm
 beepboop secrets revoke GRANT_ID
 ```
 
 `secrets list` prints secret names, versions, grants and deliveries. Values stay
-on the server. `secrets set` reads the value from stdin, or from a hidden prompt in a
-terminal, and asks before it overwrites a stored version.
+on the server. `secrets set` uses your signed-in admin session. It reads the value
+as supplied on stdin, including line endings, or from a hidden prompt in a
+terminal. Confirm before replacing a stored value, or pass `--yes` to replace it
+when the command cannot prompt.
 
-`set`, `grant` and `revoke` each need a touch of a registered security key. The
+`reveal`, `grant`, and `revoke` need a touch of a registered security key. The
 CLI talks to the key directly over HID on Linux and macOS and through Windows
-WebAuthn on Windows. It asks for the key's PIN when the key has one. Revealing a
-secret works only in the dashboard.
+WebAuthn on Windows. It asks for the key's PIN when the key has one.
+`secrets reveal` writes the stored value to stdout as-is. With `--json`, it
+returns the alias, version, and value.
 
 When the repository owner merges a Beepboop setup PR, Beepboop grants each
 secret that the PR's workflows request, for runtime delivery to that operation's

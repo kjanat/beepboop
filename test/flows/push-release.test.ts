@@ -1296,12 +1296,10 @@ test('a retried release deletes a stale bot draft for another commit and keeps o
 }, 60_000);
 
 async function grantReleaseCredential(api: Api, repository: Repository, alias: string) {
-	await world.elevate();
 	expect(
 		(await api('/api/credentials/replace', {
 			alias,
 			value: 'secret',
-			proof: 'proof',
 			expectedVersion: null,
 		}))
 			.status,
@@ -1327,8 +1325,7 @@ test('an exact workflow grant wakes a waiting release and stays usable after act
 	const api = bearer(world, await world.cliSession());
 	const aliases = ['SIGNING_KEY', 'SIGNING_CERT', 'BUILD_TOKEN'];
 	for (const alias of aliases) {
-		await world.elevate();
-		expect((await api('/api/credentials/replace', { alias, value: `fixture-${alias}`, proof: 'proof' })).status).toBe(
+		expect((await api('/api/credentials/replace', { alias, value: `fixture-${alias}` })).status).toBe(
 			200,
 		);
 	}

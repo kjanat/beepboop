@@ -11,6 +11,7 @@ import { Effect, Schema, Struct } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
 import { parseSession } from '@/cli/client/session-store.ts';
 import { app } from '@/cli/main.ts';
+import { failure } from '@/cli/render/output.ts';
 import type { InputOf } from '@/contract/routes.ts';
 import { routes } from '@/contract/routes.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
@@ -371,15 +372,8 @@ test('auth login shows the wait for browser approval, then signs in, as JSON and
 	expect(spawn).not.toHaveBeenCalled();
 });
 
-test('secrets set reads the value from stdin, shows its read spinner and keeps none open for the security key', async () => {
-	let open = 0;
-	const elevated = spyOn(client, 'elevated').mockImplementation(() =>
-		Effect.promise(async () => {
-			open = 0;
-			await world.elevate();
-			return 'proof';
-		})
-	);
+test('secrets set preserves piped whitespace and accepts typed values without security-key elevation', async () => {
+	const elevated = spyOn(client, 'elevated').mockReturnValue(Effect.succeed('unexpected-proof'));
 	const stored: string[] = [];
 	world.network.serve(new URL(origin).host, async request => {
 		if (new URL(request.url).pathname === '/api/credentials/replace') {
@@ -395,10 +389,9 @@ test('secrets set reads the value from stdin, shows its read spinner and keeps n
 		{ type: 'spinner:start', text: 'Reading the stored versions of npm-token' },
 		{ type: 'spinner:succeed', text: 'Read npm-token' },
 	]);
-	expect(elevated).toHaveBeenCalledTimes(1);
-	expect(open).toBe(0);
-	const replaced = await app.execute(['secrets', 'set', 'npm-token', '--json'], {
-		...terminal,
+	const replaced = await app.execute(['secrets', 'set', 'npm-token', '--yes', '--json'], {
+		isTTY: false,
+		env: {},
 		stdinData: 'rotated\r\n',
 	});
 	expect(JSON.parse(replaced.stdout.join(''))).toEqual({ alias: 'npm-token', version: 2 });
@@ -415,18 +408,38 @@ test('secrets set reads the value from stdin, shows its read spinner and keeps n
 	});
 	expect([redirected.exitCode, redirected.stderr.join('')]).toEqual([0, '']);
 	expect(redirected.stdout.join('')).toBe('✔ Saved npm-token as version 4.\n');
-	const padded = await app.execute(['secrets', 'set', 'npm-token'], { ...terminal, stdinData: '  padded \t\n' });
+	const padded = await app.execute(['secrets', 'set', 'npm-token'], {
+		...terminal,
+		answers: [true],
+		stdinData: '  padded \t\n',
+	});
 	expect(padded.stdout.join('')).toBe('✔ Saved npm-token as version 5.\n');
-	expect([...new Set(stored)]).toEqual(['secret', 'rotated', 'value', 'typed', 'retyped', '  padded \t']);
+	expect(stored).toEqual(['secret\n', 'rotated\r\n', 'value', 'typed', 'retyped', '  padded \t\n']);
 	const colonAlias = await runCli(['secrets', 'set', 'github:user:beepboop-by-kjanat'], ['typed']);
 	expect(colonAlias.exitCode).toBe(0);
 	expect(colonAlias.stdout.join('')).toContain('Saved github:user:beepboop-by-kjanat');
 	const untyped = await app.execute(['secrets', 'set', 'empty-token'], terminal);
 	expect(untyped.exitCode).not.toBe(0);
 	expect(untyped.stderr.join('')).toContain('Secret value is empty');
-	const empty = await app.execute(['secrets', 'set', 'empty-token'], { isTTY: false, env: {}, stdinData: '\n' });
+	const empty = await app.execute(['secrets', 'set', 'empty-token'], { isTTY: false, env: {}, stdinData: '' });
 	expect(empty.exitCode).not.toBe(0);
 	expect(empty.stderr.join('')).toContain('Secret value is empty');
+	expect(elevated).not.toHaveBeenCalled();
+});
+
+test('secrets set leaves an existing credential unchanged without overwrite confirmation', async () => {
+	const alias = 'build-token';
+	await world.sealCredential(alias);
+	const args = ['secrets', 'set', alias];
+	const input = { env: {}, stdinData: 'fixture-replacement\n' };
+	const piped = await app.execute(args, { ...input, isTTY: false });
+	expect(piped.exitCode).not.toBe(0);
+	expect(piped.stderr.join('')).toContain('--yes');
+	const declined = await app.execute(args, { ...input, isTTY: true, answers: [false] });
+	expect(declined.exitCode).not.toBe(0);
+	expect(declined.stderr.join('')).toContain('Secret left unchanged');
+	const { credentials } = await Effect.runPromise(client.call(routes.credentialsList, {}));
+	expect(credentials).toMatchObject([{ alias, version: 1, active: true }]);
 });
 
 test('secrets set refuses a value on the command line and leaves it out of help', async () => {
@@ -443,6 +456,35 @@ test('secrets set refuses a value on the command line and leaves it out of help'
 	expect(help.stdout.join('')).not.toContain('--value');
 	const listed = await Effect.runPromise(client.call(routes.credentialsList, {}));
 	expect(listed.credentials).toEqual([]);
+});
+
+test('secrets reveal requires a security key for each read and preserves the exact stored value', async () => {
+	const alias = 'MY_SECRET';
+	const value = '  fixture-first λ\r\nfixture-second\t\r\n\r\n';
+	const pipe = { isTTY: false, env: {} };
+	const saved = await app.execute(['secrets', 'set', alias], { ...pipe, stdinData: value });
+	expect(saved.exitCode).toBe(0);
+	const args = ['secrets', 'reveal', alias];
+	const stdout = spyOn(Bun, 'write').mockResolvedValue(Buffer.byteLength(value));
+	const elevated = spyOn(client, 'elevated').mockReturnValue(Effect.fail(failure('Security key cancelled', 'ABORTED')));
+	const refused = await app.execute(args, pipe);
+	expect(refused.exitCode).not.toBe(0);
+	expect(refused.stdout.join('')).toBe('');
+	expect(refused.stderr.join('')).toContain('Security key cancelled');
+	expect(refused.stderr.join('')).not.toContain('fixture-');
+	expect(stdout).not.toHaveBeenCalled();
+
+	elevated.mockReturnValue(Effect.succeed('proof'));
+	await world.elevate();
+	const raw = await app.execute(args, pipe);
+	expect([raw.exitCode, raw.stdout.join(''), raw.stderr.join('')]).toEqual([0, '', '']);
+	expect(stdout.mock.calls).toEqual([[Bun.stdout, value]]);
+	await world.elevate();
+	const json = await app.execute([...args, '--json'], pipe);
+	expect([json.exitCode, json.stderr.join('')]).toEqual([0, '']);
+	expect(JSON.parse(json.stdout.join(''))).toEqual({ alias, value, version: 1 });
+	expect(stdout).toHaveBeenCalledTimes(1);
+	expect(elevated).toHaveBeenCalledTimes(3);
 });
 
 async function independent() {

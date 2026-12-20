@@ -59,15 +59,17 @@ test('bulk revocation exposes the number of affected logins for confirmation', a
 	expect(security).toContain('beepboop auth login');
 });
 
-test('credential storage is unavailable until an authenticator is enrolled', async () => {
+test('an administrator can add and replace credentials before enrolling an authenticator', async () => {
 	const secrets = await render('Secrets', {
 		keys: [],
-		secrets: [],
+		secrets: [{ alias: 'build-token', version: 1, createdAt: 1 }],
 		grants: [],
 		registryGrants: [],
 		deliveries: [],
 		repositories: [],
 	});
 	expect(secrets).toContain('href="/security"');
-	expect(secrets).toMatch(/<button[^>]*disabled[^>]*>\s*Add credential/);
+	expect(secrets).toMatch(/<button(?![^>]*disabled)[^>]*>\s*Add credential/);
+	expect(secrets).toMatch(/<button(?![^>]*disabled)[^>]*>\s*Save new value/);
+	expect(secrets).toMatch(/<button[^>]*disabled[^>]*>\s*Save registry grant/);
 });

@@ -1115,13 +1115,11 @@ test('setup suggests one grant per missing npm package and offers fixed approval
 		request => new Response(null, { status: new URL(request.url).pathname === '/other' ? 200 : 404 }),
 	);
 	const api = bearer(world, await world.cliSession());
-	await world.elevate();
 	expect(
 		(await api('/api/credentials/replace', {
 			alias: 'npm-token',
 			value: 'fixture',
 			policy: { ecosystem: 'npm', packageAccess: 'write', packages: ['widget', '@octo/core'] },
-			proof: 'proof',
 		})).status,
 	).toBe(200);
 	const choices = credentialChoices('release.yml', 'beepboop publish');

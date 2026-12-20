@@ -37,8 +37,7 @@ beforeEach(async () => {
 });
 
 async function store(alias: string, value: string, policy?: CredentialPolicy) {
-	await world.elevate();
-	const saved = await admin('/api/credentials/replace', { alias, value, policy, proof: 'proof' });
+	const saved = await admin('/api/credentials/replace', { alias, value, policy });
 	expect(saved.status, JSON.stringify(saved.body)).toBe(200);
 }
 

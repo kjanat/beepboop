@@ -167,7 +167,15 @@ export const secrets = group('secrets').description('Store secret values and lis
 					credentialAliasDescription,
 				),
 			)
-			.flag('value', flag.string().stdin({ argv: false, trim: true }).sensitive())
+			.flag('value', flag.string().stdin({ argv: false, trim: false }).sensitive())
+			.flag('yes', flag.boolean().default(false).describe('Replace the existing value without asking'))
+			.example('beepboop secrets set MY_SECRET', 'Type the value at a hidden prompt')
+			.example('beepboop secrets set MY_SECRET < secret.txt', 'Read the value from a file')
+			.example(
+				'printf \'%s\' "$ENV_VALUE" | beepboop secrets set MY_SECRET',
+				'Read the value from an environment variable through stdin',
+			)
+			.example('beepboop secrets set MY_SECRET --yes < secret.txt', 'Replace a stored value from a file')
 			.flag('ecosystem', flag.enum(['npm', 'cargo', 'crates.io']).describe('Token registry').group('Token policy'))
 			.flag(
 				'expires-at',
@@ -207,23 +215,29 @@ export const secrets = group('secrets').description('Store secret values and lis
 					if (!policy.success) return yield* Effect.fail(failure(policy.error.message, 'INVALID_POLICY'));
 					const look = lookOf(out);
 					const stored = yield* storedCredential(client, out, args.alias);
+					if (stored && !flags.yes) {
+						const confirmed = yield* unprompted(
+							prompted(() =>
+								ask({
+									kind: 'confirm',
+									message: `Overwrite secret ${args.alias} (version ${stored.version})?`,
+									default: false,
+								})
+							),
+							() =>
+								Effect.fail(
+									failure(
+										`Secret ${args.alias} already exists`,
+										'OVERWRITE_REQUIRES_CONFIRMATION',
+										'Pass --yes to replace the stored value',
+									),
+								),
+						);
+						if (!confirmed) return yield* Effect.fail(failure('Secret left unchanged', 'ABORTED'));
+					}
 					const value = flags.value === undefined
 						? yield* unprompted(
-							Effect.gen(function*() {
-								if (
-									stored !== undefined
-									&& !(yield* prompted(() =>
-										ask({
-											kind: 'confirm',
-											message: `Overwrite secret ${args.alias} (version ${stored.version})?`,
-											default: false,
-										})
-									))
-								) {
-									return yield* Effect.fail(failure('Secret left unchanged', 'ABORTED'));
-								}
-								return yield* prompted(() => ask({ kind: 'password', message: `Value for ${args.alias}` }));
-							}),
+							prompted(() => ask({ kind: 'password', message: `Value for ${args.alias}` })),
 							() => Effect.succeed(''),
 						)
 						: flags.value;
@@ -232,23 +246,41 @@ export const secrets = group('secrets').description('Store secret values and lis
 							failure('Secret value is empty', 'EMPTY_VALUE', 'Pipe the value on stdin or type it at the prompt'),
 						);
 					}
-					const { version } = yield* client.elevatedCall(
-						routes.credentialsReplace,
-						proof => ({
-							alias: args.alias,
-							value,
-							proof,
-							expectedVersion: stored?.version ?? null,
-							expectedGeneration: stored?.generation,
-							policy: policy.data,
-						}),
-						securityKey(ask),
-					);
+					const { version } = yield* client.call(routes.credentialsReplace, {
+						alias: args.alias,
+						value,
+						expectedVersion: stored?.version ?? null,
+						expectedGeneration: stored?.generation,
+						policy: policy.data,
+					});
 					if (out.jsonMode) return yield* emit(out, { alias: args.alias, version });
 					line(
 						out,
 						`${look.mark('published')} Saved ${look.pkg(args.alias)} as version ${look.version(String(version))}.`,
 					);
+				})
+			)),
+	)
+	.command(
+		base('reveal', 'Write the stored value to stdout after security-key approval')
+			.arg('alias', arg.string({ pattern: credentialAliasPattern }).describe(credentialAliasDescription))
+			.example('beepboop secrets reveal MY_SECRET', 'Read the stored value using your security key')
+			.action(connected((client, { args, ask, out }) =>
+				Effect.gen(function*() {
+					const { value, version } = yield* client.elevatedCall(
+						routes.credentialsReveal,
+						proof => ({ alias: args.alias, proof }),
+						securityKey(ask),
+					);
+					if (out.jsonMode) return yield* emit(out, { alias: args.alias, value, version });
+					yield* Effect.tryPromise({
+						try: () => Bun.write(Bun.stdout, value),
+						catch: cause =>
+							failure(
+								`Could not write the secret to stdout: ${cause instanceof Error ? cause.message : String(cause)}`,
+								'SECRET_OUTPUT_FAILED',
+							),
+					});
 				})
 			)),
 	)
