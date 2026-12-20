@@ -113,11 +113,15 @@ const recoverChecks = Effect.fnUntraced(function*(
 	const choice = yield* checkChoice(answers, reran, execution);
 	if (choice === 'stop') return;
 	const hint = `Choose with beepboop executions checks ${execution.id} --choice rerun, skip or always`;
-	if (choice === 'unanswered') return out.error(hint);
+	if (choice === 'unanswered') {
+		out.error(hint);
+		return;
+	}
 	const result = yield* Effect.result(client.call(routes.executionsChecks, { ...reference(execution), choice }));
 	if (result._tag === 'Failure') {
 		out.error(result.failure.message);
-		return out.error(hint);
+		out.error(hint);
+		return;
 	}
 	line(out, chosenNote[choice]);
 	return choice;
@@ -271,7 +275,7 @@ export function followRelease(
 			spinner.fail([failure, ...binaryStatus(binaries)].join(' | '));
 			out.error(failure);
 			releaseReport(out, look, release, binaries);
-			const choice: CheckChoice | void = yield* recoverChecks(client, out, release, answers, reran);
+			const choice = yield* recoverChecks(client, out, release, answers, reran);
 			if (!choice) return out.setExitCode(1);
 			reran ||= choice === 'rerun';
 			spinner = out.spinner(`Waiting for checks on ${sha}`, { concurrent: true });
