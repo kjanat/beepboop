@@ -147,7 +147,10 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 							: plan.groups.length === 1
 							? plan.groups[0]?.id
 							: undefined;
-						return (ruleGroup ?? implicitGroup) === group && plan.edits.some(edit => edit.path === path);
+						return (ruleGroup ?? implicitGroup) === group
+							&& candidate.configuration.streams[stream]?.versionFiles?.some(rule =>
+								rule.format === 'keep-a-changelog' && rule.path === path && (rule.group ?? implicitGroup) === group
+							);
 					})?.preparation?.result;
 					if (!prepared || prepared.head === sourceSha) continue;
 					const before = yield* gateway.file(repository, path, prepared.head, token);

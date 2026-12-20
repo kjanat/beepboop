@@ -1629,7 +1629,10 @@ test('activity output stays out of JSON output', async () => {
 	expect(json.stderr.join('')).not.toContain('Planning');
 });
 
-test('a fresh release source with new Unreleased notes needs changelog review before dispatch', async () => {
+test.each([
+	{ changelog: 'rotated during preparation', alreadyPrepared: false },
+	{ changelog: 'already on the target version during preparation', alreadyPrepared: true },
+])('a new source needs changelog review even when the changelog was $changelog', async ({ alreadyPrepared }) => {
 	const repository = await cliStarts();
 	const path = 'CHANGELOG.md';
 	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
@@ -1639,7 +1642,7 @@ test('a fresh release source with new Unreleased notes needs changelog review be
 		JSON.parse(configuration),
 	);
 	config.streams.main.versionFiles = [{ path, format: 'keep-a-changelog' }];
-	const original = `\
+	const unprepared = `\
 # Changelog
 
 ## [Unreleased]
@@ -1650,6 +1653,11 @@ test('a fresh release source with new Unreleased notes needs changelog review be
 
 [Unreleased]: https://github.com/octo/widget/compare/v1.0.0...HEAD
 `;
+	const original = alreadyPrepared
+		? unprepared.replace('- First fix', '## [1.0.1] - 2026-02-01\n\n- First fix')
+			.replace('v1.0.0...HEAD', 'v1.0.1...HEAD')
+			.concat('[1.0.1]: https://github.com/octo/widget/compare/v1.0.0...v1.0.1\n')
+		: unprepared;
 	const configured = world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify(config),
 		[path]: original,
@@ -1660,9 +1668,11 @@ test('a fresh release source with new Unreleased notes needs changelog review be
 	expect([started.exitCode, started.stderr]).toEqual([0, []]);
 	await world.wait(16_000);
 	const prepared = world.github.head(repository);
+	expect(prepared).not.toBe(configured.sha);
 	const changelog = world.github.file(repository, path, prepared);
 	if (!changelog) throw new Error('Missing prepared changelog');
 	expect(changelog).toMatch(/## \[1\.0\.1\] - \d{4}-\d{2}-\d{2}\n\n- First fix/);
+	if (alreadyPrepared) expect(changelog).toBe(original);
 	const push = async (sha: string) => {
 		passChecks(repository, sha);
 		expect((await world.push(repository)).status).toBe(202);
@@ -1700,6 +1710,32 @@ test('a fresh release source with new Unreleased notes needs changelog review be
 	expect(blocked?.state).toBe('failed');
 	for (const value of [prepared, stale.sha, path, 'existing section']) expect(blocked?.reason).toContain(value);
 	expect(repository.runs.some(entry => entry.inputs.beepboop_execution_id === blocked?.id)).toBe(false);
+	if (alreadyPrepared && blocked) {
+		// A run dispatched before the changelog guard existed can still reach automatic retry.
+		const legacyRun = {
+			...firstRun,
+			id: firstRun.id + 100,
+			headSha: stale.sha,
+			inputs: { ...firstRun.inputs, beepboop_execution_id: blocked.id },
+			attempt: 1,
+			jobs: [{ name: 'Publish', status: 'completed', conclusion: 'failure', runner_id: 0, steps: [] }],
+		};
+		repository.runs.push(legacyRun);
+		const { storage } = world.coordinators.instance(String(repository.id));
+		const coordinator = world.coordinator(repository);
+		const stored = await coordinator.execution(blocked.id);
+		if (!stored) throw new Error('Missing stored release execution');
+		await storage.put(`execution:${blocked.id}`, { ...stored, state: 'running', runId: legacyRun.id, runAttempt: 1 });
+		await coordinator.wake();
+		await world.wait(16_000);
+		const failed = await coordinator.execution(blocked.id);
+		expect([legacyRun.attempt, failed?.state]).toEqual([1, 'failed']);
+		for (
+			const value of ['GitHub failed before assigning a runner', 'Automatic retry blocked', prepared, stale.sha, path]
+		) {
+			expect(failed?.reason).toContain(value);
+		}
+	}
 
 	const reviewed = world.github.push(repository, {
 		[path]: changelog.replace('- First fix', '- First fix\n- Second fix'),
