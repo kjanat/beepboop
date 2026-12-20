@@ -107,7 +107,7 @@ test('GitHub Status reports distinct failures and later shows a recovered outage
 		['Could not read the GitHub Status summary (HTTP 200): body read failed', 'body read failed'],
 		['GitHub Status returned malformed JSON (HTTP 200).', 'SyntaxError'],
 		['string for components', 'Expected array'],
-	]) {
+	] as const) {
 		const logs = loggedErrors();
 		const response = await renderRuns();
 		expect(await response.text()).toContain(message);
