@@ -97,7 +97,9 @@ function firstPublication(
 	if (!offer.stored || packages.length > 1) {
 		const store = offer.stored ? `${approval} Alternatively, store` : 'Store';
 		steps.push(
-			`${store} a separate write token for each package with \`beepboop secrets set ALIAS --ecosystem ${manager} --package-access write --packages NAME\`.`,
+			`${store} a separate write token for each package with \`beepboop credentials set ALIAS --registry ${
+				registryLabel(manager)
+			} --package-access write --packages NAME\`.`,
 		);
 	}
 	steps.push('Run the grant commands below before publishing and revoke those grants afterwards.');
@@ -114,7 +116,7 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 			for (const manager of managers) {
 				const tokens = registryTokens(workflow.credentials, manager);
 				const registry = registryLabel(manager);
-				const grant = `beepboop secrets grant --stream ${stream.name} --operation ${workflow.name}`;
+				const grant = `beepboop credentials grant --stream ${stream.name} --operation ${workflow.name}`;
 				if (tokens.length) {
 					for (const token of tokens) grants.add(`${grant} -- ${plan.repository} ${token}`);
 					continue;
@@ -128,7 +130,7 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 					steps.push(`${registry} has no publication for ${names}. ${instruction}`);
 					for (const name of targets ?? []) {
 						grants.add(
-							`${grant} --bootstrap ${manager} --package ${name} --workflow ${workflow.file} -- ${plan.repository}`,
+							`${grant} --first-publication ${registry} --package ${name} --workflow ${workflow.file} -- ${plan.repository}`,
 						);
 					}
 				}

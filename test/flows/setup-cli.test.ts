@@ -283,7 +283,9 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	);
 	expect(declined.exitCode).toBe(0);
 	expect(declined.stdout.join('')).toContain('release-widget.yml');
-	const grant = defined(declined.stdout.join('').split('\n').find(line => line.startsWith('beepboop secrets grant ')));
+	const grant = defined(
+		declined.stdout.join('').split('\n').find(line => line.startsWith('beepboop credentials grant ')),
+	);
 	expect(repository.pulls).toHaveLength(0);
 	expect((await Effect.runPromise(client.call(routes.repositoriesList, {}))).map(row => row.name)).toContain(
 		repository.name,
@@ -334,9 +336,9 @@ test('adopt only offers stored first-publication aliases for confirmed missing p
 	);
 	expect([accepted.exitCode, accepted.stderr.join('')]).toEqual([0, '']);
 	expect(accepted.stdout.join('')).toContain('select first publication with `npm-token` in setup');
-	expect(accepted.stdout.join('')).not.toContain('beepboop secrets grant');
+	expect(accepted.stdout.join('')).not.toContain('beepboop credentials grant');
 	expect(repository.pulls[0]?.body).toContain('grants `npm-token` to `main/release` for first publication only');
-	expect(repository.pulls[0]?.body).not.toContain('beepboop secrets grant');
+	expect(repository.pulls[0]?.body).not.toContain('beepboop credentials grant');
 	expect(world.github.file(repository, '.github/beepboop.json', initialSetupBranch)).not.toContain('npm-token');
 });
 
