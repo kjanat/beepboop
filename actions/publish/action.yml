@@ -1,0 +1,78 @@
+name: Beepboop publish
+description: Publish this execution's packages in the order Beepboop hands out, recording each outcome in its publication ledger
+inputs:
+  service:
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
+  execution-id:
+    description: |-
+      Execution ID from dispatch. Defaults to the execution set by actions/begin
+
+      Execution ID string.
+      Example on the action step:
+        with:
+          execution-id: ${{ inputs.beepboop_execution_id }}
+    required: false
+  registry-auth:
+    description: |-
+      String. Choose auto or job.
+      auto (default) lets Beepboop select a token for each npm or crates.io package.
+      Choose job when your workflow already authenticates to the registry,
+      for example through trusted publishing or a token set by an earlier step.
+
+      Example on the publish step:
+        with:
+          registry-auth: job
+
+      Explicit credential-env mappings take precedence in both modes.
+    default: auto
+  credential-env:
+    description: |-
+      JSON object encoded as a string. Each key is the publisher's environment
+      variable name and each value is a granted Beepboop credential alias.
+      Example on the publish step:
+        with:
+          credential-env: '{"CARGO_REGISTRY_TOKEN":"crates-token"}'
+
+      Explicit registry token mappings override automatic per-package authentication for npm and crates.io.
+    default: "{}"
+  credentials:
+    description: |-
+      Deprecated, use credential-env
+
+      JSON string.
+      Example on the action step:
+        with:
+          credentials: '{"CARGO_REGISTRY_TOKEN":"crates-token"}'
+    default: ""
+  npm-tarballs:
+    description: |-
+      Directory of prebuilt npm tarballs. A generated npm package publishes only from here
+
+      Path string.
+      Example on the action step:
+        with:
+          npm-tarballs: dist/npm
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/actions/deps/bun
+    - name: Publish packages
+      shell: bash
+      env:
+        REPOSITORY_PRIVATE: ${{ toJSON(github.event.repository.private) }}
+        REGISTRY_AUTH: ${{ inputs.registry-auth }}
+        CREDENTIAL_ENV: ${{ inputs.credential-env }}
+        DEPRECATED_CREDENTIALS: ${{ inputs.credentials }}
+        NPM_TARBALLS: ${{ inputs.npm-tarballs }}
+        EXECUTION_ID: ${{ inputs.execution-id }}
+        SERVICE_ORIGIN: ${{ inputs.service }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/publish.ts"

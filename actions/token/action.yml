@@ -1,0 +1,135 @@
+name: Beepboop token
+description: A repository-scoped Beepboop GitHub App token using GitHub OIDC
+inputs:
+  service:
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
+  repository:
+    description: |-
+      Optional repository in owner/name form. Another repository must allow this workflow's repository to read it.
+
+      Repository name string.
+      Example on the action step:
+        with:
+          repository: octo/widget
+  permission-contents:
+    description: |-
+      Contents permission, read or write
+
+      String, read or write.
+      Example on the action step:
+        with:
+          permission-contents: read
+  permission-pull-requests:
+    description: |-
+      Pull requests permission, read or write
+
+      String, read or write.
+      Example on the action step:
+        with:
+          permission-pull-requests: read
+  permission-issues:
+    description: |-
+      Issues permission, read or write
+
+      String, read or write.
+      Example on the action step:
+        with:
+          permission-issues: read
+  permission-checks:
+    description: |-
+      Checks permission, read or write
+
+      String, read or write.
+      Example on the action step:
+        with:
+          permission-checks: read
+  permission-statuses:
+    description: |-
+      Commit statuses permission, read or write
+
+      String, read or write.
+      Example on the action step:
+        with:
+          permission-statuses: read
+  permission-metadata:
+    description: |-
+      Metadata permission, read or write
+
+      String, read or write.
+      Example on the action step:
+        with:
+          permission-metadata: read
+  permission-workflows:
+    description: |-
+      Workflows permission, write, for the publish-actions purpose only
+
+      String.
+      Example on the action step:
+        with:
+          permission-workflows: write
+  permissions:
+    description: |-
+      JSON object of GitHub App permissions, each read or write. Set either this input or the permission-* inputs. Defaults to contents and pull requests write for this repository, or contents read for another repository.
+
+      JSON string.
+      Example on the action step:
+        with:
+          permissions: '{"contents":"read","pull-requests":"write"}'
+  execution-id:
+    description: |-
+      Beepboop execution ID, required when Beepboop dispatched the run
+
+      Execution ID string.
+      Example on the action step:
+        with:
+          execution-id: ${{ inputs.beepboop_execution_id }}
+  purpose:
+    description: |-
+      Optional purpose for Actions publication or a registered tagged GitHub release
+
+      String, publish-actions or publish-tagged-release.
+      Example on the action step:
+        with:
+          purpose: publish-tagged-release
+outputs:
+  bot-login:
+    description: Login of the configured Beepboop App bot
+    value: ${{ steps.client.outputs.bot-login }}
+  bot-id:
+    description: Numeric GitHub user ID of the App bot
+    value: ${{ steps.client.outputs.bot-id }}
+  bot-email:
+    description: Git commit email of the App bot
+    value: ${{ steps.client.outputs.bot-email }}
+  git-identity:
+    description: JSON object of GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL, GIT_COMMITTER_NAME and GIT_COMMITTER_EMAIL for the App bot
+    value: ${{ steps.client.outputs.git-identity }}
+  gitId:
+    description: Deprecated, use git-identity
+    value: ${{ steps.client.outputs.gitId }}
+  token:
+    description: Masked installation token scoped to the requested repository
+    value: ${{ steps.client.outputs.token }}
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/actions/deps/bun
+    - name: Get token
+      id: client
+      shell: bash
+      env:
+        EXECUTION_ID: ${{ inputs.execution-id }}
+        INPUTS: ${{ toJSON(inputs) }}
+        PERMISSIONS: ${{ inputs.permissions }}
+        SERVICE_ORIGIN: ${{ inputs.service }}
+        TOKEN_PURPOSE: ${{ inputs.purpose }}
+        TOKEN_REPOSITORY: ${{ inputs.repository }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/client.ts" token

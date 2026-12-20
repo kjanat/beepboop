@@ -1,0 +1,96 @@
+name: Upload Beepboop draft release assets
+description: Upload and verify files on a GitHub draft release by ID
+inputs:
+  token:
+    description: |-
+      Existing repository token with contents write permission. Omit to request one from Beepboop.
+
+      Repository token string.
+      Example on the action step:
+        with:
+          token: ${{ steps.repo-token.outputs.token }}
+    required: false
+  release-id:
+    description: |-
+      Numeric ID of the draft release
+
+      Numeric ID as a string.
+      Example on the action step:
+        with:
+          release-id: ${{ steps.draft.outputs.release-id }}
+    required: true
+  assets:
+    description: |-
+      Inline asset manifest. Set either assets or manifest-file.
+
+      Inline manifest string.
+      Example on the action step:
+        with:
+          assets: |
+            asset,label
+            dist/tool.tar.gz,Release archive
+  manifest-file:
+    description: |-
+      Workspace-relative path to the asset manifest
+
+      Path string.
+      Example on the action step:
+        with:
+          manifest-file: dist/assets.csv
+  format:
+    description: |-
+      Manifest format override. Use auto, nl-sv, csv, tsv, json, or ndjson. Auto detects the format from the file extension or inline content.
+
+      String, auto, nl-sv, csv, tsv, json or ndjson.
+      Example on the action step:
+        with:
+          format: csv
+    default: auto
+    required: false
+  execution-id:
+    description: |-
+      Beepboop execution ID from the workflow dispatch or begin step
+
+      Execution ID string.
+      Example on the action step:
+        with:
+          execution-id: ${{ inputs.beepboop_execution_id }}
+  service:
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/actions/deps/bun
+    - name: Get the execution context
+      id: begin
+      uses: $/actions/begin
+      with:
+        execution-id: ${{ inputs.execution-id }}
+        service: ${{ inputs.service }}
+    - name: Get repository token
+      id: token
+      if: inputs.token == ''
+      uses: $/actions/token
+      with:
+        service: ${{ inputs.service }}
+        execution-id: ${{ steps.begin.outputs.execution-id }}
+        permission-contents: write
+    - name: Upload draft assets
+      shell: bash
+      env:
+        DRAFT_RELEASE_ID: ${{ fromJSON(steps.begin.outputs.context).draftRelease.id }}
+        DRAFT_RELEASE_TAG: ${{ fromJSON(steps.begin.outputs.context).draftRelease.tag }}
+        REQUESTED_RELEASE_ID: ${{ inputs.release-id }}
+        ASSETS: ${{ inputs.assets }}
+        MANIFEST_FILE: ${{ inputs.manifest-file }}
+        MANIFEST_FORMAT: ${{ inputs.format }}
+        GH_TOKEN: ${{ inputs.token || steps.token.outputs.token }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/upload-release-assets.ts"
