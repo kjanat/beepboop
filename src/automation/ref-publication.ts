@@ -150,8 +150,16 @@ export class RefPublication extends Context.Service<RefPublication, {
 			) {
 				const evidence = plan.distribution;
 				if (!evidence) return undefined;
+				const release = yield* completedRelease(execution);
+				const correctionBranch = release?.changelogCorrection?.pullRequestBranch;
+				const repository = correctionBranch && evidence.branch !== correctionBranch
+					? yield* automation.store.repositories.get(execution.repositoryId)
+					: undefined;
 				if (
-					evidence.sourceSha !== execution.sourceSha || plan.changes.some(change => change.commit !== evidence.commit)
+					evidence.sourceSha !== release?.sourceSha
+					|| (correctionBranch !== undefined && evidence.branch !== correctionBranch
+						&& evidence.branch !== repository?.defaultBranch)
+					|| plan.changes.some(change => change.commit !== evidence.commit)
 				) return 'Distribution refs differ from the authorized source and target';
 				for (const change of plan.changes) {
 					if (change.object) {
@@ -436,7 +444,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					return yield* readDistributionArtifact(gateway, {
 						artifact: request.artifact,
 						identity,
-						sourceSha: execution.sourceSha,
+						sourceSha: release.sourceSha,
 						paths: policy.distribution.files,
 					});
 				});
@@ -488,7 +496,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 						distribution = yield* createDistribution(gateway, {
 							repository: execution.repository,
 							repositoryId: execution.repositoryId,
-							sourceSha: execution.sourceSha,
+							sourceSha: release.sourceSha,
+							sourceBranch: release.changelogCorrection?.pullRequestBranch,
 							version,
 							paths: policy.distribution.files,
 							files,
@@ -557,7 +566,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 								gateway,
 								execution.repository,
 								file.path,
-								execution.sourceSha,
+								release.sourceSha,
 								file.encoding,
 								token,
 							))
@@ -652,7 +661,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						const { gateway } = automation;
 						const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
 						const prefixes = yield* modulePrefixes(execution);
-						const source = policy.distribution ? undefined : (yield* completedRelease(execution))?.sourceSha;
+						const source = (yield* completedRelease(execution))?.sourceSha ?? execution.sourceSha;
 						const commit = releaseCommit(execution, source);
 						const conflicts = tagConflicts(policy, version.data, commit, refs, prefixes);
 						if (!conflicts.length && action === 'redispatch-retag') {
@@ -672,7 +681,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						const targets = conflicts.map(conflictMessage).join('. ');
 						const distribution = !!policy.distribution && !execution.refPlan?.distribution;
 						const destination = distribution
-							? `the distribution built from ${execution.sourceSha.slice(0, 12)}`
+							? `the distribution built from ${source.slice(0, 12)}`
 							: commit.slice(0, 12);
 						return yield* domainError(
 							{
@@ -683,7 +692,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 								tagConflict: {
 									tags: conflicts.map(({ name, commit }) => ({ name, commit })),
 									repository: execution.repository,
-									commit: distribution ? execution.sourceSha : commit,
+									commit: distribution ? source : commit,
 									distribution,
 								},
 							},
@@ -696,7 +705,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const version = safeDecode(semVer, execution.version);
 					if (!policy || !version.success) return false;
 					const refs = yield* automation.gateway.tagRefs(execution.repository, execution.repositoryId);
-					const source = policy.distribution ? undefined : (yield* completedRelease(execution))?.sourceSha;
+					const source = (yield* completedRelease(execution))?.sourceSha ?? execution.sourceSha;
 					return versionTagged(
 						policy,
 						version.data,

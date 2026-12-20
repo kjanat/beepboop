@@ -35,6 +35,8 @@ export function observedDistribution(
 	execution: Execution,
 	refs: RefState[],
 	modulePrefixes: readonly string[] = [],
+	sourceSha = execution.sourceSha,
+	sourceBranch?: string,
 ) {
 	return Effect.gen(function*() {
 		const workflow = execution.workflow;
@@ -46,7 +48,7 @@ export function observedDistribution(
 		) return undefined;
 		const name = `${policy.prefix}${execution.version}`;
 		const ref = refs.find(ref => ref.name === name);
-		if (!ref || ref.commit === execution.sourceSha) return undefined;
+		if (!ref || ref.commit === sourceSha) return undefined;
 		const names = [...new Set([name, ...modulePrefixes.map(prefix => `${prefix}${execution.version}`)])];
 		const publicationRefs: RefState[] = [];
 		for (const name of names) {
@@ -75,7 +77,7 @@ export function observedDistribution(
 			gitCommitSchema,
 			token,
 			'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
-			{ ...restRepository(execution.repository), commit_sha: execution.sourceSha },
+			{ ...restRepository(execution.repository), commit_sha: sourceSha },
 		);
 		const commit = yield* readEndpoint(
 			gateway,
@@ -85,7 +87,7 @@ export function observedDistribution(
 			{ ...restRepository(execution.repository), commit_sha: ref.commit },
 		);
 		if (
-			commit.parents.length !== 1 || commit.parents[0]?.sha !== execution.sourceSha
+			commit.parents.length !== 1 || commit.parents[0]?.sha !== sourceSha
 			|| (policy.signed && commit.verification.verified !== true)
 		) return undefined;
 		const author = yield* readEndpoint(
@@ -137,21 +139,21 @@ export function observedDistribution(
 			repository.id !== execution.repositoryId
 			|| repository.full_name.toLowerCase() !== execution.repository.toLowerCase()
 		) return undefined;
-		const branch = repository.default_branch;
+		const branch = sourceBranch ?? repository.default_branch;
 		const head = yield* readExistingGitRef(gateway, execution.repository, 'heads', branch, token);
 		if (head.object.type !== 'commit') return undefined;
 		let ancestry: typeof comparison.Type.commits[number] | undefined;
 		for (let page = 1;; page++) {
 			const compared = yield* readEndpoint(gateway, comparison, token, 'GET /repos/{owner}/{repo}/compare/{basehead}', {
 				...restRepository(execution.repository),
-				basehead: `${execution.sourceSha}...${head.object.sha}`,
+				basehead: `${sourceSha}...${head.object.sha}`,
 				per_page: 100,
 				page: page,
 			});
-			if (compared.status !== 'ahead' || compared.merge_base_commit.sha !== execution.sourceSha) return undefined;
+			if (compared.status !== 'ahead' || compared.merge_base_commit.sha !== sourceSha) return undefined;
 			ancestry = compared.commits.find(candidate =>
 				candidate.parents.length === 2
-				&& candidate.parents[0]?.sha === execution.sourceSha && candidate.parents[1]?.sha === ref.commit
+				&& candidate.parents[0]?.sha === sourceSha && candidate.parents[1]?.sha === ref.commit
 				&& candidate.commit.tree.sha === source.tree.sha
 			);
 			if (ancestry || compared.commits.length < 100) break;
@@ -166,7 +168,7 @@ export function observedDistribution(
 		);
 		if (
 			verified.tree.sha !== source.tree.sha || verified.parents.length !== 2
-			|| verified.parents[0]?.sha !== execution.sourceSha || verified.parents[1]?.sha !== ref.commit
+			|| verified.parents[0]?.sha !== sourceSha || verified.parents[1]?.sha !== ref.commit
 		) return undefined;
 		return {
 			repository: execution.repository,
@@ -180,12 +182,12 @@ export function observedDistribution(
 				signed: false,
 			})),
 			distribution: {
-				sourceSha: execution.sourceSha,
+				sourceSha,
 				commit: ref.commit,
 				tree: commit.tree.sha,
 				ancestryCommit: ancestry.sha,
 				branch,
-				expected: execution.sourceSha,
+				expected: sourceSha,
 			},
 		} satisfies RefPlan;
 	});

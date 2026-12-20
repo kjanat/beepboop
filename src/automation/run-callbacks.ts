@@ -45,6 +45,7 @@ import {
 	executionId,
 	managedReleaseForObservedTag,
 	observedTagNeedsRelease,
+	releaseEventSource,
 	resolveObservedExecution,
 } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
@@ -160,7 +161,12 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						dependencies.add(dependency.id);
 					}
 				}
-				return { ...tagged, dependencies: [...dependencies] };
+				const origin = releaseEventSource(parent);
+				return {
+					...tagged,
+					dependencies: [...dependencies],
+					releaseEventSourceSha: origin !== parent.sourceSha ? origin : undefined,
+				};
 			});
 			const registerOnce = Effect.fnUntraced(
 				function*(id: string, identity: RunIdentity, checked: Set<string>, deadline: number) {
@@ -271,9 +277,11 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					}
 					const source = repair ?? bound;
 					const draft = repair ? yield* releases.draft(source) : source.draftRelease;
+					const checkout = workflow.refs?.distribution ? yield* refs.completedRelease(source) : undefined;
 					const next: Execution = inState({
 						...settleRun({ ...source, draftRelease: draft }, classifyRun(run)),
 						resolvedInputs,
+						checkoutSha: checkout && checkout.sourceSha !== source.sourceSha ? checkout.sourceSha : undefined,
 
 						runId: identity.runId,
 						runAttempt: identity.runAttempt,

@@ -145,7 +145,9 @@ export interface ExecutionCommonFields {
 	sourceSha: string;
 	workflowSha?: string;
 	runHeadSha?: string;
-	changelogCorrection?: { base: string; head: string };
+	checkoutSha?: string;
+	releaseEventSourceSha?: string;
+	changelogCorrection?: { base: string; head: string; pullRequestBranch?: string };
 	helperShas?: string[];
 	version?: string;
 	dependencies: ExecutionId[];

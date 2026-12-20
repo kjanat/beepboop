@@ -1,12 +1,13 @@
 import { matchesPublication } from '@/domain/package-identity.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { releaseEventSource } from '@/release/domain/identity-keys.ts';
 
 function groupKey(execution: Execution): string {
 	return JSON.stringify([
 		execution.repositoryId,
 		execution.stream,
 		execution.version,
-		execution.sourceSha,
+		releaseEventSource(execution),
 		execution.configurationSha,
 		execution.releaseSet?.preparationId,
 		execution.releaseSet?.group,

@@ -202,9 +202,18 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				const gateway = automation.gateway;
 				const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
 				const modulePrefixes = yield* refPublication.modulePrefixes(execution);
+				const completed = yield* refPublication.completedRelease(execution);
 				let native = false;
 				if (policy?.distribution && !execution.refPlan?.distribution) {
-					const plan = yield* observedDistribution(gateway, execution, refs, modulePrefixes);
+					if (!completed) return input;
+					const plan = yield* observedDistribution(
+						gateway,
+						execution,
+						refs,
+						modulePrefixes,
+						completed.sourceSha,
+						completed.changelogCorrection?.pullRequestBranch,
+					);
 					if (!plan) return input;
 					execution = { ...execution, refPlan: plan };
 					native = true;
@@ -212,7 +221,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				if (execution.refPlan && (yield* refPublication.distributionProblem(execution, execution.refPlan, refs))) {
 					return input;
 				}
-				const commit = releasePublicationCommit(execution, yield* refPublication.completedRelease(execution));
+				const commit = releasePublicationCommit(execution, completed);
 				if (
 					!refs.some(ref => ref.name === tag && ref.commit === commit && (native || ref.oid !== ref.commit))
 				) {

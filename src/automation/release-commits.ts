@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Result } from 'effect';
-import { commitVersion, preparationMerge } from '@/automation/preparation-pull-requests.ts';
+import { commitVersion, preparationMerge, resumePreparation } from '@/automation/preparation-pull-requests.ts';
 import { Automation } from '@/automation/service.ts';
 import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
@@ -109,6 +109,11 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 			const contains = Effect.fnUntraced(function*(execution: Execution, sha: string, token: string) {
 				if (execution.trigger.kind === 'backfill') return sha === execution.configurationSha;
 				if (sha === execution.sourceSha) return true;
+				const saved = execution.changelogCorrection;
+				if (
+					execution.currentWorkflow && saved?.pullRequestBranch && saved.head === execution.sourceSha
+					&& (yield* versionKept({ ...execution, sourceSha: saved.base }, sha))
+				) return true;
 				if (execution.trigger.kind !== 'observed' && !execution.currentWorkflow) {
 					const all = yield* executions.all;
 					const sameRelease = (other: Execution) =>
@@ -130,7 +135,13 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						if (dependency.operation === releaseOperation) releaseExecution = dependency;
 						else pending.push(...dependency.dependencies);
 					}
-					return releaseExecution !== undefined && (yield* versionKept(releaseExecution, sha));
+					if (!releaseExecution) return false;
+					const correction = releaseExecution.changelogCorrection;
+					if (yield* versionKept(releaseExecution, sha)) return true;
+					return Boolean(
+						correction?.pullRequestBranch && correction.head === releaseExecution.sourceSha
+							&& (yield* versionKept({ ...releaseExecution, sourceSha: correction.base }, sha)),
+					);
 				}
 				const comparison = yield* compareCommits(gateway, execution.repository, execution.sourceSha, sha, token);
 				return comparison.status === 'ahead';
@@ -309,7 +320,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					branchSha: branch.sha,
 					base,
 					edits,
-					head: checkpoint?.head,
+					correction: checkpoint,
 				};
 			});
 			const reconcileChangelog = Effect.fnUntraced(function*(
@@ -321,33 +332,67 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				const plan = yield* planChangelogCorrection(execution, runHead, token);
 				if (!plan) return undefined;
 				let recorded = execution.changelogCorrection;
-				const apply = Effect.fnUntraced(function*({ repository, base, edits, head: prepared }: typeof plan) {
+				const apply = Effect.fnUntraced(function*({ repository, branchSha, base, edits, correction }: typeof plan) {
 					if (yield* executions.releaseStopped(execution)) return yield* precondition('The release was cancelled');
 					yield* checkDeadline;
-					const checkpoint = Effect.fnUntraced(function*(head: string) {
-						const correction = { base, head };
+					const checkpoint = Effect.fnUntraced(function*(head: string, pullRequestBranch?: string) {
+						const saved = { base, head, pullRequestBranch };
 						yield* executions.put(
-							{ ...execution, runHeadSha: runHead, changelogCorrection: correction },
+							{ ...execution, runHeadSha: runHead, changelogCorrection: saved },
 							[],
 							checkDeadline,
 						);
-						recorded = correction;
+						recorded = saved;
 					});
-					const corrected = !edits.length && !prepared
-						? yield* checkpoint(base).pipe(Effect.as(base))
-						: (yield* commitVersion(
+					const snapshot = { repository, sha: base };
+					const title = `chore(release): reconcile changelog for ${execution.version}`;
+					const openCorrection = Effect.fnUntraced(function*(
+						headSha: string,
+						branch = `release/${execution.stream}/changelog-${execution.id}-${headSha.slice(0, 12)}`,
+					) {
+						yield* checkpoint(headSha, branch);
+						const pull = yield* resumePreparation(
 							gateway,
-							{ repository, sha: base },
-							`chore(release): reconcile changelog for ${execution.version}`,
+							snapshot,
+							branch,
+							title,
+							`Changelog correction for release execution ${execution.id}.\n\nRelease commit: ${headSha}`,
+							headSha,
+							'correction',
+						);
+						const latest = yield* head(execution, token);
+						if (!latest || latest.tag || latest.ref !== repository.defaultBranch) {
+							return yield* precondition('The default branch changed while opening the changelog correction PR');
+						}
+						if (latest.sha !== base) {
+							if (!(yield* versionKept({ ...execution, sourceSha: headSha }, latest.sha))) {
+								return yield* precondition(moved(execution, latest));
+							}
+							yield* checkpoint(headSha);
+						}
+						return { ...pull, kind: 'pull-request' as const };
+					});
+					let corrected = base;
+					if (correction?.pullRequestBranch) {
+						corrected = branchSha === base
+							? (yield* openCorrection(correction.head, correction.pullRequestBranch)).head
+							: yield* checkpoint(correction.head).pipe(Effect.as(correction.head));
+					} else if (edits.length || correction) {
+						corrected = (yield* commitVersion(
+							gateway,
+							snapshot,
+							title,
 							edits,
-							prepared,
+							correction?.head,
 							checkpoint,
+							head => openCorrection(head),
 						)).head;
+					} else yield* checkpoint(base);
 					return {
 						...execution,
 						sourceSha: corrected,
 						runHeadSha: runHead,
-						changelogCorrection: { base, head: corrected },
+						changelogCorrection: { base, head: corrected, pullRequestBranch: recorded?.pullRequestBranch },
 						draftRelease: undefined,
 					};
 				});

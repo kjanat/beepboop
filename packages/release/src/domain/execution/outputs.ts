@@ -54,7 +54,7 @@ export function resolveInputs(
 			return Effect.succeed({
 				...input,
 				executionId: producer.id,
-				sourceSha: producer.sourceSha,
+				sourceSha: producer.checkoutSha ?? producer.sourceSha,
 				version: producer.version,
 				platform: producer.workflow?.platform,
 				kind: declaration.kind,

@@ -19,6 +19,7 @@ interface DistributionRequest {
 	repository: string;
 	repositoryId: number;
 	sourceSha: string;
+	sourceBranch?: string | undefined;
 	version: string;
 	paths: readonly string[];
 	files: readonly DistributionFile[];
@@ -155,13 +156,21 @@ export function createDistribution(
 		if (metadata.id !== repositoryId || metadata.full_name.toLowerCase() !== repository.toLowerCase()) {
 			return yield* precondition('Distribution repository identity changed');
 		}
-		const branch = metadata.default_branch;
+		const defaultBranch = metadata.default_branch;
+		const defaultHead = request.sourceBranch
+			? yield* readExistingGitRef(gateway, repository, 'heads', defaultBranch, token)
+			: undefined;
+		const branch = defaultHead?.object.sha === sourceSha ? defaultBranch : request.sourceBranch ?? defaultBranch;
 
 		const assertHead = readExistingGitRef(gateway, repository, 'heads', branch, token).pipe(
 			Effect.flatMap(head =>
 				head.object.type === 'commit' && head.object.sha === sourceSha
 					? Effect.void
-					: Effect.fail(precondition('Default branch changed from the reviewed distribution source'))
+					: Effect.fail(precondition(
+						branch === defaultBranch
+							? 'Default branch changed from the reviewed distribution source'
+							: `Branch ${branch} changed from the reviewed distribution source`,
+					))
 			),
 		);
 		yield* assertHead;

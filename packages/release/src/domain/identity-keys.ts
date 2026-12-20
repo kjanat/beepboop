@@ -312,11 +312,16 @@ function identifiedConfigurationEncoding(configuration: Configuration): unknown 
 }
 
 export function releaseEventId(
-	execution: Pick<Execution, 'repositoryId' | 'stream' | 'configurationSha' | 'sourceSha' | 'releaseSet'> & {
-		version: string;
-	},
+	execution:
+		& Pick<Execution, 'repositoryId' | 'stream' | 'configurationSha' | 'sourceSha' | 'releaseSet'>
+		& Partial<Pick<Execution, 'trigger' | 'changelogCorrection' | 'releaseEventSourceSha'>>
+		& {
+			version: string;
+		},
 ): string {
-	return `release:${execution.repositoryId}:${execution.stream}:${execution.configurationSha}:${execution.sourceSha}:${execution.version}${
+	return `release:${execution.repositoryId}:${execution.stream}:${execution.configurationSha}:${
+		releaseEventSource(execution)
+	}:${execution.version}${
 		execution.releaseSet ? `:${execution.releaseSet.preparationId}:${execution.releaseSet.group}` : ''
 	}`;
 }
@@ -336,13 +341,20 @@ export function managedReleaseForObservedTag(execution: Execution, parent: Execu
 		&& parent.version === execution.version;
 }
 
-type ReleaseEvent = Pick<Execution, 'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha' | 'changelogCorrection'>;
+type ReleaseEvent = Pick<
+	Execution,
+	'repositoryId' | 'trigger' | 'sourceSha' | 'configurationSha' | 'changelogCorrection' | 'releaseEventSourceSha'
+>;
 
-function releaseEventSource(event: ReleaseEvent): string {
+export function releaseEventSource(
+	event:
+		& Pick<ReleaseEvent, 'sourceSha' | 'changelogCorrection' | 'releaseEventSourceSha'>
+		& Partial<Pick<ReleaseEvent, 'trigger'>>,
+): string {
 	// The correction changes what the release publishes, while its declared producers keep their original SHA.
-	return event.trigger.kind === 'release' && event.changelogCorrection?.head === event.sourceSha
+	return event.trigger?.kind === 'release' && event.changelogCorrection?.head === event.sourceSha
 		? event.trigger.sourceSha
-		: event.sourceSha;
+		: event.releaseEventSourceSha ?? event.sourceSha;
 }
 
 export function sameReleaseEvent(left: ReleaseEvent, right: ReleaseEvent): boolean {
