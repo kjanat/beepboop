@@ -1,7 +1,8 @@
-import { Effect, Option, Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { upstream } from '@/domain/problems/domain-error.ts';
 import { makeGitHubClient } from '@/github/execute.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
@@ -38,9 +39,11 @@ export function fetchGitHubStatusPageOutage(
 		Effect.scoped,
 		Effect.mapError(toDomainError),
 		Effect.flatMap(value => Effect.fromResult(decode(githubStatusPageSummary, value))),
-		Effect.timeoutOption('3 seconds'),
-		Effect.map(Option.getOrUndefined),
-		Effect.map(result => result ? outageFromGitHubStatusPage(result, policy) : undefined),
+		Effect.timeoutOrElse({
+			duration: '3 seconds',
+			orElse: () => Effect.fail(upstream('github', 'GitHub status lookup timed out')),
+		}),
+		Effect.map(result => outageFromGitHubStatusPage(result, policy)),
 	);
 }
 

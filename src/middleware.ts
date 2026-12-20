@@ -1,29 +1,24 @@
 import { defineMiddleware } from 'astro:middleware';
 import { Effect } from 'effect';
-import { administrator } from '@/auth/admin.ts';
-import { Automation, applicationLayer } from '@/automation/service.ts';
+import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
 import { re2 } from '@/kernel/text/re2.ts';
-import { bindings } from '@/server/bindings.ts';
+import type { ConfigurationError } from '@/server/bindings.ts';
+import { dashboardSession, executionsDashboard } from '@/server/dashboard.ts';
 import { failure } from '@/server/failure.ts';
-import { dashboardPaths } from '@/server/sections.ts';
+import { dashboardPaths, sectionPages } from '@/server/sections.ts';
 
 export const onRequest = defineMiddleware(async (context, next) => {
-	const dashboard = dashboardPaths.has(context.url.pathname.replace(re2(/\/$/), '') || '/');
+	const path = context.url.pathname.replace(re2(/\/$/), '') || '/';
+	const dashboard = dashboardPaths.has(path);
+	let response: Response | undefined;
 	if (dashboard) {
-		const refused = await Effect.runPromise(
-			bindings.pipe(
-				Effect.flatMap(env =>
-					Effect.flatMap(Automation, service => administrator(context.request, env, service.authentication)).pipe(
-						Effect.provide(applicationLayer(env)),
-					)
-				),
-				Effect.flatMap(actor =>
-					Effect.sync(() => {
-						context.locals.actor = actor;
-					})
-				),
-				Effect.as(undefined),
+		const page: Effect.Effect<Response | undefined, DomainError | ConfigurationError> =
+			path === sectionPages.executions.path && context.request.method === 'GET'
+				? executionsDashboard(context, next)
+				: dashboardSession(context).pipe(Effect.as(undefined));
+		response = await Effect.runPromise(
+			page.pipe(
 				Effect.catchTag('DomainError', error =>
 					error.problem.code === 'unauthenticated'
 						? Effect.succeed(context.redirect(
@@ -35,9 +30,9 @@ export const onRequest = defineMiddleware(async (context, next) => {
 			),
 			{ signal: context.request.signal },
 		);
-		if (refused) return refused;
+		if (response?.status === 302) return response;
 	}
-	let response = await next();
+	response ??= await next();
 	if (
 		response.status === 404 && context.request.method === 'GET'
 		&& context.request.headers.get('Accept')?.includes('text/html')

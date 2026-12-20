@@ -1,4 +1,4 @@
-import { Effect, Semaphore } from 'effect';
+import { Clock, Effect } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { GitHubStatusPageOutage, GitHubStatusPagePolicy } from '@/github/status.ts';
@@ -23,29 +23,22 @@ interface Snapshot {
 	readonly outage: GitHubStatusPageOutage | undefined;
 }
 
+// Worker requests own their I/O. A canceled request may never release a shared
+// permit, so share only completed checks and let concurrent cold reads proceed.
 const snapshots = new WeakMap<Fetcher, Snapshot>();
-const refreshing = Semaphore.makeUnsafe(1);
 
 export function knownOutage(transport: Fetcher): GitHubStatusPageOutage | undefined {
 	return snapshots.get(transport)?.outage;
 }
 
-export const refreshOutage: Effect.Effect<void, DomainError, Automation> = Semaphore.withPermit(
-	refreshing,
-	Effect.flatMap(Automation, ({ dependencies: { transport } }) =>
-		Effect.clockWith(clock => {
-			const latest = snapshots.get(transport);
-			return latest && clock.currentTimeMillisUnsafe() - latest.at < 60_000
-				? Effect.void
-				: fetchGitHubStatusPageOutage(transport, beepboopGitHubStatusPolicy).pipe(
-					Effect.flatMap(outage =>
-						Effect.sync(() => {
-							snapshots.set(transport, { at: clock.currentTimeMillisUnsafe(), outage });
-						})
-					),
-				);
-		})),
-);
+export const refreshOutage: Effect.Effect<void, DomainError, Automation> = Effect.gen(function*() {
+	const { dependencies: { transport } } = yield* Automation;
+	const clock = yield* Clock.Clock;
+	const latest = snapshots.get(transport);
+	if (latest && clock.currentTimeMillisUnsafe() - latest.at < 60_000) return;
+	const outage = yield* fetchGitHubStatusPageOutage(transport, beepboopGitHubStatusPolicy);
+	if (snapshots.get(transport) === latest) snapshots.set(transport, { at: clock.currentTimeMillisUnsafe(), outage });
+});
 
 export const githubOutage: Effect.Effect<GitHubStatusPageOutage | undefined, DomainError, Automation> = Effect.flatMap(
 	Automation,
