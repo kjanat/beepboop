@@ -13,6 +13,7 @@ import { bearer } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { releasesOf } from '@root/test/support/releases.ts';
 import {
+	dispatchedPublishWorkflow,
 	editableConfiguration,
 	npmManifest,
 	passChecks,
@@ -1639,6 +1640,7 @@ test.each([
 	{ changelog: 'changed with a source file while dispatching', movesDuringDispatch: true, unrelated: true },
 ])('automatically reconciles the managed changelog $changelog', async scenario => {
 	const { movesDuringDispatch, unrelated, unmergedPreparation, throttled } = scenario;
+	const downstream = movesDuringDispatch && !unrelated;
 	const repository = await cliStarts();
 	const runs = () => repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml');
 	const api = bearer(world, token);
@@ -1653,6 +1655,7 @@ test.each([
 	config.streams.main.versionFiles = [{ path, format: 'keep-a-changelog' }];
 	config.streams.main.release.workflow.publications = ['pkg:npm/widget', 'github-release:octo/widget'];
 	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v' };
+	if (downstream) config.streams.main.workflows = { mirror: { file: 'mirror.yml', needs: ['release'], publications: [] } };
 	const unprepared = `\
 # Changelog
 
@@ -1672,6 +1675,10 @@ test.each([
 	const configured = world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify(config),
 		[path]: original,
+		...(downstream ? {
+			'.github/workflows/mirror.yml': dispatchedPublishWorkflow('Mirror', 'main', 'begin', '')
+				.replace('operation: release', 'operation: mirror'),
+		} : {}),
 	}, 'Manage the changelog');
 	passChecks(repository, configured.sha);
 	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
@@ -1699,7 +1706,7 @@ test.each([
 		await world.wait(16_000);
 	};
 	await fail();
-	if (movesDuringDispatch && !unrelated) {
+	if (downstream) {
 		expect((await api('/api/executions/recover', { id, recovery: 'retry' })).status).toBe(200);
 		expect(firstRun.attempt).toBe(2);
 		await fail();
@@ -1844,6 +1851,17 @@ test.each([
 	expect(repository.releases.filter(entry => entry.tag === 'v1.0.1')).toEqual([
 		expect.objectContaining({ draft: false, target: corrected }),
 	]);
+	const mirror = defined(repository.runs.find(entry => entry.path === '.github/workflows/mirror.yml'));
+	expect(mirror.headSha).toBe(corrected);
+	const mirrorId = defined(mirror.inputs.beepboop_execution_id);
+	mirror.status = 'in_progress';
+	const mirrored = await begin(world, runIdentity(repository, mirror, 'mirror.yml'), mirrorId, 'main', 'mirror');
+	expect(JSON.parse(mirrored.outputs.context ?? '{}')).toMatchObject({ id: mirrorId, sourceSha: stale.sha });
+	mirror.status = 'completed';
+	mirror.conclusion = 'success';
+	await world.workflowRun(repository, mirror, 'success', 'workflow_dispatch');
+	await world.wait(16_000);
+	expect((await world.coordinator(repository).execution(executionIdentifier.make(mirrorId)))?.state).toBe('succeeded');
 }, 60_000);
 
 test('release help explains the flow, and the command list keeps the one-line description', async () => {

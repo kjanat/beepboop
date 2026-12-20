@@ -12,6 +12,7 @@ import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { releasePaths } from '@/release/domain/version.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
@@ -81,9 +82,13 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				if (sha === execution.sourceSha) return true;
 				if (execution.trigger.kind !== 'observed' && !execution.currentWorkflow) {
 					const all = yield* executions.all;
+					const sameRelease = (other: Execution) =>
+						other.stream === execution.stream && other.version === execution.version && sameReleaseEvent(other, execution);
 					let releaseExecution = execution.operation === releaseOperation
 						? execution
-						: all.find(other => other.operation === releaseOperation && other.dependencies.includes(execution.id));
+						: all.find(other =>
+							other.operation === releaseOperation && other.dependencies.includes(execution.id) && sameRelease(other)
+						);
 					const pending = [...execution.dependencies];
 					const visited = new Set<string>();
 					while (!releaseExecution && pending.length) {
@@ -91,11 +96,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						if (id === undefined || visited.has(id)) continue;
 						visited.add(id);
 						const dependency = all.find(other => other.id === id);
-						if (
-							dependency?.state !== 'succeeded' || dependency.sourceSha !== execution.sourceSha
-							|| dependency.configurationSha !== execution.configurationSha
-							|| dependency.stream !== execution.stream || dependency.version !== execution.version
-						) continue;
+						if (dependency?.state !== 'succeeded' || !sameRelease(dependency)) continue;
 						if (dependency.operation === releaseOperation) releaseExecution = dependency;
 						else pending.push(...dependency.dependencies);
 					}
