@@ -308,8 +308,7 @@ export const workflowEndpoints = {
 			const id = 'executionId' in input
 				? input.executionId
 				: yield* observed(context, input.stream, input.operation, input.version);
-			const execution = yield* owned(context, id);
-			if (execution.operation === releaseOperation) yield* context.service.prepareJsr(execution);
+			yield* owned(context, id);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			// Wait outside the coordinator lock so the parent can report and finish. Only
 			// repeat registration, which revalidates the run and reconciles the dependency.
@@ -323,6 +322,10 @@ export const workflowEndpoints = {
 				deadline,
 				context.startedAt + timing.observationMs,
 			);
+			if (registered.state === 'cancelled' && registered.changelogPreparationId) {
+				return { kind: 'changelog-repair' as const, changelogPreparationId: registered.changelogPreparationId };
+			}
+			if (registered.operation === releaseOperation) yield* context.service.prepareJsr(registered);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			const annotations = warnings.map(entry => ({
 				file: entry.code === 'deprecated-begin-operation' && entry.subject?.kind === 'file'

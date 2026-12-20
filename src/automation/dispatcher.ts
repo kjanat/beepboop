@@ -8,7 +8,9 @@ import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import { beepboopActor } from '@/domain/audit.ts';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import { runningStates, statesAwaitingTheDispatchedWorkflowRun } from '@/domain/execution-state-groups.ts';
+import type { Edit } from '@/domain/inventory.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
@@ -17,6 +19,7 @@ import { releaseOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
+import { compareCommits } from '@/github/commit-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import type { GitHubRunResult } from '@/github/run-state.ts';
 import { classifyRun } from '@/github/run-state.ts';
@@ -83,6 +86,11 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 		publications: Publication[],
 		cause: RedispatchCause,
 	) => Effect.Effect<void, DomainError>;
+	readonly repairMovedChangelog: (
+		execution: Execution,
+		source: string,
+		token: string,
+	) => Effect.Effect<ExecutionId | undefined, DomainError>;
 }>()('beepboop/automation/Dispatcher') {
 	static readonly layer = Layer.effect(
 		Dispatcher,
@@ -96,6 +104,88 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			const ledgers = yield* LedgerStore;
 			const planner = yield* AlarmPlanner;
 			const recheck = yield* PublicationRecheck;
+			const prepareChangelogRepair = Effect.fnUntraced(function*(
+				execution: Execution,
+				sourceSha: string,
+				repair: { readonly edits: Edit[]; readonly invalid?: true },
+				expectedBranch?: string,
+			) {
+				if (
+					repair.invalid || !repair.edits.length || execution.operation !== releaseOperation || execution.releaseSet
+					|| !execution.version
+				) return undefined;
+				if (execution.releaseCancelledBy || (yield* executions.releaseStopped(execution))) return undefined;
+				const current = yield* store.repositories.get(execution.repositoryId);
+				if (
+					!current || (current.sha !== sourceSha && (!expectedBranch || current.sha !== execution.sourceSha))
+					|| (expectedBranch && current.defaultBranch !== expectedBranch)
+					|| !structurallyEqual(
+						current.configuration?.streams[execution.stream],
+						execution.configuration.streams[execution.stream],
+					)
+				) return undefined;
+				const repository = yield* requireReady(current);
+				const preparation = yield* createManagedPreparation(
+					{ ...repository, sha: sourceSha },
+					execution.stream,
+					{
+						_tag: 'Release',
+						sourceSha,
+						version: execution.version,
+						edits: repair.edits,
+						diagnostics: [],
+						packages: [],
+						requiresPreparation: false,
+					},
+					{ via: 'changelog-repair', actor: execution.started?.actor ?? execution.initiatedBy ?? beepboopActor },
+				);
+				const prior = yield* executions.stored(preparation.id);
+				const now = yield* Clock.currentTimeMillis;
+				const retired = inState({
+					...execution,
+					changelogPreparationId: preparation.id,
+					reason: 'Changelog reconciliation queued',
+					updatedAt: now,
+				}, 'cancelled');
+				yield* executions.commit(
+					[
+						{ entity: 'execution', id: retired.id, repositoryId: retired.repositoryId, value: retired },
+						...prior
+							? []
+							: [{
+								entity: 'execution' as const,
+								id: preparation.id,
+								repositoryId: preparation.repositoryId,
+								value: preparation,
+							}],
+					],
+					[yield* planner.reconcileWrite(now)],
+				);
+				return preparation.id;
+			});
+			const repairMovedChangelog = Effect.fnUntraced(function*(execution: Execution, source: string, token: string) {
+				if (
+					execution.trigger.kind !== 'release' || execution.operation !== releaseOperation || execution.releaseSet
+					|| !execution.version || execution.recoveryTag || execution.attempts !== 1 || execution.workflowSha
+					|| execution.artifacts.length
+					|| execution.publications.some(publication => publication.outcome === 'succeeded')
+				) return undefined;
+				const rules = execution.configuration.streams[execution.stream]?.versionFiles;
+				if (!rules?.some(rule => rule.format === 'keep-a-changelog')) return undefined;
+				const head = yield* commits.head(execution, token);
+				if (!head || head.tag || head.sha !== source) return undefined;
+				const comparison = yield* compareCommits(gateway, execution.repository, execution.sourceSha, source, token);
+				if (
+					comparison.status !== 'ahead' || !comparison.files.length || comparison.files.length >= 300
+					|| comparison.files.some(file =>
+						file.previous_filename !== undefined
+						|| !rules.some(rule => rule.format === 'keep-a-changelog' && rule.path === file.filename)
+					)
+				) return undefined;
+				const repair = yield* commits.changelogRepair({ ...execution, sourceSha: source }, token);
+				if (!comparison.files.every(file => repair.edits.some(edit => edit.path === file.filename))) return undefined;
+				return yield* prepareChangelogRepair(execution, source, repair, head.ref);
+			});
 
 			const redispatch = Effect.fnUntraced(function*(
 				execution: Execution,
@@ -310,41 +400,9 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				}
 				const repair = yield* commits.changelogRepair(execution, token);
 				if (repair.reason) {
-					const current = yield* store.repositories.get(execution.repositoryId);
-					if (
-						repair.invalid || execution.operation !== releaseOperation || execution.releaseSet || !execution.version
-						|| !current || current.sha !== execution.sourceSha
-						|| !structurallyEqual(
-							current.configuration?.streams[execution.stream],
-							execution.configuration.streams[execution.stream],
-						)
-					) {
+					if (!(yield* prepareChangelogRepair(execution, execution.sourceSha, repair))) {
 						yield* executions.put(inState({ ...execution, reason: repair.reason }, 'failed'));
-						return;
 					}
-					const repository = yield* requireReady(current);
-					const preparation = yield* createManagedPreparation(
-						repository,
-						execution.stream,
-						{
-							_tag: 'Release',
-							sourceSha: execution.sourceSha,
-							version: execution.version,
-							edits: repair.edits,
-							diagnostics: [],
-							packages: [],
-							requiresPreparation: false,
-						},
-						{ via: 'changelog-repair', actor: execution.started?.actor ?? execution.initiatedBy ?? beepboopActor },
-					);
-					if (!(yield* executions.stored(preparation.id))) yield* executions.put(preparation);
-					yield* executions.put(
-						inState(
-							{ ...execution, changelogPreparationId: preparation.id, reason: 'Changelog reconciliation queued' },
-							'cancelled',
-						),
-					);
-					yield* planner.requestReconcile(clock.currentTimeMillisUnsafe());
 					return;
 				}
 				const resolved: Execution = { ...execution, resolvedInputs: yield* resolveInputs(execution, all) };
@@ -381,6 +439,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			});
 
 			return Dispatcher.of({
+				repairMovedChangelog,
 				dispatch: (execution, all, active, busy) =>
 					dispatch(execution, all, active, busy).pipe(
 						recover(error =>

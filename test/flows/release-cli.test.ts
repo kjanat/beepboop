@@ -1634,8 +1634,14 @@ test.each([
 	{ changelog: 'rotated during preparation', alreadyPrepared: false, movesDuringDispatch: false },
 	{ changelog: 'already on the target version during preparation', alreadyPrepared: true, movesDuringDispatch: false },
 	{ changelog: 'changed again while GitHub dispatches', alreadyPrepared: true, movesDuringDispatch: true },
+	{
+		changelog: 'changed with a source file while dispatching',
+		alreadyPrepared: true,
+		movesDuringDispatch: true,
+		unrelated: true,
+	},
 ])('automatically reconciles the managed changelog $changelog', async scenario => {
-	const { alreadyPrepared, movesDuringDispatch } = scenario;
+	const { alreadyPrepared, movesDuringDispatch, unrelated } = scenario;
 	const repository = await cliStarts();
 	const path = 'CHANGELOG.md';
 	const configuration = world.github.file(repository, '.github/beepboop.json', world.github.head(repository));
@@ -1732,7 +1738,8 @@ test.each([
 				&& pathName.endsWith('/actions/workflows/publish.yml/dispatches')
 			) {
 				moved = world.github.push(repository, {
-					[path]: expected.replace('## [Unreleased]', '## [Unreleased]\n\n- Late fix'),
+					[path]: expected.replace('## [Unreleased]', '## [Unreleased]\n\n### Fixed\n\n- Late fix'),
+					...(unrelated ? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' } : {}),
 				}, 'Add notes while GitHub resolves the dispatch branch').sha;
 			}
 			return world.github.handle(request);
@@ -1749,12 +1756,38 @@ test.each([
 		movedRun.status = 'in_progress';
 		const identity = runIdentity(repository, movedRun, 'publish.yml');
 		const workflow = bearer(world, await world.runToken(identity));
-		const result = await workflow('/api/workflow/begin', { executionId: release.id });
-		expect(result.status).toBe(422);
-		expect(result.body).toMatchObject({
-			error: `The run is at ${moved.slice(0, 12)} but this execution releases ${corrected.slice(0, 12)}`,
-		});
-		expect((await world.coordinator(repository).execution(release.id))?.workflowSha).toBeUndefined();
+		const beginMoved = () => workflow('/api/workflow/begin', { executionId: release.id });
+		const result = await beginMoved();
+		const retired = await world.coordinator(repository).execution(release.id);
+		expect(retired?.workflowSha).toBeUndefined();
+		if (unrelated) {
+			expect(result.status).toBe(422);
+			expect(retired?.changelogPreparationId).toBeUndefined();
+			expect(world.github.head(repository)).toBe(moved);
+			return;
+		}
+		expect(result.status).toBe(200);
+		expect(retired?.state).toBe('cancelled');
+		expect(retired?.changelogPreparationId).toBeDefined();
+		expect(result.body).toEqual({ kind: 'changelog-repair', changelogPreparationId: retired?.changelogPreparationId });
+		expect((await beginMoved()).body).toEqual(result.body);
+
+		await world.wait(16_000);
+		const final = world.github.head(repository);
+		expect(final).not.toBe(moved);
+		expect(world.github.file(repository, path, final)).toBe(
+			expected.replace('- Second fix', '- Second fix\n\n- Late fix'),
+		);
+		await push(final);
+		const continued = (await releaseExecutions()).find(entry => entry.sourceSha === final);
+		const finalRun = repository.runs.find(entry => entry.headSha === final);
+		if (!continued || !finalRun) throw new Error('Expected the corrected release to dispatch');
+		expect(continued.started?.preparationId).toBe(retired?.changelogPreparationId);
+		finalRun.status = 'in_progress';
+		const finalWorkflow = bearer(world, await world.runToken(runIdentity(repository, finalRun, 'publish.yml')));
+		const registered = await finalWorkflow('/api/workflow/begin', { executionId: continued.id });
+		expect(registered.status).toBe(200);
+		expect(registered.body).toMatchObject({ id: continued.id, sourceSha: final });
 		return;
 	}
 	await push(corrected);

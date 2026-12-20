@@ -15,6 +15,7 @@ import {
 	securityProof,
 	streamGates,
 	workflowBeginView,
+	workflowChangelogRepair,
 } from '@/contract/views.ts';
 import { changesResponse } from '@/domain/change-feed.ts';
 import {
@@ -673,7 +674,7 @@ export const routes = {
 				version: Schema.optional(text),
 			}),
 		]),
-		response: workflowBeginView,
+		response: Schema.Union([workflowBeginView, workflowChangelogRepair]),
 	}),
 	workflowPrepared: route({
 		method: 'POST',

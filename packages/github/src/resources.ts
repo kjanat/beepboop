@@ -76,7 +76,7 @@ export const comparisonSchema = mutableStruct({
 	commits: mutableArray(
 		mutableStruct({ sha: shaSchema, author: Schema.NullOr(identified), commit: mutableStruct({ verification }) }),
 	),
-	files: mutableArray(mutableStruct({ filename: Schema.String })),
+	files: mutableArray(mutableStruct({ filename: Schema.String, previous_filename: Schema.optional(Schema.String) })),
 });
 export const pullSchema = mutableStruct({
 	number: countSchema,
