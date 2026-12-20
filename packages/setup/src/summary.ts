@@ -14,7 +14,9 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { dependencyStages } from '@/kernel/collections/dependency-stages.ts';
 import { listed } from '@/kernel/text/listing.ts';
 import { re2 } from '@/kernel/text/re2.ts';
+import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import { usesPublishLedger } from '@/setup/editing/commands.ts';
+import credentialCommands from './credential-commands.json';
 
 type Stream = SetupChoices['streams'][number];
 
@@ -74,6 +76,26 @@ export function registryTokens(credentials: Record<string, string> | undefined, 
 }
 
 const validRequest = Schema.is(CredentialRequest);
+const shellWord = re2(/^[\w@./:-]+$/);
+
+type CredentialCommands = typeof credentialCommands.commands;
+
+function credentialCommand<Name extends keyof CredentialCommands>(
+	name: Name,
+	options: Partial<Record<keyof CredentialCommands[Name]['flags'], string>>,
+	args: Readonly<Record<string, string>>,
+): string {
+	const command = credentialCommands.commands[name];
+	const flags: Readonly<Record<string, string>> = command.flags;
+	const optionWords = Object.entries(options).flatMap(([key, value]) => {
+		const spelling = flags[key];
+		if (spelling === undefined || typeof value !== 'string') throw new Error(`Invalid ${command.name} flag ${key}`);
+		return [spelling, value];
+	});
+	const positionals = command.args.flatMap(name => args[name] === undefined ? [] : [args[name]]);
+	return [credentialCommands.name, credentialCommands.namespace, command.name, ...optionWords, '--', ...positionals]
+		.map(word => shellWord.test(word) ? word : shellQuote(word)).join(' ');
+}
 
 function firstPublication(
 	offer: BootstrapOffer,
@@ -98,7 +120,7 @@ function firstPublication(
 	if (!offer.stored || packages.length > 1) {
 		const store = offer.stored ? `${approval} Alternatively, store` : 'Store';
 		steps.push(
-			`${store} a separate write token for each package with \`${storeCommand} --package-access write --packages NAME\`.`,
+			`${store} a separate write token for each package with \`${storeCommand}\`.`,
 		);
 	}
 	steps.push('Run the grant commands below before publishing and revoke those grants afterwards.');
@@ -107,8 +129,6 @@ function firstPublication(
 
 export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { defaultBranch: string }): string[] {
 	const steps: string[] = [];
-	// The server can publish these instructions before operators upgrade their CLI.
-	const credentials = pullRequest ? 'beepboop secrets' : 'beepboop credentials';
 	for (const stream of plan.choices.streams) {
 		for (const { workflow, packages } of generatedPublishers(stream, plan)) {
 			const managers = (['npm', 'cargo'] as const).filter(manager => packages.some(pkg => pkg?.manager === manager));
@@ -117,9 +137,10 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 			for (const manager of managers) {
 				const tokens = registryTokens(workflow.credentials, manager);
 				const registry = registryLabel(manager);
-				const grant = `${credentials} grant --stream ${stream.name} --operation ${workflow.name}`;
+				const grant = { stream: stream.name, operation: workflow.name };
+				const repository = plan.repository;
 				if (tokens.length) {
-					for (const token of tokens) grants.add(`${grant} -- ${plan.repository} ${token}`);
+					for (const alias of tokens) grants.add(credentialCommand('grant', grant, { repository, alias }));
 					continue;
 				}
 				const offer = plan.bootstrapOffers?.find(entry =>
@@ -127,17 +148,19 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 				);
 				if (offer) {
 					const names = listed(offer.packages.map(name => `\`${name}\``));
-					const registryOption = pullRequest ? `--ecosystem ${manager}` : `--registry ${registry}`;
-					const publicationOption = pullRequest ? `--bootstrap ${manager}` : `--first-publication ${registry}`;
 					const { instruction, targets } = firstPublication(
 						offer,
 						stream.bootstrap,
-						`${credentials} set ALIAS ${registryOption}`,
+						credentialCommand('set', { registry, 'package-access': 'write', packages: 'NAME' }, { alias: 'ALIAS' }),
 					);
 					steps.push(`${registry} has no publication for ${names}. ${instruction}`);
 					for (const name of targets ?? []) {
 						grants.add(
-							`${grant} ${publicationOption} --package ${name} --workflow ${workflow.file} -- ${plan.repository}`,
+							credentialCommand(
+								'grant',
+								{ ...grant, 'first-publication': registry, package: name, workflow: workflow.file },
+								{ repository },
+							),
 						);
 					}
 				}

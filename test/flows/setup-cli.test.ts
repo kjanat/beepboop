@@ -1,9 +1,7 @@
 import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { FlagDefinition, PromptEngine, ResolvedPromptConfig } from '@kjanat/dreamcli';
-import { createCommandSchema, parse as parseArgv, resolve as resolveArgv } from '@kjanat/dreamcli';
-import publishedGrantHelp from '@root/test/fixtures/cli/beepboop-1.3.0-grant.json';
+import type { PromptEngine, ResolvedPromptConfig } from '@kjanat/dreamcli';
 import { gitOutput } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { defined } from '@root/test/support/defined.ts';
@@ -64,30 +62,6 @@ beforeEach(async () => {
 const run = (args: string[], answers?: unknown[]) => runCli(['repositories', ...args], answers);
 
 const proposalPrompt = 'Setup plan';
-
-// The fixture is the secrets grant definition from the published binary's --help --json.
-async function inspectPublishedGrant(argv: string[]) {
-	const [group, command, ...options] = argv;
-	const namespace = defined(publishedGrantHelp.commands.find(entry => entry.name === group));
-	const definition = defined(namespace.commands.find(entry => entry.name === command));
-	const schema = createCommandSchema({
-		name: definition.name,
-		args: definition.args.map(({ name, presence }) => ({
-			name,
-			schema: { kind: 'string', presence: presence === 'required' ? 'required' : 'optional' },
-		})),
-		flags: Object.fromEntries(
-			Object.entries(definition.flags).map(([name, value]): [string, FlagDefinition] => [
-				name,
-				'enumValues' in value
-					? { kind: 'enum', enumValues: value.enumValues }
-					// The exported custom flags consume a string. The current CLI checks their values below.
-					: { kind: value.kind === 'boolean' ? 'boolean' : 'string' },
-			]),
-		),
-	});
-	return resolveArgv(schema, parseArgv(schema, options), { env: {} });
-}
 
 function defaults(
 	overrides: Record<string, string> = {},
@@ -340,9 +314,12 @@ test('adopt enrolls a repository, reviews generated files and only opens a PR af
 	const pullBody = defined(repository.pulls[0]?.body);
 	const publishedGrant = defined(/```sh\n(beepboop [^\n]+)\n```/.exec(pullBody)?.[1]);
 	const publishedArgv = publishedGrant.split(' ').slice(1);
-	expect(await inspectPublishedGrant(publishedArgv)).toMatchObject({
+	expect(publishedGrant).toBe(previewGrant);
+	expect(await app.inspect(publishedArgv, { env: {} })).toMatchObject({
+		kind: 'match',
+		path: ['credentials', 'grant'],
 		...grantTarget,
-		flags: { ...grantTarget.flags, bootstrap: 'npm' },
+		flags: { ...grantTarget.flags, 'first-publication': 'npm' },
 	});
 	expect(world.github.resolve(repository, initialSetupBranch).message).toContain(
 		`Co-authored-by: ${ownerLogin} <${ownerId}+${ownerLogin}@users.noreply.github.com>`,
@@ -377,7 +354,7 @@ test('adopt only offers stored first-publication aliases for confirmed missing p
 	expect(accepted.stdout.join('')).toContain('select first publication with `npm-token` in setup');
 	expect(accepted.stdout.join('')).not.toContain('beepboop credentials grant');
 	expect(repository.pulls[0]?.body).toContain('grants `npm-token` to `main/release` for first publication only');
-	expect(repository.pulls[0]?.body).not.toContain('beepboop secrets grant');
+	expect(repository.pulls[0]?.body).not.toContain('beepboop credentials grant');
 	expect(world.github.file(repository, '.github/beepboop.json', initialSetupBranch)).not.toContain('npm-token');
 });
 
