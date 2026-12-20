@@ -52,9 +52,10 @@ await main(Effect.scoped(Effect.gen(function*() {
 		'release help omits optional version or release controls',
 	);
 	for (const command of ['adopt', 'setup']) {
+		const help = yield* capture([binary, 'repositories', command, '--help'], { cwd: temporary });
 		yield* expect(
-			re2(/--plan/).test(yield* capture([binary, 'repositories', command, '--help'], { cwd: temporary })),
-			`repositories ${command} help omits reviewed-plan application`,
+			help.includes('--setup-plan') && help.includes('--apply'),
+			`repositories ${command} help omits --setup-plan or --apply`,
 		);
 	}
 	yield* expect(
