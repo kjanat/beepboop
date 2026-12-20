@@ -30,7 +30,7 @@ Please if you see that tests can be faster, proactively clean them up so they ru
 
 ## Vocabulary
 
-Use the established terminology in Beepboop's code and user interface.
+Name things with the terms in `docs/ubiquitous-language.md`.
 
 ## Compatibility
 

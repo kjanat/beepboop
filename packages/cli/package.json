@@ -21,7 +21,8 @@
 	},
 	"files": [
 		"cli.js",
-		"mod.ts"
+		"mod.ts",
+		"README.md"
 	],
 	"dependencies": {
 		"@kjanat/dreamcli": "^5.9.0",
