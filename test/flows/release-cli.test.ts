@@ -1882,8 +1882,6 @@ test('a release of a stream that publishes on merge starts anyway and asks to st
 
 test('release output carries color and links in a terminal and the same text without them', async () => {
 	const repository = await cliStarts();
-	const normalized = (lines: readonly string[]) =>
-		lines.join('').replace(/(?<![0-9a-f])[0-9a-f]{12,64}(?![0-9a-f])/g, '<id>');
 	releaseRun(repository);
 	const colored = await app.execute(['release', 'patch', '--repository', repository.name, '--yes'], {
 		isTTY: true,
@@ -1891,7 +1889,12 @@ test('release output carries color and links in a terminal and the same text wit
 		env: {},
 	});
 	expect([colored.exitCode, colored.stderr.join('')]).toEqual([0, '']);
-	const text = normalized(colored.stdout);
+	const output = colored.stdout.join('');
+	const run = repository.runs.at(-1);
+	if (!run) throw new Error('The release dispatched no run');
+	expect(output).toContain(`\u001b]8;;https://github.com/octo/widget/actions/runs/${run.id}`);
+	const text = output.replace(/(?<![0-9a-f])[0-9a-f]{12,64}(?![0-9a-f])/g, '<id>')
+		.replaceAll(new RegExp(`\\b${run.id}\\b`, 'g'), '<run>');
 	expect(text).toContain('\u001b[');
 	expect(text).toContain('\u001b]8;;https://github.com/octo/widget/actions/runs/');
 	expect(text).toMatchSnapshot('colored');
