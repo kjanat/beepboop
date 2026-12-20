@@ -1591,8 +1591,8 @@ test('a stop between planning and enqueue still lets the next stream start', asy
 	const coordinator = world.coordinators.instance(String(repository.id));
 	const scope = versionScope(repository.id, defaultStreamName, '1.1.0');
 	const check = coordinator.object.releaseStopped.bind(coordinator.object);
-	const checked = spyOn(coordinator.object, 'releaseStopped').mockImplementation(async (id, stream, version) => {
-		const stopped = await check(id, stream, version);
+	spyOn(coordinator.object, 'releaseStopped').mockImplementation(async (id, stream, version, head) => {
+		const stopped = await check(id, stream, version, head);
 		if (stream === defaultStreamName && !stopped) {
 			await coordinator.storage.put(`release-stopped:${scope}`, [{ owner: scope, events: [] }]);
 		}
@@ -1605,7 +1605,7 @@ test('a stop between planning and enqueue still lets the next stream start', asy
 	passChecks(repository, merged.sha);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
-	expect(checked).toHaveBeenCalledWith(repository.id, defaultStreamName, '1.1.0');
+	expect(await check(repository.id, defaultStreamName, '1.1.0')).toBe(true);
 	expect((await releaseExecutions(api)).map(run => run.stream)).toEqual([streamName('cli')]);
 });
 
