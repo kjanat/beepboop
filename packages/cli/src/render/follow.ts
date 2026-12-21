@@ -1,10 +1,16 @@
-import type { Ask, CLIError, Out, ProgressHandle } from '@kjanat/dreamcli';
+import type { Ask, CLIError, Out } from '@kjanat/dreamcli';
 import { Clock, Duration, Effect } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
-import type { Look, State } from '@/cli/render/look.ts';
-import { line, lookOf, registryOf, section, table } from '@/cli/render/look.ts';
+import { githubUrl, line, releaseLookOf } from '@/cli/render/look.ts';
 import { prompted, unprompted } from '@/cli/render/output.ts';
-import { buildState, publicationLookState } from '@/cli/render/states.ts';
+import {
+	binaryStatus,
+	jobProgress,
+	liveStatus,
+	releaseReport,
+	runLink,
+	workflowLink,
+} from '@/cli/render/release-progress.ts';
 import { routes } from '@/contract/routes.ts';
 import type { BinaryProgress, ExecutionView } from '@/contract/views.ts';
 import { retiredStates, undispatchedStates } from '@/contract/views.ts';
@@ -23,103 +29,36 @@ export interface Followed {
 	defaultBranch?: string;
 	stream: StreamName;
 	version: string;
-	execution: { id: string };
+	execution: Pick<ExecutionView, 'id' | 'sourceSha' | 'workflowFile'>;
 	bumped: boolean;
 	releaseExecution?: string;
 }
 
-function links(out: Out, look: Look, execution: ExecutionView): void {
-	if (execution.runUrl) line(out, `GitHub workflow run: ${look.link(execution.runUrl)}`);
-	if (execution.releaseUrl) line(out, `GitHub release: ${look.link(execution.releaseUrl)}`);
+function publicationFor(rows: ExecutionView[], preparation: ExecutionView | undefined, followed: Followed) {
+	const releases = rows.filter(row => row.operation === releaseOperation);
+	const linked = releases.find(row => row.started?.preparationId === followed.execution.id);
+	if (linked) return linked;
+	// Older direct commits have no preparation ID. A PR merge can replace the original SHA.
+	const result = preparation?.preparationResult;
+	if (result?.kind !== 'via-direct-commit') return undefined;
+	const sameCommit = releases.filter(row => !row.started?.preparationId && row.sourceSha === result.head);
+	return sameCommit.find(row => row.approvedBy === startApprover || row.started)
+		?? sameCommit.find(row => row.state !== 'cancelled');
 }
 
-function publicationRows(look: Look, execution: ExecutionView) {
-	return execution.publications.map(publication => {
-		const state = publicationLookState(publication.outcome);
-		return {
-			package: look.pkg(publication.name),
-			registry: registryOf(publication.manager),
-			version: look.version(publication.version),
-			state: `${look.mark(state)} ${look.state(state, publication.outcome)}`,
-		};
-	});
+function snapshot(client: Client, followed: Followed, releaseId: string | undefined) {
+	const { repository, repositoryId, stream, version } = followed;
+	return client.call(routes.executionsList, { repository, stream, version }).pipe(Effect.map(listed => {
+		const rows = listed.filter(row => row.repositoryId === repositoryId && row.stream === stream);
+		const preparation = rows.find(row => row.id === followed.execution.id);
+		const release = releaseId === undefined
+			? publicationFor(rows, preparation, followed)
+			: rows.find(row => row.id === releaseId && row.operation === releaseOperation);
+		return { preparation, release };
+	}));
 }
 
-interface Phase {
-	label: string;
-	total: number;
-	done: number;
-	complete: boolean;
-	failed: boolean;
-	summary: string;
-}
-
-function phases(releaseExecution: ExecutionView, binaries: BinaryProgress, finished: boolean): Phase[] {
-	const legs = binaries.legs;
-	const ended = legs.filter(leg => leg.status === 'completed' || buildState(leg) !== 'waiting').length;
-	const broken = legs.filter(leg => buildState(leg) === 'failed').length;
-	const total = releaseExecution.requiredPublications || releaseExecution.publications.length;
-	const published = releaseExecution.publications.filter(publication => publication.outcome === 'succeeded').length;
-	const uploaded = binaries.assets.filter(asset => asset.uploaded).length;
-	return [
-		...(legs.length
-			? [{
-				label: 'Building binaries',
-				total: legs.length,
-				done: ended,
-				complete: ended === legs.length,
-				failed: broken > 0,
-				summary: broken ? `${broken} of ${legs.length} builds failed` : `Built ${legs.length} binaries`,
-			}]
-			: []),
-		{
-			label: 'Publishing',
-			total,
-			done: published,
-			complete: finished || (total > 0 && published >= total),
-			failed: false,
-			summary: `Published ${published} of ${total}`,
-		},
-		...(binaries.assets.length
-			? [{
-				label: 'Uploading assets',
-				total: binaries.assets.length,
-				done: uploaded,
-				complete: finished || uploaded === binaries.assets.length,
-				failed: false,
-				summary: `Uploaded ${uploaded} of ${binaries.assets.length} assets`,
-			}]
-			: []),
-	];
-}
-
-function binaryRows(look: Look, binaries: BinaryProgress) {
-	return binaries.legs.map(leg => {
-		const kind = leg.kind ?? leg.state;
-		const built = buildState(leg);
-		const asset = binaries.assets.find(entry => entry.build === leg.build && entry.target === leg.target);
-		const upload: State = asset?.uploaded ? 'published' : 'waiting';
-		return {
-			binary: look.pkg(leg.build),
-			target: leg.target,
-			build: `${look.mark(built)} ${look.state(built, kind)}`,
-			asset: asset?.name ?? '',
-			upload: `${look.mark(upload)} ${look.state(upload, asset?.uploaded ? 'uploaded' : 'waiting')}`,
-		};
-	});
-}
-
-function snapshot(client: Client, followed: Followed): Effect.Effect<ExecutionView[], CLIError> {
-	return client.call(routes.executionsList, {
-		repository: followed.repository,
-		stream: followed.stream,
-		version: followed.version,
-	}).pipe(
-		Effect.map(rows =>
-			rows.filter(row => row.repositoryId === followed.repositoryId && row.stream === followed.stream)
-		),
-	);
-}
+const reference = ({ id, repositoryId }: ExecutionView) => ({ id, repositoryId });
 
 export interface CheckAnswers {
 	ask?: Ask;
@@ -163,6 +102,40 @@ function checkChoice(
 	);
 }
 
+const recoverChecks = Effect.fnUntraced(function*(
+	client: Client,
+	out: Out,
+	execution: ExecutionView,
+	answers: CheckAnswers,
+	reran: boolean,
+) {
+	if (execution.state !== 'failed' || !stoppedByGates(execution) || out.jsonMode) return;
+	const choice = yield* checkChoice(answers, reran, execution);
+	if (choice === 'stop') return;
+	const hint = `Choose with beepboop executions checks ${execution.id} --choice rerun, skip or always`;
+	if (choice === 'unanswered') {
+		out.error(hint);
+		return;
+	}
+	const result = yield* Effect.result(client.call(routes.executionsChecks, { ...reference(execution), choice }));
+	if (result._tag === 'Failure') {
+		out.error(result.failure.message);
+		out.error(hint);
+		return;
+	}
+	line(out, chosenNote[choice]);
+	return choice;
+});
+
+function optionalProgress(out: Out) {
+	let warning: string | undefined;
+	return <A>(label: string, read: Effect.Effect<A, CLIError>) => read.pipe(Effect.catch(error => {
+		if (warning !== error.message) out.warn(`Could not read ${label}: ${error.message}`);
+		warning = error.message;
+		return Effect.undefined;
+	}));
+}
+
 export function followRelease(
 	client: Client,
 	out: Out,
@@ -170,193 +143,148 @@ export function followRelease(
 	answers: CheckAnswers = { yes: false },
 ): Effect.Effect<void, CLIError> {
 	return Effect.gen(function*() {
-		const look = lookOf(out);
-		let spinner = out.spinner(
-			followed.bumped
-				? `Preparing version ${look.version(followed.version)}`
-				: `Starting the release of ${look.version(followed.version)}`,
-			{ concurrent: true },
-		);
-		const bars = new Map<string, { handle: ProgressHandle; done: number }>();
-		const open = () => [...bars.values()].filter(bar => bar.done >= 0);
-		const advance = (current: readonly Phase[]) => {
-			for (const phase of current) {
-				const bar = bars.get(phase.label)
-					?? { handle: out.progress({ total: phase.total, label: phase.label, concurrent: true }), done: 0 };
-				if (bar.done < 0) continue;
-				if (!bars.has(phase.label)) {
-					bars.set(phase.label, bar);
-					bar.handle.update(phase.done);
-				} else if (bar.done !== phase.done) bar.handle.update(phase.done);
-				bar.done = phase.done;
-				if (!phase.complete) continue;
-				bar.done = -1;
-				if (phase.failed) bar.handle.fail(phase.summary);
-				else bar.handle.done(phase.summary);
-			}
+		const { repository, execution, version } = followed;
+		const look = releaseLookOf(out);
+		const source = look.commit(repository, execution.sourceSha);
+		const prepare = execution.workflowFile
+			? `Dispatching ${workflowLink(look, execution, repository)} for ${source}`
+			: `Preparing the version commit from ${source}`;
+		let spinner = out.spinner(followed.bumped ? prepare : `Waiting for publication of ${source}`, { concurrent: true });
+		const stop = (reason: string) => {
+			spinner.fail();
+			out.error(reason);
+			out.setExitCode(1);
 		};
-		let started = false;
-		let announced = !followed.bumped;
-		const preparationExecutionId = followed.execution.id;
-		let releaseExecutionId = followed.releaseExecution ?? (followed.bumped ? undefined : followed.execution.id);
+		const read = optionalProgress(out);
+		const progressFor = (row: ExecutionView) =>
+			read('live release progress', client.call(routes.executionsProgress, reference(row)));
+		const announced = new Set<string>();
+		const announce = (text: string) => {
+			if (!announced.has(text)) line(out, text);
+			announced.add(text);
+		};
+		const announceRun = (row: ExecutionView, phase: string) => {
+			const link = runLink(look, row);
+			if (link) announce(`${phase} execution ${look.execution(client.origin, row.id)} | GitHub workflow run ${link}`);
+		};
+		let preparing = followed.bumped;
+		let releaseId = followed.releaseExecution ?? (preparing ? undefined : execution.id);
 		let reran = false;
 		const start = yield* Clock.monotonicTimeNanos;
 		while (Duration.isLessThan(Duration.nanos((yield* Clock.monotonicTimeNanos) - start), followLimit)) {
 			yield* client.pause(followInterval);
-			const rows = yield* snapshot(client, followed);
-			const execution = rows.find(row => row.id === preparationExecutionId);
-			const prepared = execution?.preparationResult;
-			const releaseExecution = rows.find(row => {
-				if (releaseExecutionId !== undefined) return row.id === releaseExecutionId;
-				if (
-					row.operation !== releaseOperation || row.version !== followed.version || row.approvedBy !== startApprover
-				) {
-					return false;
+			const { preparation, release } = yield* snapshot(client, followed, releaseId);
+			const result = preparation?.preparationResult;
+			if (preparing && preparation) {
+				if (retiredStates.includes(preparation.state)) {
+					return stop(`Version preparation stopped: ${preparation.reason ?? preparation.state}`);
 				}
-				if (row.started?.preparationId) return row.started.preparationId === preparationExecutionId;
-				return prepared?.kind === 'via-direct-commit' && row.sourceSha === prepared.head;
-			});
-			if (!announced && execution) {
-				if (retiredStates.includes(execution.state)) {
-					spinner.fail();
-					out.error(`Version preparation stopped: ${execution.reason ?? execution.state}`);
-					out.setExitCode(1);
-					return;
-				}
-				if (execution.state === 'succeeded' && prepared) {
-					announced = true;
-					if (prepared.kind === 'via-version-pr') {
-						const pr = `Version PR ${look.link(prepared.url)}`;
-						if (!prepared.autoMerge) {
+				announceRun(preparation, 'Preparation');
+				if (preparation.state === 'succeeded' && result) {
+					preparing = false;
+					if (result.kind === 'via-version-pr') {
+						const pr = `Version PR ${look.link(result.url)}`;
+						if (!result.autoMerge) {
 							spinner.succeed(pr);
-							line(out, 'Merging the version PR publishes the release, and nothing asks again.');
-							return;
+							return line(out, 'Merging the version PR publishes the release, and nothing asks again.');
 						}
 						line(out, pr);
 					} else {
-						spinner.update(
-							`Version commit ${look.sha(prepared.head)} is on ${
-								followed.defaultBranch ?? 'the default branch'
-							}. Waiting for Beepboop to see it`,
-						);
+						const commit = look.commit(repository, result.head);
+						const branch = followed.defaultBranch ?? 'the default branch';
+						line(out, `${look.mark('published')} Pushed version commit ${commit} to ${branch}`);
+						spinner.update(`Waiting for Beepboop to queue publication for ${commit}`);
 					}
+				} else if (preparation.runId !== undefined) {
+					const progress = yield* progressFor(preparation);
+					const waiting = `Waiting for preparation run ${runLink(look, preparation)}`;
+					spinner.update(jobProgress(look, preparation, progress) ?? waiting);
 				}
 			}
-			if (releaseExecution?.operation !== releaseOperation) {
-				if (announced && prepared?.autoMerge) {
-					const merge = prepared.autoMerge;
-					if (merge.state === 'refused') {
-						spinner.fail();
-						out.error(merge.note);
-						out.setExitCode(1);
-						return;
-					}
-					spinner.update(
-						merge.state === 'pending'
-							? 'Enabling GitHub auto-merge for the version PR'
-							: 'Waiting for GitHub to merge the version PR and Beepboop to start publication',
-					);
-				}
-				continue;
-			}
-			releaseExecutionId = releaseExecution.id;
-			const sha = look.sha(releaseExecution.sourceSha);
-			if (releaseExecution.state === 'awaiting-approval') {
-				const checks = waitingCheckNames(releaseExecution);
-				if (checks.length) spinner.update(`Waiting for checks on ${sha}: ${checks.join(', ')}`);
-				else {
-					spinner.update(
-						releaseExecution.reason ? `${sha}: ${releaseExecution.reason}` : `Waiting for checks on ${sha}`,
-					);
-				}
-				continue;
-			}
-			if (undispatchedStates.includes(releaseExecution.state)) {
-				spinner.update(`Dispatching ${releaseExecution.workflowFile ?? 'the release workflow'} for ${sha}`);
-				continue;
-			}
-			const binaries = yield* client.call(routes.executionsBinaries, {
-				id: releaseExecution.id,
-				repositoryId: releaseExecution.repositoryId,
-			});
-			const finished = releaseExecution.state === 'succeeded';
-			const report = () => {
-				if (releaseExecution.publications.length) {
-					section(out, 'Publications');
-					table(out, publicationRows(look, releaseExecution));
-				}
-				if (binaries.legs.length) {
-					section(out, 'Binaries');
-					table(out, binaryRows(look, binaries));
-				}
-				links(out, look, releaseExecution);
-			};
-			if (retiredStates.includes(releaseExecution.state)) {
-				const reason = releaseExecution.reason ?? `The release stopped: ${releaseExecution.state}`;
-				if (started) {
-					advance(phases(releaseExecution, binaries, false).filter(phase => bars.has(phase.label)));
-					for (const bar of open()) bar.handle.fail();
-				} else spinner.fail();
-				out.error(reason);
-				report();
-				if (releaseExecution.state === 'failed' && stoppedByGates(releaseExecution) && !out.jsonMode) {
-					const choice: CheckChoice | 'stop' | 'unanswered' = yield* checkChoice(
-						answers,
-						reran,
-						releaseExecution,
-					);
-					const hint = `Choose with beepboop executions checks ${releaseExecution.id} --choice rerun, skip or always`;
-					if (choice === 'unanswered') {
-						out.error(hint);
-					} else if (choice !== 'stop') {
-						const refused = yield* client.call(routes.executionsChecks, {
-							id: releaseExecution.id,
-							repositoryId: releaseExecution.repositoryId,
-							choice,
-						}).pipe(Effect.as(undefined), Effect.catch(error => Effect.succeed(error.message)));
-						if (refused !== undefined) {
-							out.error(refused);
-							out.error(hint);
-							out.setExitCode(1);
-							return;
-						}
-						line(out, chosenNote[choice]);
-						reran ||= choice === 'rerun';
-						bars.clear();
-						started = false;
-						spinner = out.spinner(`Waiting for checks on ${sha}`, { concurrent: true });
-						continue;
-					}
-				}
-				out.setExitCode(1);
-				return;
-			}
-			if (!started) {
-				started = true;
-				spinner.succeed(
-					releaseExecution.runUrl
-						? `GitHub workflow run ${look.link(releaseExecution.runUrl)}`
-						: `Release of ${sha} started`,
+			if (!release) {
+				if (preparing || !result?.autoMerge) continue;
+				const merge = result.autoMerge;
+				if (merge.state === 'refused') return stop(merge.note);
+				const pr = look.link(result.url, 'version PR');
+				spinner.update(
+					merge.state === 'pending'
+						? `Enabling GitHub auto-merge for the ${pr}`
+						: `Waiting for GitHub to merge the ${pr}`,
 				);
+				continue;
 			}
-			advance(phases(releaseExecution, binaries, finished));
+
+			const id = look.execution(client.origin, release.id);
+			if (releaseId === undefined && release.runId === undefined) announce(`Release execution ${id}`);
+			releaseId = release.id;
+			const sha = look.commit(release.repository, release.sourceSha);
+			const { reason, state, confirmedTag, releaseUrl } = release;
+			if (state === 'awaiting-approval') {
+				const checks = waitingCheckNames(release);
+				if (!checks.length) {
+					spinner.update(reason ? `${reason} | ${sha}` : `Waiting for approval of ${sha}`);
+					continue;
+				}
+				const readiness = yield* read(
+					'pending check links',
+					client.call(routes.executionsApprovalReadiness, reference(release)),
+				);
+				const labels = readiness?.pending.map(check => {
+					if (check.runId === undefined) return check.message;
+					const url = githubUrl(release.repository, 'actions', 'runs', String(check.runId));
+					return look.link(url, check.checkName ?? check.message);
+				});
+				spinner.update(`Waiting for checks on ${sha} | ${(labels?.length ? labels : checks).join(', ')}`);
+				continue;
+			}
+			if (release.runId === undefined && undispatchedStates.includes(state)) {
+				const workflow = workflowLink(look, release, release.repository);
+				spinner.update(reason ? `${reason} | ${workflow} | ${sha}` : `Dispatching ${workflow} for ${sha}`);
+				continue;
+			}
+			announceRun(release, 'Release');
+			if (confirmedTag) {
+				const tag = look.link(githubUrl(repository, 'tree', confirmedTag), confirmedTag);
+				announce(`Git tag ${tag} | ${sha}`);
+			}
+			if (releaseUrl) {
+				const published = release.publications.find(row =>
+					row.manager === 'github-release' && row.outcome === 'succeeded'
+				);
+				announce(`GitHub release ${look.link(releaseUrl, published?.version ?? version)}`);
+			}
+			const finished = state === 'succeeded';
+			const retired = retiredStates.includes(state);
+			const [binaries, progress] = yield* Effect.all([
+				release.hasBinaryPlan
+					? client.call(routes.executionsBinaries, reference(release))
+					: Effect.succeed<BinaryProgress>({ legs: [], assets: [] }),
+				finished || retired ? Effect.undefined : progressFor(release),
+			], { concurrency: 2 });
+			if (!finished && !retired) {
+				spinner.update(liveStatus(look, release, sha, progress, binaries));
+				continue;
+			}
 			if (finished) {
-				line(
-					out,
-					`${look.mark('published')} Released ${look.version(followed.version)} of ${look.pkg(followed.repository)}`,
-				);
-				report();
-				return;
+				spinner.stop();
+				const released = `${look.mark('published')} Released ${look.version(version)} of ${look.pkg(repository)}`;
+				line(out, `${released} from ${sha} | ${id}`);
+				return releaseReport(out, look, release, binaries);
 			}
+			const failure = reason ?? `The release stopped: ${state}`;
+			spinner.fail([failure, ...binaryStatus(binaries)].join(' | '));
+			out.error(failure);
+			releaseReport(out, look, release, binaries);
+			const choice: CheckChoice | undefined = yield* recoverChecks(client, out, release, answers, reran);
+			if (!choice) return out.setExitCode(1);
+			reran ||= choice === 'rerun';
+			spinner = out.spinner(`Waiting for checks on ${sha}`, { concurrent: true });
 		}
-		if (started) {
-			for (const bar of open()) bar.handle.fail();
-		} else spinner.fail();
-		out.error(
-			`Stopped following ${look.version(followed.version)} after ${
-				Duration.toMinutes(followLimit)
-			} minutes. The release goes on in Beepboop. Follow it with beepboop executions list --repository ${followed.repository}.`,
+		const minutes = Duration.toMinutes(followLimit);
+		stop(
+			`Stopped following ${
+				look.version(version)
+			} after ${minutes} minutes. The release goes on in Beepboop. Follow it with beepboop executions list --repository ${repository}.`,
 		);
-		out.setExitCode(1);
 	});
 }

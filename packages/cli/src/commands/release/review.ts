@@ -91,7 +91,6 @@ interface ReleasePreview {
 	summary: Decoded<typeof summarySchema>;
 	plan: ResponseOf<typeof routes.releasesPlan>;
 	release: { summary: string };
-	verbose: boolean;
 	started: boolean;
 	pending: boolean;
 	direct: boolean;
@@ -105,12 +104,12 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 	const { publishWhen } = stream.release;
 	line(
 		out,
-		look.heading(
+		out.color.bold(
 			`Release ${look.pkg(repository.name)} / ${selected} → ${look.version(summary.version)}`,
 		),
 	);
-	line(out, `Source: ${repository.defaultBranch} at ${look.sha(summary.sourceSha)}`);
-	line(out, look.note('Local branch commits and uncommitted files are not included.'));
+	line(out, `Source: ${repository.defaultBranch} at ${look.commit(repository.name, summary.sourceSha)}`);
+	line(out, out.color.dim('Local branch commits and uncommitted files are not included.'));
 	if (!started && pending && stream.versionSource?.kind !== 'tags') {
 		const version = committing ? `Commit to ${repository.defaultBranch}` : 'Open a version PR';
 		line(out, `${version}  →  ${publication[publishWhen]}`);
@@ -136,7 +135,7 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 			})),
 		);
 	} else if (!direct) line(out, 'The configured preparation workflow determines the package versions.');
-	changes(out, plan.edits, preview.verbose ? 'diff' : 'compact');
+	changes(out, plan.edits, 'diff');
 	for (const note of plan.diagnostics ?? []) notice(out, 'attention', note);
 	if (merging) line(out, `Version PR: ${versionPrMergeSentences[merging].replaceAll('`', '')}`);
 	if (direct) line(out, release.summary);

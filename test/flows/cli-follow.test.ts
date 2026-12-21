@@ -1,82 +1,79 @@
-import { afterEach, expect, mock, spyOn, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { createCaptureOutput } from '@kjanat/dreamcli/testkit';
 import { Duration, Effect } from 'effect';
 import { TestClock } from 'effect/testing';
 import { Client } from '@/cli/client/api.ts';
-import { followInterval, followLimit, followRelease } from '@/cli/render/follow.ts';
+import { followRelease } from '@/cli/render/follow.ts';
+import { routes } from '@/contract/routes.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
-import { temporaryDirectory } from '@/tooling/runtime.ts';
 
-afterEach(() => mock.restore());
-
+const target = { repositoryId: 1, repository: 'octo/widget', stream: defaultStreamName, version: '1.0.1' };
 const running = {
+	...target,
 	id: 'release-1',
-	repositoryId: 1,
-	repository: 'octo/widget',
-	stream: 'main',
 	operation: 'release',
 	state: 'running',
-	version: '1.0.1',
 	sourceSha: 'a'.repeat(40),
 	approvedBy: 'start',
 	updatedAt: 1,
-	publications: [{ id: 'pkg:npm/widget', name: 'widget', manager: 'npm', version: '1.0.1', outcome: 'pending' }],
+	publications: [],
+	requiredPackageIds: ['pkg:npm/widget'],
 	requiredPublications: 1,
 };
 
-function follow(executions: unknown[], poll: Duration.Duration) {
+async function follow(rows: readonly unknown[], minutes: number, bumped = false) {
 	const [out, captured] = createCaptureOutput();
 	const exit = spyOn(out, 'setExitCode');
-	return Effect.runPromise(
-		Effect.scoped(Effect.gen(function*() {
-			const client = yield* Client.at('https://beepboop.test', yield* temporaryDirectory('beepboop-follow-'));
-			yield* client.save({ token: `cli_${'a'.repeat(64)}` });
-			const pauses = spyOn(client, 'pause').mockImplementation(() => TestClock.adjust(poll));
-			const requests = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
-				(input: string | URL | Request) =>
-					Promise.resolve(
-						Response.json(
-							String(input).endsWith('/api/executions/binaries')
-								? { legs: [], assets: [] }
-								: executions,
-						),
-					),
-				{ preconnect: fetch.preconnect },
-			));
-			yield* followRelease(client, out, {
-				repository: 'octo/widget',
-				repositoryId: 1,
-				defaultBranch: 'master',
-				stream: defaultStreamName,
-				version: '1.0.1',
-				execution: { id: executionIdentifier.make(running.id) },
-				bumped: false,
-			});
-			return { pauses, requests, captured, exit };
-		})).pipe(Effect.provide(TestClock.layer())),
+	const client = await Effect.runPromise(Client.at('https://beepboop.test'));
+	const pauses = spyOn(client, 'pause').mockImplementation(() => TestClock.adjust(Duration.minutes(minutes)));
+	spyOn(client, 'call').mockImplementation(route =>
+		Effect.succeed(route.path === routes.executionsProgress.path ? { jobs: [], packages: [] } : rows)
 	);
+	await Effect.runPromise(
+		followRelease(client, out, {
+			...target,
+			execution: { id: executionIdentifier.make(bumped ? 'prepare-1' : running.id), sourceSha: running.sourceSha },
+			bumped,
+		}).pipe(Effect.provide(TestClock.layer())),
+	);
+	expect(exit).toHaveBeenCalledWith(1);
+	return { pauses, captured };
 }
 
-const stopped =
-	'Stopped following 1.0.1 after 60 minutes. The release goes on in Beepboop. Follow it with beepboop executions list --repository octo/widget.';
-
-test('follow stops polling after 60 minutes while the release has not started', async () => {
-	const { pauses, requests, captured, exit } = await follow([], Duration.millis(followInterval));
-	expect(Duration.toMinutes(followLimit)).toBe(60);
-	expect(pauses).toHaveBeenCalledTimes(720);
+test.each([
+	{ state: 'not started', rows: [], minutes: 15, polls: 4 },
+	{ state: 'publishing', rows: [running], minutes: 30, polls: 2 },
+])('follow stops after 60 minutes while $state', async ({ rows, minutes, polls }) => {
+	const { pauses, captured } = await follow(rows, minutes);
 	expect(pauses).toHaveBeenCalledWith(5_000);
-	expect(requests).toHaveBeenCalledTimes(720);
-	expect(captured.stderr.join('')).toContain(stopped);
+	expect(pauses).toHaveBeenCalledTimes(polls);
+	expect(captured.stderr.join('')).toContain(
+		'Stopped following 1.0.1 after 60 minutes. The release goes on in Beepboop. Follow it with beepboop executions list --repository octo/widget.',
+	);
 	expect(captured.activity.at(-1)).toMatchObject({ type: 'spinner:fail' });
-	expect(exit).toHaveBeenCalledWith(1);
+	if (rows.length) {
+		const updates = captured.activity.flatMap(event => event.type === 'spinner:update' ? [event.text] : []);
+		expect(updates.join('\n')).toContain('Published 0/1');
+	}
 });
 
-test('time spent on slow polls counts toward the 60 minutes, and the bound fails the open progress bars', async () => {
-	const { pauses, captured, exit } = await follow([running], Duration.seconds(10));
-	expect(pauses).toHaveBeenCalledTimes(360);
-	expect(captured.stderr.join('')).toContain(stopped);
-	expect(captured.activity).toContainEqual(expect.objectContaining({ type: 'spinner:succeed' }));
-	expect(captured.activity.at(-1)).toMatchObject({ type: 'progress:fail' });
-	expect(exit).toHaveBeenCalledWith(1);
+test('follow reports a publication failure that happened before its first poll', async () => {
+	const prepared = {
+		...running,
+		id: 'prepare-1',
+		operation: 'prepare',
+		state: 'succeeded',
+		preparationResult: {
+			kind: 'via-direct-commit',
+			head: running.sourceSha,
+			url: `https://github.com/octo/widget/commit/${running.sourceSha}`,
+		},
+	};
+	const failed = { ...running, state: 'failed', reason: 'GitHub refused to dispatch publish.yml' };
+	const wrongSource = { ...running, id: 'unrelated', sourceSha: 'b'.repeat(40) };
+	const { pauses, captured } = await follow([wrongSource, failed, prepared], 1, true);
+	expect(pauses).toHaveBeenCalledTimes(1);
+	expect(captured.stderr.join('')).toContain(failed.reason);
+	expect(captured.stdout.join('')).toContain('execution=release-1');
 });

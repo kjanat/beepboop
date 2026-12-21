@@ -1,7 +1,8 @@
 import type { Colors, Out } from '@kjanat/dreamcli';
-import { osc8 } from '@kjanat/dreamcli';
+import { osc8, visibleWidth } from '@kjanat/dreamcli';
 import { Effect } from 'effect';
 import { destinationLabels, destinationsOf, isManagerName } from '@/domain/catalog.ts';
+import { githubWebOrigin } from '@/github/origins.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
 export type State = 'published' | 'waiting' | 'attention' | 'failed' | 'skipped';
@@ -14,13 +15,28 @@ export interface Look {
 	sha(sha: string): string;
 	id(id: string): string;
 	link(url: string, label?: string): string;
+	commit(repository: string, sha: string): string;
+	execution(origin: string, id: string): string;
 	heading(text: string): string;
 	note(text: string): string;
 }
 
 const marks: Record<State, string> = { published: '✔', waiting: '◷', attention: '▲', failed: '✖', skipped: '○' };
 
+export function githubUrl(repository: string, ...segments: string[]) {
+	const path = segments.flatMap(segment => segment.split('/')).map(encodeURIComponent).join('/');
+	return new URL(path, `${githubWebOrigin}/${repository}/`).href;
+}
+
+export function releaseLookOf(out: Out): Look {
+	return look(out.color, out.isHyperlinkSupported);
+}
+
 export function look(colors: Colors, hyperlinks: boolean): Look {
+	const link = (url: string, label = url) => {
+		const plain = label === url ? url : `${label} (${url})`;
+		return colors.underline(colors.blue(hyperlinks ? osc8(url, label) : plain));
+	};
 	const tint: Record<State, (text: string) => string> = {
 		published: colors.green,
 		waiting: colors.yellow,
@@ -28,7 +44,6 @@ export function look(colors: Colors, hyperlinks: boolean): Look {
 		failed: colors.red,
 		skipped: colors.gray,
 	};
-	const linked = hyperlinks && colors.isColorSupported;
 	return {
 		state: (state, text) => tint[state](text),
 		mark: state => tint[state](marks[state]),
@@ -36,8 +51,14 @@ export function look(colors: Colors, hyperlinks: boolean): Look {
 		version: version => colors.magenta(version),
 		sha: sha => colors.blue(short(sha)),
 		id: id => colors.blue(short(id)),
-		link: (url, label = url) =>
-			colors.underline(colors.blue(linked ? osc8(url, label) : label === url ? url : `${label} (${url})`)),
+		link,
+		commit: (repository, sha) => link(githubUrl(repository, 'commit', sha), short(sha)),
+		execution: (origin, id) => {
+			const url = new URL('/executions', origin);
+			url.searchParams.set('execution', id);
+			url.hash = encodeURIComponent(id);
+			return link(url.href, short(id));
+		},
 		heading: text => colors.bold(text),
 		note: text => colors.dim(text),
 	};
@@ -48,7 +69,7 @@ export function short(value: string): string {
 }
 
 export function lookOf(out: Out): Look {
-	return look(out.color, out.isHyperlinkSupported);
+	return look(out.color, out.isHyperlinkSupported && out.color.isColorSupported);
 }
 
 export function step<A, E>(
@@ -125,8 +146,7 @@ export function table(out: Out, rows: readonly Record<string, string>[]) {
 	if (!width || out.jsonMode) return out.table(rows);
 	const keys = Object.keys(first);
 	const required = keys.reduce(
-		(total, key) =>
-			total + rows.reduce((max, row) => Math.max(max, Bun.stringWidth(row[key] ?? '')), Bun.stringWidth(key)),
+		(total, key) => total + rows.reduce((max, row) => Math.max(max, visibleWidth(row[key] ?? '')), visibleWidth(key)),
 		2 * (keys.length - 1),
 	);
 	if (required <= width) return out.table(rows, keys.map(key => ({ key, header: out.color.dim(key) })));

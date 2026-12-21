@@ -108,6 +108,7 @@ test('the route table answers every path the old router answered, and nothing el
 		'POST /api/hooks/update',
 		'POST /api/releases/set-targets',
 		'POST /api/executions/get',
+		'POST /api/executions/progress',
 		'POST /api/executions/approval-readiness',
 		'POST /api/executions/backfill',
 		'POST /api/executions/recovery-setup/preview',

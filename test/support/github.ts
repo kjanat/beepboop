@@ -58,6 +58,7 @@ export interface Run {
 	title: string;
 	inputs: Record<string, string>;
 	jobs?: {
+		id?: number;
 		name: string;
 		status: string;
 		conclusion: string | null;

@@ -189,7 +189,7 @@ function policyColumns(policy?: CredentialPolicy): Record<string, string> {
 	];
 	return {
 		expires: policy.expiresAt === undefined ? '' : new Date(policy.expiresAt).toISOString(),
-		policy: permissions.filter(Boolean).join(' · '),
+		policy: permissions.filter(Boolean).join(' | '),
 	};
 }
 
