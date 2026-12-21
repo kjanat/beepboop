@@ -10,7 +10,7 @@ import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { Client } from '@/cli/client/api.ts';
-import { parseSession } from '@/cli/client/session-store.ts';
+import { parseSession, saveSession } from '@/cli/client/session-store.ts';
 import { app } from '@/cli/main.ts';
 import { failure } from '@/cli/render/output.ts';
 import type { InputOf } from '@/contract/routes.ts';
@@ -435,8 +435,8 @@ test('secrets set preserves piped whitespace and accepts typed values without se
 	expect([saved.exitCode, saved.stderr.join('')]).toEqual([0, '']);
 	expect(saved.stdout.join('')).toBe('✔ Saved npm-token as version 1.\n');
 	expect(saved.activity).toEqual([
-		{ type: 'spinner:start', text: 'Reading the stored versions of npm-token' },
-		{ type: 'spinner:succeed', text: 'Read npm-token' },
+		{ type: 'spinner:start', text: 'Checking stored versions of npm-token' },
+		{ type: 'spinner:succeed', text: 'Checked stored versions of npm-token' },
 	]);
 	const replaced = await app.execute(['credentials', 'set', 'npm-token', '--yes', '--json'], {
 		isTTY: false,
@@ -476,6 +476,61 @@ test('secrets set preserves piped whitespace and accepts typed values without se
 	expect(elevated).not.toHaveBeenCalled();
 });
 
+test.skipIf(!Bun.which('setsid')).each([
+	{ input: 'pipe', command: 'cat "$0" | "$@"' },
+	{ input: 'file', command: '"$@" < "$0"' },
+])('credentials set reads the value from a $input and confirms replacement on the terminal', async ({ command }) => {
+	const alias = 'build-token';
+	await world.sealCredential(alias);
+	using server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: request => world.handle(request) });
+	await Effect.runPromise(
+		saveSession({ directory: join(directory, 'beepboop'), origin: server.url.origin }, { token }),
+	);
+	const value = 'no\n  fixture-first λ\r\nfixture-second\t\n\n';
+	const path = join(directory, 'value');
+	await Bun.write(path, value);
+
+	let output = '';
+	let confirmed = false;
+	const decoder = new TextDecoder();
+	await using terminal = new Bun.Terminal({
+		data(tty, bytes) {
+			output += decoder.decode(bytes, { stream: true });
+			if (!confirmed && output.includes(`Replace credential ${alias}`)) {
+				confirmed = true;
+				tty.write('yes\n');
+			}
+		},
+	});
+	// Bun.Terminal supplies a PTY. setsid makes it the child's controlling terminal.
+	const cli = Bun.spawn([
+		'setsid',
+		'-c',
+		'/bin/sh',
+		'-c',
+		command,
+		path,
+		process.execPath,
+		'packages/cli/src/main.ts',
+		'credentials',
+		'set',
+		alias,
+		'--server',
+		server.url.origin,
+	], { terminal, env: { XDG_STATE_HOME: directory, NO_COLOR: '1' }, timeout: 30_000 });
+	expect([await cli.exited, confirmed, output]).toEqual([
+		0,
+		true,
+		expect.stringContaining(`Saved ${alias} as version 2`),
+	]);
+	expect(output).not.toContain('fixture-');
+	await world.elevate();
+	expect(await Effect.runPromise(client.call(routes.credentialsReveal, { alias, proof: 'proof' }))).toEqual({
+		value,
+		version: 2,
+	});
+}, 45_000);
+
 test('secrets set leaves an existing credential unchanged without overwrite confirmation', async () => {
 	const alias = 'build-token';
 	await world.sealCredential(alias);
@@ -483,7 +538,9 @@ test('secrets set leaves an existing credential unchanged without overwrite conf
 	const input = { env: {}, stdinData: 'fixture-replacement\n' };
 	const piped = await app.execute(args, { ...input, isTTY: false });
 	expect(piped.exitCode).not.toBe(0);
+	expect(piped.stderr.join('')).toContain('terminal');
 	expect(piped.stderr.join('')).toContain('--yes');
+	expect(piped.stdout.join('')).not.toContain('Saved');
 	const declined = await app.execute(args, { ...input, isTTY: true, answers: [false] });
 	expect(declined.exitCode).not.toBe(0);
 	expect(declined.stderr.join('')).toContain('Credential left unchanged');
@@ -505,6 +562,16 @@ test('secrets set refuses a value on the command line and leaves it out of help'
 	expect(help.stdout.join('')).not.toContain('--value');
 	const listed = await Effect.runPromise(client.call(routes.credentialsList, {}));
 	expect(listed.credentials).toEqual([]);
+});
+
+test('credentials reveal identifies a required PIN when there is no terminal', async () => {
+	await world.sealCredential('build-token');
+	spyOn(client, 'elevated').mockImplementation(({ pin }) => pin);
+	const result = await app.execute(['credentials', 'reveal', 'build-token'], { isTTY: false, env: {} });
+	expect(result.exitCode).not.toBe(0);
+	expect(result.stderr.join('')).toContain('Security key PIN');
+	expect(result.stderr.join('')).toContain('terminal');
+	expect(result.stdout.join('')).toBe('');
 });
 
 test('secrets reveal requires a security key for each read and preserves the exact stored value', async () => {
