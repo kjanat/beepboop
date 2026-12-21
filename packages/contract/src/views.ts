@@ -17,7 +17,7 @@ import { parseRecoveryAction, recoveryActions } from '@/domain/recovery-actions.
 import { gateFindings, releaseGate, sameGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
-import { startOriginSchema } from '@/domain/release-start.ts';
+import { releaseStartedOriginSchema } from '@/domain/release-start.ts';
 import { releaseStopProgress } from '@/domain/release-stop.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
@@ -108,7 +108,7 @@ export const executionView = mutableStruct({
 	approvalRequest: Schema.optional(approvalRequest),
 	approvedBy: Schema.optional(Schema.Literals(executionApprovers)),
 	started: Schema.optional(mutableStruct({
-		via: startOriginSchema,
+		via: releaseStartedOriginSchema,
 		force: Schema.optional(Schema.Literal(true)),
 		preparationId: Schema.optional(executionIdentifier),
 	})),
@@ -117,6 +117,7 @@ export const executionView = mutableStruct({
 	runUrl: Schema.optional(Schema.String),
 	releaseUrl: Schema.optional(Schema.String),
 	workflowFile: Schema.optional(Schema.String),
+	changelogPreparationId: Schema.optional(executionIdentifier),
 	preparationResult: Schema.optional(mutableStruct({
 		...preparationResultFields,
 		autoMerge: Schema.optional(Schema.Union([autoMergeSchema, mutableStruct({ state: Schema.Literal('pending') })])),
@@ -141,6 +142,7 @@ export const workflowBeginView = mutableStruct({
 	upstreamRelease: Schema.optional(workflowBeginReleaseReferenceView),
 	force: Schema.Boolean,
 });
+
 
 export const hookUpdateReply = Schema.Union([
 	mutableStruct({

@@ -4,6 +4,7 @@ import { Duration, Effect } from 'effect';
 import { TestClock } from 'effect/testing';
 import { Client } from '@/cli/client/api.ts';
 import { followInterval, followLimit, followRelease } from '@/cli/render/follow.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { temporaryDirectory } from '@/tooling/runtime.ts';
 
@@ -35,7 +36,11 @@ function follow(executions: unknown[], poll: Duration.Duration) {
 			const requests = spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
 				(input: string | URL | Request) =>
 					Promise.resolve(
-						Response.json(String(input).endsWith('/api/executions/binaries') ? { legs: [], assets: [] } : executions),
+						Response.json(
+							String(input).endsWith('/api/executions/binaries')
+								? { legs: [], assets: [] }
+								: executions,
+						),
 					),
 				{ preconnect: fetch.preconnect },
 			));
@@ -45,7 +50,7 @@ function follow(executions: unknown[], poll: Duration.Duration) {
 				defaultBranch: 'master',
 				stream: defaultStreamName,
 				version: '1.0.1',
-				execution: { id: 'prepare-1' },
+				execution: { id: executionIdentifier.make(running.id) },
 				bumped: false,
 			});
 			return { pauses, requests, captured, exit };

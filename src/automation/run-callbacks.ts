@@ -1,9 +1,16 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
+import { GitHubReleases } from '@/automation/github-releases.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
+import { RefPublication } from '@/automation/ref-publication.ts';
 import { registrationTimeout } from '@/automation/registration.ts';
-import { ReleaseCommits } from '@/automation/release-commits.ts';
+import {
+	canReconcileChangelog,
+	changelogRunMatches,
+	managedChangelogRelease,
+	ReleaseCommits,
+} from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
@@ -38,11 +45,13 @@ import {
 	executionId,
 	managedReleaseForObservedTag,
 	observedTagNeedsRelease,
+	releaseEventSource,
 	resolveObservedExecution,
 } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
 import { preparationRequest } from '@/release/domain/preparation-request.ts';
+import { releasePublicationCommit } from '@/release/domain/refs.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
@@ -72,6 +81,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 			const executions = yield* Executions;
 			const writer = yield* PreparationWriter;
 			const commits = yield* ReleaseCommits;
+			const releases = yield* GitHubReleases;
+			const refs = yield* RefPublication;
 			const { bind: bindRun } = yield* RunBinder;
 			const reconciler = yield* Reconciler;
 			const lock = yield* CoordinatorLock;
@@ -150,7 +161,12 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						dependencies.add(dependency.id);
 					}
 				}
-				return { ...tagged, dependencies: [...dependencies] };
+				const origin = releaseEventSource(parent);
+				return {
+					...tagged,
+					dependencies: [...dependencies],
+					releaseEventSourceSha: origin !== parent.sourceSha ? origin : undefined,
+				};
 			});
 			const registerOnce = Effect.fnUntraced(
 				function*(id: string, identity: RunIdentity, checked: Set<string>, deadline: number) {
@@ -166,10 +182,13 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					) {
 						return yield* precondition('Execution has not been dispatched');
 					}
+					const safeCorrection = canReconcileChangelog(execution);
+					const resumesFailed = execution.state === 'failed' && !execution.cancelledBy && safeCorrection
+						&& identity.runAttempt > (execution.runAttempt ?? 1);
 					if (
 						execution.repositoryId !== identity.repositoryId
 						|| execution.repository !== identity.repository
-						|| !statesThatCanRegisterAWorkflowRun.includes(execution.state)
+						|| (!resumesFailed && !statesThatCanRegisterAWorkflowRun.includes(execution.state))
 					) {
 						return yield* precondition('Execution cannot register this run');
 					}
@@ -202,16 +221,19 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					}
 					const tagProblem = yield* commits.recoveryTagProblem(execution, token);
 					if (tagProblem) return yield* precondition(tagProblem);
-					if (!(yield* commits.contains(execution, run.head_sha, token))) {
-						return yield* precondition(
-							`The run is at ${run.head_sha.slice(0, 12)} but this execution releases ${
-								execution.sourceSha.slice(0, 12)
-							}`,
-						);
-					}
 					if (!matchesRef(workflow.ref, identity.ref)) return yield* precondition('Workflow ref mismatch');
 					if (execution.attempts > 0 && !execution.runId && run.display_title !== expectedRunTitle(execution)) {
 						return yield* precondition('Dispatch correlation mismatch');
+					}
+					const managesChangelog = managedChangelogRelease(execution);
+					const workflowDispatch = identity.event === 'workflow_dispatch' && refNamespace(identity.ref) === 'heads';
+					const botId = managesChangelog && workflowDispatch && changelogRunMatches(execution, run)
+						? (yield* gateway.botIdentity).id
+						: undefined;
+					const correctionRun = botId !== undefined && (identity.actorId === botId
+						|| (identity.runAttempt > 1 && identity.actorId === identity.ownerId && run.actor?.id === botId));
+					if (resumesFailed && (!correctionRun || (yield* executions.releaseStopped(execution)))) {
+						return yield* precondition('Execution cannot register this run');
 					}
 					const bound = yield* bindTagDependency(execution, identity, checked);
 					const dependencies = yield* Effect.forEach(bound.dependencies, id => executions.get(id), {
@@ -221,9 +243,45 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Execution dependencies have not succeeded');
 					}
 					const resolvedInputs = yield* resolveInputs(bound, dependencies);
+					const continuedRun = execution.runHeadSha === run.head_sha
+						&& execution.changelogCorrection?.head === execution.sourceSha;
+					const pendingCorrection = execution.changelogCorrection !== undefined
+						&& execution.changelogCorrection.head !== execution.sourceSha;
+					const repair = !continuedRun && safeCorrection && correctionRun
+						? yield* commits.reconcileChangelog(
+							{ ...bound, runId: identity.runId, runAttempt: identity.runAttempt },
+							run.head_sha,
+							token,
+							checkDeadline,
+						)
+						: undefined;
+					if (!repair && !continuedRun && managesChangelog) {
+						const changelog = yield* commits.changelogRepair(execution, token);
+						if (changelog.reason) return yield* precondition(changelog.reason);
+						if (changelog.edits.length) {
+							const paths = changelog.edits.map(edit => edit.path).join(', ');
+							return yield* precondition(
+								`The release changelog at ${execution.sourceSha} still needs correction in ${paths}. This run started at ${run.head_sha}.`,
+							);
+						}
+					}
+					if (
+						!repair
+						&& (pendingCorrection || (!continuedRun && !(yield* commits.contains(execution, run.head_sha, token))))
+					) {
+						return yield* precondition(
+							`The run is at ${run.head_sha.slice(0, 12)} but this execution releases ${
+								execution.sourceSha.slice(0, 12)
+							}`,
+						);
+					}
+					const source = repair ?? bound;
+					const draft = repair ? yield* releases.draft(source) : source.draftRelease;
+					const checkout = workflow.refs?.distribution ? yield* refs.completedRelease(source) : undefined;
 					const next: Execution = inState({
-						...settleRun(bound, classifyRun(run)),
+						...settleRun({ ...source, draftRelease: draft }, classifyRun(run)),
 						resolvedInputs,
+						checkoutSha: checkout && checkout.sourceSha !== source.sourceSha ? checkout.sourceSha : undefined,
 
 						runId: identity.runId,
 						runAttempt: identity.runAttempt,
@@ -323,7 +381,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 								id: `github:${execution.repositoryId}:tag:${publication.version}`,
 								repository: { id: execution.repositoryId, name: execution.repository },
 								stream: execution.stream,
-								commit: execution.sourceSha,
+								commit: release?.commit ?? releasePublicationCommit(execution, yield* refs.completedRelease(execution)),
 								version: execution.version ?? publication.version.replace(re2(/^v/), ''),
 								artifacts: [],
 								publications: [],

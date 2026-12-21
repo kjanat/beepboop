@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { defined } from '@root/test/support/defined.ts';
 import { Effect } from 'effect';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
@@ -14,22 +15,63 @@ function snapshot(files: Snapshot['files']): Snapshot {
 	};
 }
 
-test('managed Cargo edits leave a same-named independent workspace member alone', () => {
-	const manifest = `\
+function snapshotSource(input: Snapshot, unreadable?: string, message = 'Read failed') {
+	return {
+		repository: input.repository,
+		sha: input.sha,
+		entries: input.paths.map(path => ({ path, type: 'blob' as const, mode: '100644' })),
+		read: (path: string) =>
+			path === unreadable ? Effect.fail(precondition(message)) : Effect.succeed(input.files[path] ?? null),
+		tags: () => Effect.succeed([]),
+	};
+}
+
+function bump(input: Snapshot, path: string, version = '1.1.0'): Edit[] {
+	const before = defined(input.files[path]);
+	return [{ path, before, after: before.replace('1.0.0', version) }];
+}
+
+const widgetCrate = `\
 [package]
 name = "widget"
 version = "1.0.0"
 `;
-	const lock = `\
+const widgetLock = `\
 version = 4
 
 [[package]]
 name = "widget"
 version = "1.0.0"
 `;
+
+function helperCrate(section = 'dependencies') {
+	return `\
+[package]
+name="helper"
+version="1.0.0"
+[${section}]
+widget={path=".."}`;
+}
+
+function pythonProject(name: string) {
+	return `\
+[project]
+name = "${name}"
+version = "1.0.0"
+`;
+}
+
+function uvSource(name: string, path: string) {
+	return `\
+[tool.uv.sources]
+${name} = { path = "${path}" }
+`;
+}
+
+test('managed Cargo edits leave a same-named independent workspace member alone', () => {
 	const input = snapshot({
-		'Cargo.toml': manifest,
-		'Cargo.lock': lock,
+		'Cargo.toml': widgetCrate,
+		'Cargo.lock': widgetLock,
 		'example/Cargo.toml': `\
 [workspace]
 members = ["widget"]
@@ -41,26 +83,18 @@ version = "1.0.0"
 name = "widget"
 version.workspace = true
 `,
-		'example/Cargo.lock': lock,
+		'example/Cargo.lock': widgetLock,
 	});
-	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, 'Cargo.toml');
 	expect(planLockfileEdits(input, edits, ['Cargo.lock', 'example/Cargo.lock'])).toEqual([]);
 	expect(edits.map(edit => edit.path)).toEqual(['Cargo.toml', 'Cargo.lock']);
-	expect(edits[1]?.after).toBe(lock.replace('1.0.0', '1.1.0'));
+	expect(edits[1]?.after).toBe(widgetLock.replace('1.0.0', '1.1.0'));
 });
 
 test('uv preparation keeps locks for transitive path consumers but not independent projects', () => {
-	const manifest = `\
-[project]
-name = "widget"
-version = "1.0.0"
-`;
 	const input = snapshot({
-		'pyproject.toml': manifest,
-		'consumer/pyproject.toml': `\
-[tool.uv.sources]
-widget = { path = ".." }
-`,
+		'pyproject.toml': pythonProject('widget'),
+		'consumer/pyproject.toml': uvSource('widget', '..'),
 		'consumer/uv.lock': '',
 		'transitive/pyproject.toml':
 			`\
@@ -74,7 +108,7 @@ tool = { git = "https://example.invalid/tool" }
 `,
 		'preview/uv.lock': '',
 	});
-	const edits: Edit[] = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, 'pyproject.toml');
 	expect(planLockfileEdits(input, edits, ['consumer/uv.lock', 'transitive/uv.lock', 'preview/uv.lock'])).toEqual([
 		'consumer/uv.lock',
 		'transitive/uv.lock',
@@ -82,55 +116,23 @@ tool = { git = "https://example.invalid/tool" }
 });
 
 test('unreadable optional Cargo lock contents remain a marker for delegated preparation', async () => {
-	const manifest = `\
-[package]
-name = "widget"
-version = "1.0.0"
-`;
-	const input = snapshot({ 'Cargo.toml': manifest, 'Cargo.lock': '' });
-	const source = {
-		...input,
-		entries: input.paths.map(path => ({ path, type: 'blob', mode: '100644' })),
-		read: (path: string) =>
-			path === 'Cargo.lock'
-				? Effect.fail(precondition('Unsupported file'))
-				: Effect.succeed(input.files[path] ?? null),
-		tags: () => Effect.succeed([]),
-	};
+	const input = snapshot({ 'Cargo.toml': widgetCrate, 'Cargo.lock': '' });
+	const source = snapshotSource(input, 'Cargo.lock', 'Unsupported file');
 	const loaded = await Effect.runPromise(buildSnapshot(source, [], true));
 	expect(loaded.files['Cargo.lock']).toBe('');
-	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, 'Cargo.toml');
 	expect(planLockfileEdits(loaded, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);
 	await expect(Effect.runPromise(buildSnapshot(source, ['Cargo.lock'], true))).rejects.toThrow('Unsupported file');
-	const failing = await Effect.runPromise(buildSnapshot(
-		{
-			...source,
-			read: path => path === 'Cargo.lock' ? Effect.fail(precondition('Read failed')) : source.read(path),
-		},
-		[],
-		true,
-	));
+	const failing = await Effect.runPromise(buildSnapshot(snapshotSource(input, 'Cargo.lock'), [], true));
 	// An unrelated release must never request the failing file.
 	await Effect.runPromise(planLocks(failing, [], ['Cargo.lock'], () => {}));
 	await expect(Effect.runPromise(planLocks(failing, edits, ['Cargo.lock'], () => {}))).rejects.toThrow('Read failed');
 });
 
 test('Cargo does not infer package identity from a lock entry for an unread path dependency', () => {
-	const manifest = `\
-[package]
-name = "widget"
-version = "1.0.0"
-`;
-	const lock = `\
-version = 4
-
-[[package]]
-name = "widget"
-version = "1.0.0"
-`;
 	const input = snapshot({
-		'Cargo.toml': manifest,
-		'Cargo.lock': lock,
+		'Cargo.toml': widgetCrate,
+		'Cargo.lock': widgetLock,
 		'example/Cargo.toml':
 			`\
 [package]
@@ -139,19 +141,14 @@ version = "0.1.0"
 [dependencies]
 widget = { path = "../fixtures/widget" }
 `,
-		'example/Cargo.lock': lock,
+		'example/Cargo.lock': widgetLock,
 	});
-	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, 'Cargo.toml');
 	expect(planLockfileEdits(input, edits, ['Cargo.lock', 'example/Cargo.lock'])).toEqual(['example/Cargo.lock']);
 	expect(edits.map(edit => edit.path)).toEqual(['Cargo.toml']);
 });
 
 test('uv follows named workspace members from a separate consumer', () => {
-	const manifest = `\
-[project]
-name = "my-widget"
-version = "1.0.0"
-`;
 	const input = snapshot({
 		'pyproject.toml':
 			`\
@@ -162,36 +159,18 @@ members = ["lib/*"]
 [tool.uv.sources]
 my_widget = { workspace = true }
 `,
-		'lib/actual/pyproject.toml': manifest,
-		'lib/other/pyproject.toml': `\
-[project]
-name = "other"
-version = "1.0.0"
-`,
+		'lib/actual/pyproject.toml': pythonProject('my-widget'),
+		'lib/other/pyproject.toml': pythonProject('other'),
 		'uv.lock': '',
-		'consumer/pyproject.toml': `\
-[tool.uv.sources]
-root = { path = ".." }
-`,
+		'consumer/pyproject.toml': uvSource('root', '..'),
 		'consumer/uv.lock': '',
 	});
 	const locks = ['uv.lock', 'consumer/uv.lock'];
-	const release = (path: string, before: string): Edit[] => [
-		{ path, before, after: before.replace('1.0.0', '1.1.0') },
-	];
-	expect(planLockfileEdits(input, release('lib/actual/pyproject.toml', manifest), locks)).toEqual(locks);
-	expect(
-		planLockfileEdits(input, release('lib/other/pyproject.toml', input.files['lib/other/pyproject.toml'] ?? ''), locks),
-	)
-		.toEqual(['uv.lock']);
+	expect(planLockfileEdits(input, bump(input, 'lib/actual/pyproject.toml'), locks)).toEqual(locks);
+	expect(planLockfileEdits(input, bump(input, 'lib/other/pyproject.toml'), locks)).toEqual(['uv.lock']);
 });
 
 test('uv path-linked members inherit sources relative to the workspace root unless overridden', () => {
-	const widget = `\
-[project]
-name = "my-widget"
-version = "1.0.0"
-`;
 	const input = snapshot({
 		'pyproject.toml':
 			`\
@@ -206,7 +185,7 @@ helper = { path = "vendor/helper" }
 name = "lib"
 dependencies = ["my-widget>=1", "helper"]
 `,
-		'packages/widget/pyproject.toml': widget,
+		'packages/widget/pyproject.toml': pythonProject('my-widget'),
 		'packages/other/pyproject.toml':
 			`\
 [project]
@@ -215,69 +194,41 @@ dependencies = ["my-widget"]
 [tool.uv.sources]
 my-widget = { index = "alternate" }
 `,
-		'vendor/helper/pyproject.toml': `\
-[project]
-name = "helper"
-version = "1.0.0"
-`,
-		'consumer/pyproject.toml': `\
-[tool.uv.sources]
-lib = { path = "../packages/lib" }
-`,
+		'vendor/helper/pyproject.toml': pythonProject('helper'),
+		'consumer/pyproject.toml': uvSource('lib', '../packages/lib'),
 		'consumer/uv.lock': '',
-		'override/pyproject.toml': `\
-[tool.uv.sources]
-other = { path = "../packages/other" }
-`,
+		'override/pyproject.toml': uvSource('other', '../packages/other'),
 		'override/uv.lock': '',
 	});
 	const locks = ['consumer/uv.lock', 'override/uv.lock'];
 	for (const path of ['packages/widget/pyproject.toml', 'vendor/helper/pyproject.toml']) {
-		const before = input.files[path] ?? '';
-		expect(planLockfileEdits(input, [{ path, before, after: before.replace('1.0.0', '1.1.0') }], locks))
-			.toEqual(['consumer/uv.lock']);
+		expect(planLockfileEdits(input, bump(input, path), locks)).toEqual(['consumer/uv.lock']);
 	}
 });
 
 test('uv workspace locks cover external paths declared only by included members', () => {
-	const widget = `\
-[project]
-name = "widget"
-version = "1.0.0"
-`;
 	const path = 'libs/widget/pyproject.toml';
-	const dep = `\
-[tool.uv.sources]
-widget = { path = "../../../libs/widget" }
+	const dep = uvSource('widget', '../../../libs/widget');
+	const workspace = `\
+[tool.uv.workspace]
+members = ["packages/*"]
+exclude = ["packages/ignored"]
 `;
 	const input = snapshot({
-		[path]: widget,
-		'app/pyproject.toml': `\
-[tool.uv.workspace]
-members = ["packages/*"]
-exclude = ["packages/ignored"]
-`,
+		[path]: pythonProject('widget'),
+		'app/pyproject.toml': workspace,
 		'app/packages/lib/pyproject.toml': dep,
-		'control/pyproject.toml': `\
-[tool.uv.workspace]
-members = ["packages/*"]
-exclude = ["packages/ignored"]
-`,
+		'control/pyproject.toml': workspace,
 		'control/packages/ignored/pyproject.toml': dep,
 	});
-	const edits = [{ path, before: widget, after: widget.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, path);
 	expect(planLockfileEdits(input, edits, ['app/uv.lock', 'control/uv.lock'])).toEqual(['app/uv.lock']);
 });
 
 test('uv workspace source paths resolve to the named member of an external workspace', () => {
-	const widget = `\
-[project]
-name = "my-widget"
-version = "1.0.0"
-`;
 	const path = 'workspace/packages/widget/pyproject.toml';
 	const input = snapshot({
-		[path]: widget,
+		[path]: pythonProject('my-widget'),
 		'workspace/pyproject.toml': `\
 [tool.uv.workspace]
 members = ["packages/*"]
@@ -287,7 +238,7 @@ members = ["packages/*"]
 my_widget = { workspace = "../workspace" }
 `,
 	});
-	const edits = [{ path, before: widget, after: widget.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, path);
 	expect(planLockfileEdits(input, edits, ['consumer/uv.lock', 'workspace/uv.lock'])).toEqual([
 		'workspace/uv.lock',
 		'consumer/uv.lock',
@@ -295,13 +246,8 @@ my_widget = { workspace = "../workspace" }
 });
 
 test('uv preparation selects consumers with direct local-file requirements', () => {
-	const manifest = `\
-[project]
-name = "widget"
-version = "1.0.0"
-`;
 	const input = snapshot({
-		'pyproject.toml': manifest,
+		'pyproject.toml': pythonProject('widget'),
 		'consumer/pyproject.toml': `\
 [project]
 dependencies = ["widget[extra] @ file://\${PROJECT_ROOT}/.."]
@@ -322,7 +268,7 @@ dependencies = ["widget @ https://example.invalid/widget.whl"]
 `,
 		'remote/uv.lock': '',
 	});
-	const edits = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, 'pyproject.toml');
 	expect(
 		planLockfileEdits(input, edits, [
 			'consumer/uv.lock',
@@ -334,22 +280,14 @@ dependencies = ["widget @ https://example.invalid/widget.whl"]
 });
 
 test('snapshot recovers excluded members claimed by a nested uv workspace', async () => {
-	const manifest = `\
-[project]
-name = "widget"
-version = "1.0.0"
-`;
 	const input = snapshot({
-		'pyproject.toml': manifest,
+		'pyproject.toml': pythonProject('widget'),
 		'app/pyproject.toml': `\
 [tool.uv.workspace]
 members = ["fixtures/*"]
 exclude = ["fixtures/ignored"]
 `,
-		'app/fixtures/demo/pyproject.toml': `\
-[tool.uv.sources]
-widget = { path = "../../.." }
-`,
+		'app/fixtures/demo/pyproject.toml': uvSource('widget', '../../..'),
 		'app/fixtures/demo/bun.lock': '',
 		'app/fixtures/ignored/pyproject.toml': `\
 [project]
@@ -357,46 +295,21 @@ name = "ignored"
 `,
 		'app/uv.lock': '',
 	});
-	const source = {
-		repository: input.repository,
-		sha: input.sha,
-		entries: Object.keys(input.files).map(path => ({ path, type: 'blob' as const, mode: '100644' })),
-		read: (path: string) => Effect.succeed(input.files[path] ?? null),
-		tags: () => Effect.succeed([]),
-	};
-	const loaded = await Effect.runPromise(buildSnapshot(source));
+	const loaded = await Effect.runPromise(buildSnapshot(snapshotSource(input)));
 	expect(loaded.files['app/fixtures/demo/pyproject.toml']).toBeDefined();
 	expect(loaded.files['app/fixtures/ignored/pyproject.toml']).toBeUndefined();
 	expect(loaded.files['app/fixtures/demo/bun.lock']).toBeUndefined();
-	const edits = [{ path: 'pyproject.toml', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, 'pyproject.toml');
 	expect(planLockfileEdits(loaded, edits, ['app/uv.lock'])).toEqual(['app/uv.lock']);
-	const incomplete = await Effect.runPromise(buildSnapshot({
-		...source,
-		read: path =>
-			path === 'app/fixtures/demo/pyproject.toml'
-				? Effect.fail(precondition('Read failed'))
-				: source.read(path),
-	}));
+	const incomplete = await Effect.runPromise(buildSnapshot(snapshotSource(input, 'app/fixtures/demo/pyproject.toml')));
 	expect(incomplete.files['app/fixtures/demo/pyproject.toml']).toBeUndefined();
 	expect(planLockfileEdits(incomplete, edits, ['app/uv.lock'])).toEqual(['app/uv.lock']);
 });
 
 test('managed Cargo lock rewrite must fit the GitHub Contents read limit', () => {
-	const manifest = `\
-[package]
-name = "widget"
-version = "1.0.0"
-`;
-	const header = `\
-version = 4
-
-[[package]]
-name = "widget"
-version = "1.0.0"
-`;
-	const lock = header + '#' + 'a'.repeat(1_048_576 - header.length - 2) + '\n';
-	const input = snapshot({ 'Cargo.toml': manifest, 'Cargo.lock': lock });
-	const edits: Edit[] = [{ path: 'Cargo.toml', before: manifest, after: manifest.replace('1.0.0', '1.10.0') }];
+	const lock = widgetLock + '#' + 'a'.repeat(1_048_576 - widgetLock.length - 2) + '\n';
+	const input = snapshot({ 'Cargo.toml': widgetCrate, 'Cargo.lock': lock });
+	const edits = bump(input, 'Cargo.toml', '1.10.0');
 	expect(planLockfileEdits(input, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);
 	expect(edits.map(edit => edit.path)).toEqual(['Cargo.toml']);
 });
@@ -417,7 +330,7 @@ test('npm local path consumers keep independent-root locks for preparation', () 
 		'independent/packages/excluded/package.json': '{"dependencies":{"widget":"file:../../.."}}',
 		'independent/package-lock.json': '',
 	});
-	const edits = [{ path: 'package.json', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	const edits = bump(input, 'package.json');
 	expect(planLockfileEdits(input, edits, [
 		'consumer/package-lock.json',
 		'bridge/bun.lock',
@@ -445,14 +358,8 @@ packages:
 		'other/packages/ignored/package.json': '{"dependencies":{"widget":"file:../../.."}}',
 		'other/pnpm-lock.yaml': '',
 	});
-	const loaded = await Effect.runPromise(buildSnapshot({
-		repository: input.repository,
-		sha: input.sha,
-		entries: Object.keys(input.files).map(path => ({ path, type: 'blob' as const, mode: '100644' })),
-		read: (path: string) => Effect.succeed(input.files[path] ?? null),
-		tags: () => Effect.succeed([]),
-	}));
-	const edits = [{ path: 'package.json', before: manifest, after: manifest.replace('1.0.0', '1.1.0') }];
+	const loaded = await Effect.runPromise(buildSnapshot(snapshotSource(input)));
+	const edits = bump(input, 'package.json');
 	expect(planLockfileEdits(loaded, edits, ['app/pnpm-lock.yaml', 'other/pnpm-lock.yaml'])).toEqual([
 		'app/pnpm-lock.yaml',
 	]);
@@ -610,10 +517,7 @@ version = "2.0.0"
 source = "registry+https://example.com"
 `;
 	const files = managedBump(
-		{ 'Cargo.toml': `\
-[package]
-name="widget"
-version="1.0.0"`, 'Cargo.lock': local + registry },
+		{ 'Cargo.toml': widgetCrate, 'Cargo.lock': local + registry },
 		['Cargo.toml'],
 		['Cargo.lock'],
 	);
@@ -688,12 +592,8 @@ __metadata:
 });
 
 test('a Cargo bump cannot collapse distinct local and git sources into one dependency reference', () => {
-	const before = `\
-[package]
-name="widget"
-version="1.0.0"`;
 	const input = snapshot({
-		'Cargo.toml': before,
+		'Cargo.toml': widgetCrate,
 		'Cargo.lock': `\
 version = 4
 [[package]]
@@ -709,31 +609,17 @@ version = "2.0.0"
 source = "git+https://example.com/widget#123"
 `,
 	});
-	const edits = [{ path: 'Cargo.toml', before, after: before.replace('1.0.0', '2.0.0') }];
+	const edits = bump(input, 'Cargo.toml', '2.0.0');
 	expect(planLockfileEdits(input, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);
 	expect(edits).toHaveLength(1);
 });
 
 test.each(['patch.crates-io', 'replace'])('Cargo follows the dependencies of a local %s target', table => {
 	const key = table === 'replace' ? '"helper:1.0.0"' : 'helper';
-	const lock = `\
-version = 4
-[[package]]
-name = "widget"
-version = "1.0.0"
-`;
 	const files = managedBump(
 		{
-			'Cargo.toml': `\
-[package]
-name="widget"
-version="1.0.0"`,
-			'helper/Cargo.toml': `\
-[package]
-name="helper"
-version="1.0.0"
-[dependencies]
-widget={path=".."}`,
+			'Cargo.toml': widgetCrate,
+			'helper/Cargo.toml': helperCrate(),
 			'consumer/Cargo.toml': `\
 [package]
 name="app"
@@ -741,34 +627,17 @@ name="app"
 helper="1"
 [${table}]
 ${key}={path="../helper"}`,
-			'consumer/Cargo.lock': lock,
+			'consumer/Cargo.lock': widgetLock,
 		},
 		['Cargo.toml'],
 		['consumer/Cargo.lock'],
 	);
-	expect(files['consumer/Cargo.lock']).toBe(lock.replace('1.0.0', '1.1.0'));
+	expect(files['consumer/Cargo.lock']).toBe(widgetLock.replace('1.0.0', '1.1.0'));
 });
 
 test.each(['dev-dependencies', "target.'cfg(unix)'.dev-dependencies"])(
 	'Cargo scopes %s to the owning workspace',
 	section => {
-		const pkg = `\
-[package]
-name="widget"
-version="1.0.0"
-`;
-		const helper = `\
-[package]
-name="helper"
-version="1.0.0"
-[${section}]
-widget={path=".."}`;
-		const own = `\
-version = 4
-[[package]]
-name = "widget"
-version = "1.0.0"
-`;
 		const consumer = `\
 version = 4
 [[package]]
@@ -777,9 +646,9 @@ version = "1.0.0"
 `;
 		const files = managedBump(
 			{
-				'Cargo.toml': pkg,
-				'helper/Cargo.toml': helper,
-				'helper/Cargo.lock': own,
+				'Cargo.toml': widgetCrate,
+				'helper/Cargo.toml': helperCrate(section),
+				'helper/Cargo.lock': widgetLock,
 				'consumer/Cargo.toml': `\
 [package]
 name="app"
@@ -790,7 +659,7 @@ helper={path="../helper"}`,
 			['Cargo.toml'],
 			['helper/Cargo.lock', 'consumer/Cargo.lock'],
 		);
-		expect(files['helper/Cargo.lock']).toBe(own.replace('1.0.0', '1.1.0'));
+		expect(files['helper/Cargo.lock']).toBe(widgetLock.replace('1.0.0', '1.1.0'));
 		expect(files['consumer/Cargo.lock']).toBe(consumer);
 	},
 );
@@ -821,16 +690,8 @@ version = "1.0.0"
 `;
 	const files = managedBump(
 		{
-			'Cargo.toml': `\
-[package]
-name="widget"
-version="1.0.0"`,
-			'helper/Cargo.toml': `\
-[package]
-name="helper"
-version="1.0.0"
-[dependencies]
-widget={path=".."}`,
+			'Cargo.toml': widgetCrate,
+			'helper/Cargo.toml': helperCrate(),
 			'consumer/Cargo.toml': app,
 			'consumer/Cargo.lock': root + unused,
 			'direct/Cargo.toml': app + `\
@@ -846,12 +707,6 @@ widget={path=".."}`,
 });
 
 test('a consuming Cargo lock resolves inherited paths from the external crate’s own workspace', () => {
-	const lock = `\
-version = 4
-[[package]]
-name = "widget"
-version = "1.0.0"
-`;
 	const files = managedBump(
 		{
 			'Cargo.toml':
@@ -873,29 +728,20 @@ name="app"
 [workspace]
 [dependencies]
 widget={path=".."}`,
-			'consumer/Cargo.lock': lock,
+			'consumer/Cargo.lock': widgetLock,
 		},
 		['Cargo.toml'],
 		['consumer/Cargo.lock'],
 	);
-	expect(files['consumer/Cargo.lock']).toBe(lock.replace('1.0.0', '1.1.0'));
+	expect(files['consumer/Cargo.lock']).toBe(widgetLock.replace('1.0.0', '1.1.0'));
 });
 
 test.each(['', 'workspace=".."'])(
 	'an external Cargo member inherits transitive paths from its workspace (%s)',
 	declaration => {
-		const lock = `\
-version = 4
-[[package]]
-name = "widget"
-version = "1.0.0"
-`;
 		const files = managedBump(
 			{
-				'Cargo.toml': `\
-[package]
-name="widget"
-version="1.0.0"`,
+				'Cargo.toml': widgetCrate,
 				'lib/Cargo.toml': `\
 [workspace]
 members=["helper"]
@@ -915,11 +761,11 @@ name="app"
 [workspace]
 [dependencies]
 helper={path="../lib/helper"}`,
-				'consumer/Cargo.lock': lock,
+				'consumer/Cargo.lock': widgetLock,
 			},
 			['Cargo.toml'],
 			['consumer/Cargo.lock'],
 		);
-		expect(files['consumer/Cargo.lock']).toBe(lock.replace('1.0.0', '1.1.0'));
+		expect(files['consumer/Cargo.lock']).toBe(widgetLock.replace('1.0.0', '1.1.0'));
 	},
 );

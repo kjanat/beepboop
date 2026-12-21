@@ -213,7 +213,9 @@ a previous dated release heading, and an `[Unreleased]` reference linking
 from the previous version tag to `HEAD` on GitHub. The rule moves any notes into
 a new release section dated on the UTC planning day, leaves an empty Unreleased
 section, and adds a comparison for the new version. It derives the repository
-URL and tag prefix from the existing comparison.
+URL and tag prefix from the existing comparison. If a release uses a newer
+source commit, its publishing job moves new Unreleased notes into the existing
+version section and continues from the corrected commit.
 
 For formatting-tolerant matches or versions mentioned throughout a text file,
 use `pattern` instead of `prefix` and `suffix`. The regular expression must

@@ -2,9 +2,10 @@ import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PromptEngine } from '@kjanat/dreamcli';
-import { begin, gitOutput, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { begin, configuredOperationNamed, gitOutput, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
+import { defined } from '@root/test/support/defined.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { ownerId, ownerLogin } from '@root/test/support/github.ts';
@@ -12,6 +13,7 @@ import { bearer } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { releasesOf } from '@root/test/support/releases.ts';
 import {
+	dispatchedPublishWorkflow,
 	editableConfiguration,
 	npmManifest,
 	passChecks,
@@ -29,6 +31,8 @@ import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
 import { binaryProgress, planReview } from '@/contract/views.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
+import { refPlanSchema, tagObjectId } from '@/domain/refs.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -1652,6 +1656,443 @@ test('activity output stays out of JSON output', async () => {
 	expect(JSON.parse(json.stdout.join(''))).toHaveProperty('preparation.operation', 'prepare');
 	expect(json.stderr.join('')).not.toContain('Planning');
 });
+
+test.each([
+	{ changelog: 'rotated during preparation after a dispatch is throttled', throttled: true },
+	{ changelog: 'edited in a newer unmerged preparation', unmergedPreparation: true },
+	{ changelog: 'already updated before dispatch', adopted: true },
+	{ changelog: 'changed again while GitHub dispatches', movesDuringDispatch: true },
+	{ changelog: 'used by native downstream publication', movesDuringDispatch: true, publishDownstream: 'native' },
+	{ changelog: 'reported by downstream publication', movesDuringDispatch: true, publishDownstream: 'report' },
+	{ changelog: 'used for a distribution after a protected-branch push', movesDuringDispatch: true, blockedPush: true },
+	{ changelog: 'followed by a source change during dispatch', movesDuringDispatch: true, unrelated: true },
+	{ changelog: 'followed by a source change after dispatch', movesDuringDispatch: true, unrelatedAfter: true },
+])('automatically reconciles the managed changelog $changelog', async scenario => {
+	const { movesDuringDispatch, unrelated, unrelatedAfter, unmergedPreparation, throttled, adopted, blockedPush } =
+		scenario;
+	const publishDownstream = blockedPush ? 'distribution' : scenario.publishDownstream;
+	const downstream = movesDuringDispatch && !unrelated && !unrelatedAfter;
+	const retryCorrection = downstream && !publishDownstream;
+	const reportDownstream = publishDownstream === 'report';
+	const distribution = publishDownstream === 'distribution';
+	if (distribution) {
+		world.env.SIGNER = {
+			identity: async () => ({ publicKey: 'test key', userId: 'Release Bot <release@example.com>' }),
+			sign: async () => '-----BEGIN PGP SIGNATURE-----\nmock\n-----END PGP SIGNATURE-----\n',
+		};
+	}
+	const repository = await cliStarts();
+	const runs = () => repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml');
+	const api = bearer(world, token);
+	const path = 'CHANGELOG.md';
+	const secondary = 'docs/CHANGELOG.md';
+	const configuration = defined(world.github.file(repository, '.github/beepboop.json', world.github.head(repository)));
+	const config = decodeSync(
+		looseStruct({
+			streams: looseStruct({ main: looseStruct({ release: looseStruct({ workflow: looseStruct({}) }) }) }),
+		}),
+		JSON.parse(configuration),
+	);
+	config.streams.main.versionFiles = (downstream ? [path, secondary] : [path])
+		.map(path => ({ path, format: 'keep-a-changelog' }));
+	const githubPublication = 'github-release:octo/widget';
+	config.streams.main.release.workflow.publications = publishDownstream
+		? ['pkg:npm/widget']
+		: ['pkg:npm/widget', githubPublication];
+	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v' };
+	if (publishDownstream) config.streams.main.mustPublish = ['pkg:npm/widget', githubPublication];
+	if (downstream) {
+		config.streams.main.workflows = {
+			mirror: {
+				file: 'mirror.yml',
+				needs: ['release'],
+				publications: publishDownstream ? [githubPublication] : [],
+				...(publishDownstream
+					? {
+						refs: distribution
+							? {
+								phase: 'version',
+								prefix: 'mirror-v',
+								signed: true,
+								immutable: true,
+								distribution: { files: [path], ancestry: 'ours' },
+							}
+							: reportDownstream
+							? { phase: 'version', prefix: 'mirror-v' }
+							: { phase: 'aliases', prefix: 'v', aliases: ['major'] },
+					}
+					: {}),
+			},
+		};
+	}
+	const unprepared = `\
+# Changelog
+
+## [Unreleased]
+
+### Fixed
+
+- First fix
+
+## [1.0.0] - 2026-01-01
+
+[Unreleased]: https://github.com/octo/widget/compare/v1.0.0...HEAD
+`;
+	const original = throttled ? unprepared : unprepared.replace('### Fixed', '## [1.0.1] - 2026-02-01\n\n### Fixed')
+		.replace('v1.0.0...HEAD', 'v1.0.1...HEAD')
+		.concat('[1.0.1]: https://github.com/octo/widget/compare/v1.0.0...v1.0.1\n');
+	const configured = world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify(config),
+		[path]: original,
+		...(downstream
+			? {
+				[secondary]: original,
+				'.github/workflows/mirror.yml': dispatchedPublishWorkflow('Mirror', 'main', 'begin', '')
+					.replace('operation: release', 'operation: mirror'),
+			}
+			: {}),
+	}, 'Manage the changelog');
+	passChecks(repository, configured.sha);
+	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	const started = await run(['release', 'patch', '--repository', repository.name, '--json', '--yes']);
+	if (started.exitCode !== 0) throw new Error(started.stdout.join('') + started.stderr.join(''));
+	await world.wait(16_000);
+	const prepared = world.github.head(repository);
+	expect(prepared).not.toBe(configured.sha);
+	const changelog = defined(world.github.file(repository, path, prepared));
+	expect(changelog).toMatch(/## \[1\.0\.1\] - \d{4}-\d{2}-\d{2}\n\n### Fixed\n\n- First fix/);
+	if (!throttled) expect(changelog).toBe(original);
+	const withNotes = (notes: string) => changelog.replace('## [Unreleased]', `## [Unreleased]\n\n### Fixed\n\n${notes}`);
+	const push = async (sha: string) => {
+		passChecks(repository, sha);
+		expect((await world.push(repository)).status).toBe(202);
+		await world.wait(16_000);
+	};
+	await push(prepared);
+	const firstRun = defined(runs()[0]);
+	const id = defined(firstRun.inputs.beepboop_execution_id);
+	const finish = async (job: Repository['runs'][number], conclusion: 'failure' | 'success') => {
+		job.status = 'completed';
+		job.conclusion = conclusion;
+		await world.workflowRun(repository, job, conclusion, 'workflow_dispatch');
+		await world.wait(16_000);
+	};
+	await finish(firstRun, 'failure');
+	if (retryCorrection) {
+		expect((await api('/api/executions/recover', { id, recovery: 'retry' })).status).toBe(200);
+		expect(firstRun.attempt).toBe(2);
+		await finish(firstRun, 'failure');
+	}
+
+	const stale = world.github.push(
+		repository,
+		{ [path]: withNotes('- Second fix') },
+		'Fix a second bug after preparation',
+	);
+	let moved = stale.sha;
+	let dispatchRetries = 0;
+	let failChangelogRead = false;
+	const writeRaceNotes = ['- At the last moment', '- One more note before the correction lands'];
+	let advancesAtWrite = 0;
+	let failCorrectionPush = retryCorrection;
+	let failCorrectedDraft = retryCorrection;
+	if (movesDuringDispatch || throttled) {
+		world.network.serve('api.github.com', async request => {
+			const pathName = new URL(request.url).pathname;
+			if (failChangelogRead && request.method === 'GET' && pathName.endsWith(`/contents/${path}`)) {
+				failChangelogRead = false;
+				return Response.json({ message: 'Changelog read blocked' }, { status: 403 });
+			}
+			if (
+				throttled && advancesAtWrite < writeRaceNotes.length && request.method === 'PATCH'
+				&& pathName.includes('/git/refs/')
+			) {
+				const added = writeRaceNotes.slice(0, ++advancesAtWrite);
+				world.github.push(
+					repository,
+					{ [path]: withNotes(['- Second fix', ...added].join('\n\n')) },
+					'Add a final note',
+				);
+			}
+			if (failCorrectionPush && moved !== stale.sha && request.method === 'PATCH' && pathName.includes('/git/refs/')) {
+				failCorrectionPush = false;
+				return Response.json({ message: 'Temporary branch update failure' }, { status: 503 });
+			}
+			if (
+				blockedPush && moved !== stale.sha && request.method === 'PATCH' && pathName.endsWith('/git/refs/heads/master')
+			) {
+				return Response.json({ message: 'GH013: Changes must be made through a pull request' }, { status: 422 });
+			}
+			if (failCorrectedDraft && moved !== stale.sha && request.method === 'POST' && pathName.endsWith('/releases')) {
+				failCorrectedDraft = false;
+				return Response.json({ message: 'Draft service is unavailable' }, { status: 503 });
+			}
+			if (
+				moved === stale.sha && request.method === 'POST'
+				&& pathName.endsWith('/actions/workflows/publish.yml/dispatches')
+			) {
+				if (throttled && dispatchRetries++ === 0) {
+					return Response.json(
+						{ message: 'GitHub is rate limiting the dispatch' },
+						{ status: 429, headers: { 'Retry-After': '1' } },
+					);
+				}
+				if (movesDuringDispatch) {
+					moved = world.github.push(
+						repository,
+						unrelated
+							? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' }
+							: { [path]: withNotes('- Second fix\n\n- Late fix') },
+						'Advance the branch during dispatch',
+					).sha;
+				}
+			}
+			if (distribution && pathName.endsWith('/immutable-releases')) return Response.json({ enabled: true });
+			const response = await world.github.handle(request);
+			if (!distribution || !response.ok || request.method !== 'POST' || !pathName.endsWith('/releases')) {
+				return response;
+			}
+			const value = await response.json();
+			return Response.json({ ...Object(value), immutable: true }, { status: response.status });
+		});
+	}
+	await push(stale.sha);
+	const awaiting = defined((await releaseExecutions()).find(entry => entry.sourceSha === stale.sha));
+	expect((await api('/api/executions/publish', { id: awaiting.id, sourceSha: stale.sha })).status).toBe(200);
+	const notes = (additions: string) => changelog.replace('- First fix', `- First fix\n\n${additions}`);
+	if (adopted) {
+		moved = world.github.push(repository, { [path]: notes('- Second fix') }, 'Put the note in its release').sha;
+	}
+	await world.wait(throttled ? 76_000 : 16_000);
+	expect(runs()).toHaveLength(2);
+	const job = defined(runs().at(-1));
+	const releaseId = defined(job.inputs.beepboop_execution_id);
+	if (throttled) {
+		expect(dispatchRetries).toBe(2);
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.attempts).toBe(2);
+	}
+	if (unmergedPreparation) {
+		const coordinator = world.coordinator(repository);
+		const original = await coordinator.execution(executionIdentifier.make(id));
+		const stored = defined(await coordinator.execution(defined(original?.started?.preparationId)));
+		const branch = 'alternate-version-preparation';
+		repository.refs.set(`heads/${branch}`, prepared);
+		const alternative = world.github.push(
+			repository,
+			{ [path]: withNotes('- Second fix') },
+			'Keep the late note unreleased in an alternative proposal',
+			branch,
+		);
+		const proposed = await world.github.handle(new Request(`https://api.github.com/repos/${repository.name}/pulls`, {
+			method: 'POST',
+			body: JSON.stringify({
+				head: branch,
+				base: repository.defaultBranch,
+				title: 'Alternative preparation',
+				body: '',
+			}),
+		}));
+		expect(proposed.status).toBe(201);
+		const { number } = defined(repository.pulls.at(-1));
+		const alternateId = executionIdentifier.make('unmerged-changelog-preparation');
+		await world.coordinators.instance(String(repository.id)).storage.put(`execution:${alternateId}`, {
+			...stored,
+			id: alternateId,
+			createdAt: Date.now(),
+			started: undefined,
+			preparation: {
+				...defined(stored.preparation),
+				result: {
+					kind: 'pull-request',
+					head: alternative.sha,
+					url: `https://github.com/${repository.name}/pull/${number}`,
+				},
+			},
+		});
+		await finish(job, 'failure');
+		expect((await coordinator.execution(executionIdentifier.make(releaseId)))?.state).toBe('failed');
+		job.attempt++;
+		job.conclusion = null;
+	}
+	expect(job.headSha).toBe(moved);
+	job.status = 'in_progress';
+	let identity = { ...runIdentity(repository, job, 'publish.yml'), attempt: job.attempt };
+	let workflow = bearer(world, await world.runToken(identity));
+	if (throttled) {
+		failChangelogRead = true;
+		expect((await workflow('/api/workflow/begin', { executionId: releaseId })).status).toBe(403);
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.changelogCorrection)
+			.toBeUndefined();
+		job.attempt++;
+		identity = { ...identity, attempt: job.attempt, actorId: ownerId };
+		workflow = bearer(world, await world.runToken(identity));
+	}
+	if (unrelated || unrelatedAfter) {
+		const rejected = unrelatedAfter
+			? world.github.push(
+				repository,
+				{ 'src/unreviewed.ts': 'export const afterDispatch = true;\n' },
+				'Change the source',
+			).sha
+			: moved;
+		const refused = await workflow('/api/workflow/begin', { executionId: releaseId });
+		expect(refused.status).toBe(422);
+		expect(world.github.head(repository)).toBe(rejected);
+		return;
+	}
+	const latest = downstream
+		? world.github.push(repository, {
+			[path]: withNotes('- Second fix\n\n- Late fix\n\n- Last fix'),
+			[secondary]: notes('- Already filed in the release'),
+		}, 'Add notes after GitHub has created the run').sha
+		: moved;
+	if (retryCorrection) {
+		let correctionHead: string | undefined;
+		for (const [status, attempt] of [[502, 2], [502, 3]] as const) {
+			expect((await workflow('/api/workflow/begin', { executionId: releaseId })).status).toBe(status);
+			const checkpoint = await world.coordinator(repository).execution(executionIdentifier.make(releaseId));
+			correctionHead ??= defined(checkpoint?.changelogCorrection?.head);
+			expect(checkpoint).toMatchObject({
+				sourceSha: stale.sha,
+				runHeadSha: moved,
+				changelogCorrection: { head: correctionHead, base: latest },
+			});
+			expect(world.github.head(repository)).toBe(attempt === 2 ? latest : correctionHead);
+			await finish(job, 'failure');
+			expect((await api('/api/executions/recover', { id: releaseId, recovery: 'retry' })).status).toBe(200);
+			expect(job.attempt).toBe(attempt);
+			job.status = 'in_progress';
+			identity = { ...identity, attempt: job.attempt };
+			workflow = bearer(world, await world.runToken(identity));
+		}
+	}
+
+	const begun = await begin(world, identity, releaseId, 'main', 'release');
+	const correctionPR = repository.pulls.find(pull => pull.head.ref.includes('/changelog-'));
+	expect(Boolean(correctionPR)).toBe(blockedPush === true);
+	if (correctionPR) expect(correctionPR).toMatchObject({ state: 'open', merged: false });
+	const corrected = correctionPR?.head.sha ?? world.github.head(repository);
+	expect(corrected === latest).toBe(adopted === true);
+	expect(world.github.file(repository, path, corrected)).toBe(
+		notes(
+			downstream
+				? '- Second fix\n\n- Late fix\n\n- Last fix'
+				: throttled
+				? ['- Second fix', ...writeRaceNotes].join('\n\n')
+				: '- Second fix',
+		),
+	);
+	if (downstream) {
+		expect(world.github.file(repository, secondary, corrected)).toBe(notes('- Already filed in the release'));
+	}
+	expect(world.github.file(repository, 'package.json', corrected)).toBe(
+		world.github.file(repository, 'package.json', stale.sha),
+	);
+	expect(repository.checks.has(corrected)).toBe(false);
+	expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ id: releaseId, sourceSha: corrected });
+	if (!movesDuringDispatch && !adopted) return;
+	expect((await workflow('/api/workflow/begin', { executionId: releaseId })).body).toMatchObject({
+		id: releaseId,
+		sourceSha: corrected,
+	});
+	if (adopted) return;
+	expect(world.github.head(repository)).toBe(blockedPush ? latest : corrected);
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+
+	world.npm.publish('widget', '1.0.1');
+	await runAction(world, 'report', identity, {
+		EXECUTION_ID: releaseId,
+		PUBLICATIONS: JSON.stringify([
+			{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
+		]),
+	});
+	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: releaseId });
+	const refPlan = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '{}'));
+	expect(refPlan.changes).toContainEqual(expect.objectContaining({ name: 'v1.0.1', commit: corrected }));
+	world.github.recordTag(repository, 'v1.0.1', 'a'.repeat(40), corrected, true);
+	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: releaseId });
+	if (!publishDownstream) await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseId });
+	await finish(job, 'success');
+	expect(runs()).toHaveLength(2);
+	expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.state).toBe('succeeded');
+	const mirror = defined(repository.runs.find(entry => entry.path === '.github/workflows/mirror.yml'));
+	expect(mirror.headSha).toBe(blockedPush ? latest : corrected);
+	const mirrorId = defined(mirror.inputs.beepboop_execution_id);
+	mirror.status = 'in_progress';
+	const mirrorIdentity = runIdentity(repository, mirror, 'mirror.yml');
+	const mirrored = await begin(world, mirrorIdentity, mirrorId, 'main', configuredOperationNamed('mirror'));
+	expect(JSON.parse(mirrored.outputs.context ?? '{}')).toMatchObject({
+		id: mirrorId,
+		sourceSha: distribution ? corrected : stale.sha,
+	});
+	const releaseEvents = async () =>
+		(await world.coordinator(repository).exportJournal())
+			.filter(({ key }) => key.startsWith('release-event:'));
+	if (publishDownstream) expect(await releaseEvents()).toEqual([]);
+	if (distribution) {
+		const branch = defined(correctionPR).head.ref;
+		repository.refs.delete(`heads/${branch}`);
+		const downstreamApi = bearer(world, await world.runToken(mirrorIdentity));
+		const before = defined(world.github.file(repository, path, corrected));
+		const planRefs = () => downstreamApi('/api/workflow/refs-plan', {
+			executionId: mirrorId,
+			files: [{ path, before, after: before + '\nDistribution\n' }],
+		});
+		const plan = await planRefs();
+		const { changes, distribution: evidence } = decodeSync(refPlanSchema, plan.body);
+		const proof = defined(evidence), change = defined(changes[0]), ref = `heads/${branch}`;
+		expect(proof).toMatchObject({ sourceSha: corrected, branch });
+		repository.refs.delete(ref);
+		const incomplete = await downstreamApi('/api/workflow/refs-complete', { executionId: mirrorId });
+		expect([incomplete.status, repository.refs.has(ref)]).toEqual([422, false]);
+		expect([(await planRefs()).body, repository.refs.get(ref)]).toEqual([plan.body, corrected]);
+		const oid = await Effect.runPromise(tagObjectId(defined(change.object)));
+		world.github.recordTag(repository, change.name, oid, proof.commit, true);
+		repository.refs.set(ref, proof.ancestryCommit);
+		repository.refs.delete(ref);
+		await runAction(world, 'refs-complete', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);
+		repository.refs.delete(ref);
+		await runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);
+		await finish(mirror, 'success');
+		expect(await releaseEvents()).toMatchObject([{ value: { release: { commit: corrected, tag: change.name } } }]);
+		return;
+	}
+	const targetTag = reportDownstream ? 'mirror-v1.0.1' : 'v1.0.1';
+	if (publishDownstream) {
+		const draft = defined(repository.releases.find(entry => entry.tag === targetTag));
+		expect(draft).toMatchObject({ draft: true, target: corrected });
+		if (reportDownstream) {
+			world.github.recordTag(repository, targetTag, 'b'.repeat(40), corrected, true);
+			draft.draft = false;
+			await runAction(world, 'report', mirrorIdentity, {
+				EXECUTION_ID: mirrorId,
+				PUBLICATIONS: JSON.stringify([{
+					id: githubPublication,
+					manager: 'github-release',
+					name: repository.name,
+					version: targetTag,
+					outcome: 'succeeded',
+				}]),
+			});
+		} else await runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(mirrorId)))?.release)
+			.toMatchObject({ tag: targetTag, commit: corrected });
+		const refs = await runAction(world, 'refs-plan', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(decodeSync(refPlanSchema, JSON.parse(refs.outputs.result ?? '{}')).changes)
+			.toContainEqual(expect.objectContaining({ name: reportDownstream ? targetTag : 'v1', commit: corrected }));
+		if (!reportDownstream) repository.refs.set('tags/v1', corrected);
+		await runAction(world, 'refs-complete', mirrorIdentity, { EXECUTION_ID: mirrorId });
+	}
+	expect(repository.releases.filter(entry => entry.tag === targetTag)).toEqual([
+		expect.objectContaining({ draft: false, target: corrected }),
+	]);
+	await finish(mirror, 'success');
+	expect((await world.coordinator(repository).execution(executionIdentifier.make(mirrorId)))?.state).toBe('succeeded');
+	if (publishDownstream) expect(await releaseEvents()).toMatchObject([{ value: { release: { commit: corrected } } }]);
+}, 60_000);
 
 test('release help explains the flow, and the command list keeps the one-line description', async () => {
 	const help = await app.execute(['release', '--help'], { isTTY: false, env: {} });

@@ -46,6 +46,7 @@ export interface Run {
 	workflowId?: number;
 	name?: string;
 	createdAt?: string;
+	actorId?: number;
 	path: string;
 	event: string;
 	headSha: string;
@@ -694,6 +695,7 @@ ${message}`;
 			repository.runs.push({
 				id: this.id(),
 				path: `.github/workflows/${file}`,
+				actorId: botId,
 				event: 'workflow_dispatch',
 				headSha: this.resolve(repository, ref).sha,
 				headBranch: ref,
@@ -1171,6 +1173,7 @@ ${message}`;
 			created_at: run.createdAt,
 			path: run.path,
 			event: run.event,
+			...(run.actorId === undefined ? {} : { actor: { id: run.actorId } }),
 			head_sha: run.headSha,
 			head_branch: run.headBranch,
 			status: run.status,

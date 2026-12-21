@@ -6,6 +6,8 @@ import { mapped, matchesPattern, mutableArray, refined, strictStruct } from '@/k
 const startOrigins = ['action', 'dashboard', 'cli'] as const;
 export type StartOrigin = typeof startOrigins[number];
 export const startOriginSchema = Schema.Literals(startOrigins);
+export const releaseStartedOriginSchema = Schema.Literals([...startOrigins, 'changelog-repair'] as const);
+export type ReleaseStartedOrigin = typeof releaseStartedOriginSchema.Type;
 export const configurableStarts = ['action'] as const;
 export type ConfigurableStart = typeof configurableStarts[number];
 export const releaseStart = strictStruct({
@@ -44,10 +46,11 @@ export function startsFrom(
 ): ReleaseStart | undefined {
 	return starts?.find(start => start.via === via);
 }
-export const startOriginLabels: Record<StartOrigin, string> = {
+export const startOriginLabels: Record<ReleaseStartedOrigin, string> = {
 	action: 'GitHub Actions',
 	dashboard: 'the dashboard',
 	cli: 'the CLI',
+	'changelog-repair': 'automatic changelog reconciliation',
 };
 
 export const approvalShaPattern = /^[0-9a-f]{7,40}$/;

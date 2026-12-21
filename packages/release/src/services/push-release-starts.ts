@@ -103,6 +103,12 @@ export interface PushReleaseStartPorts {
 	readonly setupMerge: (repository: ReadyRepository) => Effect.Effect<SetupMergeCommit | undefined, DomainError>;
 }
 
+function correctedReleaseAt(execution: Execution, sha: string): boolean {
+	const correction = execution.changelogCorrection;
+	return correction?.head === sha || (correction?.base === sha && correction.pullRequestBranch !== undefined
+		&& execution.state !== 'failed' && execution.state !== 'cancelled');
+}
+
 export class PushReleaseStarts {
 	constructor(private readonly ports: PushReleaseStartPorts) {}
 	private auditFailure(actor: Actor, action: AuditAction, name: string) {
@@ -116,31 +122,39 @@ export class PushReleaseStarts {
 	): Effect.Effect<{ sha: string; started: ReleaseStarted } | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
+			const exact = results.find(({ result, started }) =>
+				started && result.kind === 'commit' && result.head === target
+			);
+			if (exact?.started) return { sha: target, started: exact.started };
+			let ancestor: { sha: string; started: ReleaseStarted } | undefined;
 			for (const { started, result } of results) {
 				if (!started) continue;
 				const onFailure = (error: DomainError) =>
 					logFailure('started-preparation.failed', error, { repository: repository.name, stream, url: result.url });
 				if (result.kind === 'commit') {
-					if (result.head === target) return { sha: result.head, started };
+					if (ancestor) continue;
 					const landed = yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target).pipe(
 						recover(error => onFailure(error).pipe(Effect.as(false))),
 					);
-					if (landed) return { sha: result.head, started };
+					if (landed) ancestor = { sha: result.head, started };
 					continue;
 				}
 				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'start').pipe(
 					recover(onFailure),
 				);
 				if (!merge) continue;
-				if (merge.head === result.head) return { sha: merge.sha, started };
 				// Only a deliberate owner merge authorizes an edited head. A force
 				// override applies exclusively to the originally prepared revision.
-				if (merge.ownerMerge) {
-					const { force: _force, ...reviewed } = started;
-					return { sha: merge.sha, started: { ...reviewed, ownerMerge: merge.ownerMerge } };
-				}
+				const { force: _force, ...reviewed } = started;
+				const approval = merge.head === result.head ? started : merge.ownerMerge && {
+					...reviewed,
+					ownerMerge: merge.ownerMerge,
+				};
+				if (!approval) continue;
+				if (merge.sha === target) return { sha: merge.sha, started: approval };
+				ancestor ??= { sha: merge.sha, started: approval };
 			}
-			return undefined;
+			return ancestor;
 		}).pipe(
 			recover(error =>
 				logFailure('started-preparation.failed', error, { repository: repository.name, stream }).pipe(
@@ -317,6 +331,8 @@ export class PushReleaseStarts {
 					stream.versionFiles,
 				);
 				if (plan.edits.length || plan.requiresPreparation) continue;
+				const priorReleases = yield* this.ports.releaseExecutions(repository.id, name, version);
+				if (priorReleases.some(execution => correctedReleaseAt(execution, plan.sourceSha))) continue;
 				let reclaims: RefState[] = [];
 				if (stream.release.workflow.refs) {
 					tags ??= yield* this.ports.gateway.tagRefs(repository.name, repository.id);
@@ -406,6 +422,8 @@ export class PushReleaseStarts {
 					? yield* planVersionFiles(snapshot, version, stream.versionFiles)
 					: undefined;
 				if (plan?.edits.length || plan?.requiresPreparation) continue;
+				const priorReleases = yield* this.ports.releaseExecutions(repository.id, name, version);
+				if (priorReleases.some(execution => correctedReleaseAt(execution, snapshot.sha))) continue;
 				const created = yield* createExecution(repository, {
 					stream: name,
 					operation: releaseOperation,

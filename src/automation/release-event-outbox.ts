@@ -55,7 +55,8 @@ export class ReleaseEventOutbox extends Context.Service<ReleaseEventOutbox, {
 					...(execution.releaseSet ? { group: execution.releaseSet.group } : {}),
 					repository: { id: execution.repositoryId, name: execution.repository },
 					stream: execution.stream,
-					commit: execution.sourceSha,
+					commit: completed.find(entry => entry.changelogCorrection?.head === entry.sourceSha)?.sourceSha
+						?? execution.sourceSha,
 					version: execution.version,
 					...(references[0]?.tag ? { tag: references[0].tag, releaseId: references[0].releaseId } : {}),
 					publications: yield* mergePublications([], completed.flatMap(e => e.publications)),

@@ -34,6 +34,7 @@ export function executionViewOf(execution: Execution) {
 			: githubHref(execution.repository, 'actions', 'runs', String(execution.runId)),
 		releaseUrl: tag === undefined ? undefined : githubHref(execution.repository, 'releases', 'tag', tag),
 		workflowFile: execution.workflow?.file,
+		changelogPreparationId: execution.changelogPreparationId,
 		preparationResult: result && {
 			kind: versionLandingOfPreparationResult[result.kind],
 			url: result.url,

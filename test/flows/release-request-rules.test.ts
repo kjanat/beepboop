@@ -8,6 +8,8 @@ import type { RefState } from '@/domain/refs.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { dependenciesReady } from '@/release/domain/execution/execution.ts';
+import { resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Execution, ReleasePlan, Stream } from '@/release/domain/execution/types.ts';
 import {
 	carriedReleasePlan,
@@ -92,6 +94,36 @@ function stopped(fields: Record<string, unknown> = {}): Execution {
 	});
 }
 
+test('a changelog correction keeps the declared artifact producer and its original SHA', async () => {
+	const workflow = { file: 'publish.yml', ref: 'master', inputs: {}, required: true };
+	const artifact = {
+		id: 19,
+		runId: 17,
+		name: 'binary',
+		digest: `sha256:${'a'.repeat(64)}`,
+		expiresAt: '2026-02-01T00:00:00Z',
+	};
+	const producer = stopped({
+		id: 'builder', operation: 'build', state: 'succeeded', runId: artifact.runId, artifacts: [artifact],
+		workflow: { ...workflow, outputs: [{ id: artifact.name, kind: 'binary' }] },
+	});
+	const corrected = 'c'.repeat(40);
+	const recipient = stopped({
+		sourceSha: corrected,
+		changelogCorrection: { base: 'b'.repeat(40), head: corrected },
+		dependencies: [producer.id],
+		workflow: { ...workflow, artifactInputs: [{ operation: producer.operation, output: artifact.name }] },
+	});
+	const now = Date.parse('2026-01-01T00:00:00Z');
+	expect(dependenciesReady(recipient, [producer])).toBe(true);
+	expect(await Effect.runPromise(resolveInputs(recipient, [producer], now))).toEqual([
+		expect.objectContaining({ executionId: producer.id, artifact, sourceSha }),
+	]);
+	expect(dependenciesReady({ ...recipient, changelogCorrection: undefined }, [producer])).toBe(false);
+	expect(await Effect.runPromise(Effect.flip(resolveInputs(recipient, [producer], Date.parse(artifact.expiresAt)))))
+		.toHaveProperty('message', 'Output is unavailable: build/binary');
+});
+
 function plan(fields: Partial<ReleasePlan> = {}): ReleasePlan {
 	return {
 		_tag: 'Release',
@@ -165,6 +197,11 @@ test('a forced restart needs the whole stream and exactly one stopped release on
 	expect(stoppedReleaseOwningTag([failed, stopped({ id: 'other' })], '1.2.0', tag)).toBeUndefined();
 	expect(stoppedReleaseOwningTag([stopped({ state: 'ready' })], '1.2.0', tag)).toBeUndefined();
 	expect(stoppedReleaseOwningTag([failed], '1.2.0', { ...tag, commit: 'c'.repeat(40) })).toBeUndefined();
+	const corrected = { ...tag, commit: 'c'.repeat(40) };
+	const correctedRelease = stopped({ sourceSha: corrected.commit });
+	expect(stoppedReleaseOwningTag([correctedRelease], '1.2.0', corrected)).toBeUndefined();
+	const reconciled = { ...correctedRelease, changelogCorrection: { base: sourceSha, head: corrected.commit } };
+	expect(stoppedReleaseOwningTag([reconciled], '1.2.0', corrected)?.id).toBe(failed.id);
 	expect(stoppedReleaseOwningTag([failed], '1.1.0', tag)).toBeUndefined();
 	const restart = taggedRestartPlan(failed, '1.2.0', inventory, undefined);
 	expect([restart.version, restart.sourceSha, restart.edits, restart.requiresPreparation, restart.diagnostics])
