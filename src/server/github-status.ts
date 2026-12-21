@@ -18,6 +18,8 @@ export const beepboopGitHubStatusPolicy: GitHubStatusPagePolicy = {
 	outagePage: 'https://github-up.kjanat.dev',
 };
 
+export const githubStatusWait = '1 second';
+
 interface Snapshot {
 	readonly at: number;
 	readonly outage: GitHubStatusPageOutage | undefined;

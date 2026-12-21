@@ -6,6 +6,7 @@ import { experimental_AstroContainer } from 'astro/container';
 import { createContext } from 'astro/middleware';
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result } from 'effect';
 import { identityToken } from '@/actions/session.ts';
+import { applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import { Client } from '@/cli/client/api.ts';
 import Workspace from '@/components/Workspace.astro';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
@@ -193,8 +194,7 @@ test('the incoming CLI token body is cancelled when its request is aborted', asy
 
 test('invalid YAML inputs remain recoverable before and after an edit', async () => {
 	const valid = 'version: "1.0.0"\n';
-	const excessive =
-		`\
+	const excessive = `\
 ${valid}a: &a [x, x, x, x, x, x, x, x, x, x]
 b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a, *a]
 c: [*b, *b, *b, *b, *b, *b, *b, *b, *b, *b]
@@ -270,4 +270,34 @@ test('aborting a rendered dashboard interrupts its loader and runs its finalizer
 	controller.abort();
 	expect(await result).toBeInstanceOf(Error);
 	expect(finalized).toHaveBeenCalled();
+});
+
+test.each(['overview', 'api'] as const)('a stalled GitHub Status response body does not block %s', async caller => {
+	const aborted = mock();
+	world.network.serve('www.githubstatus.com', request =>
+		new Response(new ReadableStream({
+			start(controller) {
+				request.signal.addEventListener('abort', () => {
+					aborted();
+					controller.error(request.signal.reason);
+				}, { once: true });
+			},
+		})));
+	if (caller === 'overview') {
+		const container = await experimental_AstroContainer.create();
+		const html = await container.renderToString(Workspace, {
+			props: { section: 'overview' },
+			request: new Request(origin),
+			locals: { actor: adminSubject },
+		});
+		expect(html).toContain('Overview');
+	} else {
+		const { handleRequest } = await import('@/server/endpoint.ts');
+		const request = new Request(`${origin}/api/repositories`, {
+			headers: { authorization: `Bearer ${await world.cliSession()}` },
+		});
+		const application = applicationLayerFromUnparsedBindings(world.env, undefined, world.network.fetch);
+		expect((await Effect.runPromise(handleRequest(request).pipe(Effect.provide(application)))).status).toBe(200);
+	}
+	expect(aborted).toHaveBeenCalledTimes(1);
 });

@@ -27,8 +27,6 @@ const githubStatusPageSummary = looseStruct({
 	incidents: mutableArray(looseStruct({ name: Schema.String, status: Schema.String, shortlink: Schema.String })),
 });
 
-const SUMMARY_TIMEOUT_SECONDS = 3;
-
 function statusFailure(message: string, cause?: unknown) {
 	return new DomainError({ problem: { code: 'upstream', service: 'github', retryable: true }, message, cause });
 }
@@ -45,7 +43,10 @@ function transportFailure(message: string, cause: unknown) {
 	if (typeof current === 'string') reasons.push(current);
 	const detail = [...new Set(reasons)].join(': ')
 		.replace(re2(/(https?:\/\/)(?:[^\s/@]+@)?([^\s?#]+)(?:[?#][^\s]+)?/gi), '$1$2')
-		.replace(re2(/(?:bearer|basic)\s+\S+|(?:authorization|cookie|secret|token|password)\s*[:=]\s*[^\r\n]+/gi), '[REDACTED]');
+		.replace(
+			re2(/(?:bearer|basic)\s+\S+|(?:authorization|cookie|secret|token|password)\s*[:=]\s*[^\r\n]+/gi),
+			'[REDACTED]',
+		);
 	const diagnostic = reasons.join(': ') === detail ? cause : new Error(detail);
 	return statusFailure(detail ? `${message}: ${detail}` : message, diagnostic);
 }
@@ -86,7 +87,10 @@ export function fetchGitHubStatusPageOutage(
 				case 'http':
 					return yield* statusFailure(`GitHub Status returned HTTP ${result.status} for its incident summary.`);
 				case 'read':
-					return yield* transportFailure(`Could not read the GitHub Status summary (HTTP ${result.status})`, result.cause);
+					return yield* transportFailure(
+						`Could not read the GitHub Status summary (HTTP ${result.status})`,
+						result.cause,
+					);
 				case 'parse':
 					return yield* statusFailure(`GitHub Status returned malformed JSON (HTTP ${result.status}).`, result.cause);
 			}
@@ -94,13 +98,7 @@ export function fetchGitHubStatusPageOutage(
 		const summary = safeDecode(githubStatusPageSummary, result.summary);
 		if (!summary.success) return yield* invalidSummary(result.summary, summary.error);
 		return outageFromGitHubStatusPage(summary.data, policy);
-	}).pipe(
-		Effect.timeoutOrElse({
-			duration: `${SUMMARY_TIMEOUT_SECONDS} seconds`,
-			orElse: () =>
-				Effect.fail(statusFailure(`GitHub Status did not return its incident summary within ${SUMMARY_TIMEOUT_SECONDS} seconds.`)),
-		}),
-	);
+	});
 }
 
 const scoped = looseStruct({ components: Schema.optional(mutableArray(looseStruct({ name: Schema.String }))) });

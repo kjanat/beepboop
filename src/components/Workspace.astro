@@ -14,7 +14,7 @@ import WinGet from '@/components/WinGet.astro';
 import { unauthenticated } from '@/domain/problems/domain-error.ts';
 import Layout from '@/layouts/Dashboard.astro';
 import { bindings } from '@/server/bindings.ts';
-import { githubOutage } from '@/server/github-status.ts';
+import { githubOutage, githubStatusWait } from '@/server/github-status.ts';
 import { load, panel } from '@/server/loaders.ts';
 import type { Section } from '@/server/sections.ts';
 
@@ -40,7 +40,14 @@ const [view, outage] = preloaded ?? await Effect.runPromise(
 				actor,
 				query: Object.fromEntries(Astro.url.searchParams),
 			}),
-			panel('github-status', githubOutage),
+			panel('github-status', githubOutage).pipe(Effect.timeoutOrElse({
+				duration: githubStatusWait,
+				orElse: () =>
+					Effect.succeed({
+						kind: 'failed' as const,
+						message: `GitHub Status did not return its incident summary within ${githubStatusWait}.`,
+					}),
+			})),
 		], { concurrency: 'unbounded' }).pipe(
 			Effect.provide(applicationLayer(env)),
 		);

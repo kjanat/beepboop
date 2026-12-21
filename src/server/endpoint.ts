@@ -8,7 +8,7 @@ import { outageLine } from '@/github/status.ts';
 import { jsonLogging } from '@/kernel/logging/json-logging.ts';
 import { bindings } from '@/server/bindings.ts';
 import { failure } from '@/server/failure.ts';
-import { knownOutage, refreshOutage } from '@/server/github-status.ts';
+import { githubStatusWait, knownOutage, refreshOutage } from '@/server/github-status.ts';
 import { dispatch } from '@/server/router.ts';
 
 /** Preserve the Actions and webhook contracts while Astro owns HTTP routing. */
@@ -42,7 +42,7 @@ export function handleRequest(request: Request): Effect.Effect<Response, DomainE
 		if (!path.startsWith('/api/') && !path.startsWith('/auth/cli/')) return response;
 		const refreshed = refreshOutage.pipe(logRecovered('github-status.failed'));
 		if (service.defer) service.defer(Effect.runPromiseWith(yield* Effect.context<Automation>())(refreshed));
-		else yield* refreshed;
+		else yield* refreshed.pipe(Effect.timeoutOption(githubStatusWait));
 		const outage = knownOutage(service.dependencies.transport);
 		if (!outage) return response;
 		const annotated = new Response(response.body, response);

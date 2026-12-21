@@ -36,7 +36,12 @@ test('anonymous requests go to login before loading or rendering any runs', asyn
 	expect(reads).not.toHaveBeenCalled();
 });
 
-const outage = { components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] };
+const operational = {
+	status: { indicator: 'none', description: 'All Systems Operational' },
+	components: [],
+	incidents: [],
+};
+const outage = { ...operational, components: [{ name: 'Actions', status: 'major_outage', group: false }] };
 
 async function renderRuns(status = 200, next?: () => Promise<Response>) {
 	const ray = '8e3b2f3ac04c2eba-AMS';
@@ -91,7 +96,8 @@ test('GitHub Status reports distinct failures and later shows a recovered outage
 		},
 		() => new Response(new ReadableStream({ start: controller => controller.error(new Error('body read failed')) })),
 		() => new Response('invalid JSON'),
-		() => Response.json({ components: 'invalid field', incidents: [] }),
+		() => Response.json({ ...operational, components: 'invalid field' }),
+		() => Response.json({ ...operational, components: [{ name: 'Actions', status: 'major_outage' }] }),
 		() => Response.json(outage),
 	];
 	spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
@@ -107,6 +113,7 @@ test('GitHub Status reports distinct failures and later shows a recovered outage
 			['Could not read the GitHub Status summary (HTTP 200): body read failed', 'body read failed'],
 			['GitHub Status returned malformed JSON (HTTP 200).', 'SyntaxError'],
 			['string for components', 'Expected array'],
+			['omitted components.0.group', 'Missing key'],
 		] as const
 	) {
 		const { html, event } = await renderRuns();
@@ -133,7 +140,7 @@ test('one stalled GitHub status request cannot block a second request or overwri
 	try {
 		expect((await world.run(githubOutage))?.components).toEqual([{ name: 'Actions', status: 'major outage' }]);
 	} finally {
-		first.resolve(Response.json({ components: [], incidents: [] }));
+		first.resolve(Response.json(operational));
 		await pending;
 	}
 	expect((await world.run(githubOutage))?.components).toEqual([{ name: 'Actions', status: 'major outage' }]);
