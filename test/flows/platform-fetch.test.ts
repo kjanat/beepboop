@@ -20,7 +20,11 @@ test('both the injected network and the default transport report an operational 
 
 test('stored and default transports preserve the Worker fetch receiver and request options', async () => {
 	const url = 'https://www.githubstatus.com/api/v2/summary.json';
-	const summary = { components: [{ name: 'Actions', status: 'major_outage', group: false }], incidents: [] };
+	const summary = {
+		status: { indicator: 'major', description: 'Major outage' },
+		components: [{ name: 'Actions', status: 'major_outage', group: false }],
+		incidents: [],
+	};
 	const strict = async function(this: unknown) {
 		if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
 		return Response.json(summary);
