@@ -79,7 +79,7 @@
 		"astro": "^7.5.0",
 		"effect": "^4.1.2",
 		"jsonc-parser": "^3.3.1",
-		"micro509": "0.22.0",
+		"micro509": "0.23.0",
 		"packageurl-js": "^2.0.1",
 		"remark": "15.0.1",
 		"remark-gfm": "4.0.1",
