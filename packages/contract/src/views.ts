@@ -10,13 +10,15 @@ import { approvalRequest, retiredStates, undispatchedStates } from '@/domain/exe
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import { githubJobKinds } from '@/domain/github-run-state.ts';
+import { autoMergeSchema } from '@/domain/preparation-result.ts';
+import { ledgerStates } from '@/domain/publication-ledger-protocol.ts';
 import { outcomes } from '@/domain/publication-outcomes.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { parseRecoveryAction, recoveryActions } from '@/domain/recovery-actions.ts';
 import { gateFindings, releaseGate, sameGate } from '@/domain/release-gates.ts';
 import { operationName } from '@/domain/release-operation.ts';
 import { plannedGroup, releaseSetRequest } from '@/domain/release-set-request.ts';
-import { startOriginSchema } from '@/domain/release-start.ts';
+import { releaseStartedOriginSchema } from '@/domain/release-start.ts';
 import { releaseStopProgress } from '@/domain/release-stop.ts';
 import { preparationResultFields } from '@/domain/setup-terms.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
@@ -89,6 +91,7 @@ export const executionPublicationView = mutableStruct({
 	manager: Schema.Literals(managerNames),
 	version: Schema.String,
 	outcome: Schema.Literals(publicationOutcomes),
+	url: Schema.optional(Schema.String),
 });
 export type ExecutionPublicationView = Decoded<typeof executionPublicationView>;
 
@@ -106,17 +109,47 @@ export const executionView = mutableStruct({
 	reason: Schema.optional(Schema.String),
 	approvalRequest: Schema.optional(approvalRequest),
 	approvedBy: Schema.optional(Schema.Literals(executionApprovers)),
-	started: Schema.optional(mutableStruct({ via: startOriginSchema, force: Schema.optional(Schema.Literal(true)) })),
+	started: Schema.optional(mutableStruct({
+		via: releaseStartedOriginSchema,
+		force: Schema.optional(Schema.Literal(true)),
+		preparationId: Schema.optional(executionIdentifier),
+	})),
 	gateFindings: Schema.optional(gateFindings),
 	runId: Schema.optional(Schema.Finite),
 	runUrl: Schema.optional(Schema.String),
 	releaseUrl: Schema.optional(Schema.String),
+	confirmedTag: Schema.optional(Schema.String),
+	hasBinaryPlan: Schema.optional(Schema.Boolean),
 	workflowFile: Schema.optional(Schema.String),
-	preparationResult: Schema.optional(mutableStruct(preparationResultFields)),
+	changelogPreparationId: Schema.optional(executionIdentifier),
+	preparationResult: Schema.optional(mutableStruct({
+		...preparationResultFields,
+		autoMerge: Schema.optional(Schema.Union([autoMergeSchema, mutableStruct({ state: Schema.Literal('pending') })])),
+	})),
 	publications: mutableArray(executionPublicationView),
+	requiredPackageIds: Schema.optional(mutableArray(Schema.String)),
 	requiredPublications: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 });
 export type ExecutionView = Decoded<typeof executionView>;
+
+export const executionProgress = mutableStruct({
+	runId: Schema.optional(Schema.Finite),
+	jobs: mutableArray(mutableStruct({
+		id: Schema.optional(Schema.Finite),
+		name: Schema.String,
+		state: Schema.Literals(githubJobKinds),
+		step: Schema.optional(mutableStruct({ number: Schema.Finite, name: Schema.String })),
+	})),
+	packages: mutableArray(mutableStruct({
+		id: Schema.String,
+		manager: Schema.Literals(managerNames),
+		name: Schema.String,
+		version: Schema.String,
+		state: Schema.Literals(ledgerStates),
+		url: Schema.optional(Schema.String),
+	})),
+});
+export type ExecutionProgress = Decoded<typeof executionProgress>;
 
 export const workflowBeginView = mutableStruct({
 	...executionView.fields,
@@ -133,6 +166,7 @@ export const workflowBeginView = mutableStruct({
 	upstreamRelease: Schema.optional(workflowBeginReleaseReferenceView),
 	force: Schema.Boolean,
 });
+
 
 export const hookUpdateReply = Schema.Union([
 	mutableStruct({

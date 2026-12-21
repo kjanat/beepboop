@@ -5,6 +5,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
+import { activeStates } from '@/domain/execution-state-groups.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -80,6 +81,7 @@ export interface PushReleaseStartPorts {
 		repositoryId: number,
 		stream: StreamName,
 		version: string,
+		head?: string,
 	) => Effect.Effect<boolean, DomainError>;
 	readonly preparationVersions: (repositoryId: number, stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly releaseExecutions: (
@@ -102,6 +104,12 @@ export interface PushReleaseStartPorts {
 	readonly setupMerge: (repository: ReadyRepository) => Effect.Effect<SetupMergeCommit | undefined, DomainError>;
 }
 
+function correctedReleaseAt(execution: Execution, sha: string): boolean {
+	const correction = execution.changelogCorrection;
+	return correction?.head === sha || (correction?.base === sha && correction.pullRequestBranch !== undefined
+		&& execution.state !== 'failed' && execution.state !== 'cancelled');
+}
+
 export class PushReleaseStarts {
 	constructor(private readonly ports: PushReleaseStartPorts) {}
 	private auditFailure(actor: Actor, action: AuditAction, name: string) {
@@ -115,32 +123,39 @@ export class PushReleaseStarts {
 	): Effect.Effect<{ sha: string; started: ReleaseStarted } | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const results = yield* this.ports.preparationResults(repository.id, stream, version);
+			const exact = results.find(({ result, started }) =>
+				started && result.kind === 'commit' && result.head === target
+			);
+			if (exact?.started) return { sha: target, started: exact.started };
+			let ancestor: { sha: string; started: ReleaseStarted } | undefined;
 			for (const { started, result } of results) {
 				if (!started) continue;
 				const onFailure = (error: DomainError) =>
 					logFailure('started-preparation.failed', error, { repository: repository.name, stream, url: result.url });
 				if (result.kind === 'commit') {
-					if (
-						yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target).pipe(
-							recover(error => onFailure(error).pipe(Effect.as(false))),
-						)
-					) {
-						return { sha: result.head, started };
-					}
+					if (ancestor) continue;
+					const landed = yield* this.ports.gateway.contains(repository.name, repository.id, result.head, target).pipe(
+						recover(error => onFailure(error).pipe(Effect.as(false))),
+					);
+					if (landed) ancestor = { sha: result.head, started };
 					continue;
 				}
 				const merge = yield* this.ports.preparationMerge(repository.name, repository.id, result, target, 'start').pipe(
 					recover(onFailure),
 				);
 				if (!merge) continue;
-				if (merge.head === result.head) return { sha: merge.sha, started };
 				// Only a deliberate owner merge authorizes an edited head. A force
 				// override applies exclusively to the originally prepared revision.
-				if (merge.ownerMerge) {
-					return { sha: merge.sha, started: { via: started.via, actor: started.actor, ownerMerge: merge.ownerMerge } };
-				}
+				const { force: _force, ...reviewed } = started;
+				const approval = merge.head === result.head ? started : merge.ownerMerge && {
+					...reviewed,
+					ownerMerge: merge.ownerMerge,
+				};
+				if (!approval) continue;
+				if (merge.sha === target) return { sha: merge.sha, started: approval };
+				ancestor ??= { sha: merge.sha, started: approval };
 			}
-			return undefined;
+			return ancestor;
 		}).pipe(
 			recover(error =>
 				logFailure('started-preparation.failed', error, { repository: repository.name, stream }).pipe(
@@ -297,7 +312,10 @@ export class PushReleaseStarts {
 				if (!version || manifestProblems(repository.inventory, packages).length) continue;
 				// Skip a stopped version without interrupting discovery of other streams.
 				// Enqueue rechecks the stop under the lock in case cancellation races discovery.
-				if (yield* this.ports.releaseStopped(repository.id, name, version)) continue;
+				const direct = stream.prepare.versionLands === 'via-direct-commit';
+				if (yield* this.ports.releaseStopped(repository.id, name, version, direct ? repository.sha : undefined)) {
+					continue;
+				}
 				const { started, merge, held, snapshot } = yield* this.releaseSource(
 					repository,
 					name,
@@ -305,6 +323,9 @@ export class PushReleaseStarts {
 					version,
 					packages,
 				);
+				// Once admitted, the release owns this version until publication settles.
+				// A later edit to a version file must not move it to the new HEAD.
+				if (held === 'publishing') continue;
 				const plan = yield* planRelease(
 					snapshot,
 					repository.inventory,
@@ -314,6 +335,8 @@ export class PushReleaseStarts {
 					stream.versionFiles,
 				);
 				if (plan.edits.length || plan.requiresPreparation) continue;
+				const priorReleases = yield* this.ports.releaseExecutions(repository.id, name, version);
+				if (priorReleases.some(execution => correctedReleaseAt(execution, plan.sourceSha))) continue;
 				let reclaims: RefState[] = [];
 				if (stream.release.workflow.refs) {
 					tags ??= yield* this.ports.gateway.tagRefs(repository.name, repository.id);
@@ -359,14 +382,14 @@ export class PushReleaseStarts {
 					})
 				);
 				const prior = yield* this.ports.execution(repository.id, created.id);
-				if (prior && !(held && acceptsOwnerMerge(prior, started?.started))) continue;
+				if (prior && !(held === 'prepared' && acceptsOwnerMerge(prior, started?.started))) continue;
 				setupMerge ??= (yield* this.ports.setupMerge(repository)) ?? null;
 				if (setupMerge?.sha === plan.sourceSha && !setupMerge.startsReleases) continue;
 				const reclaimed = reclaims.length ? reclaiming(created, reclaims) : created;
 				const releaseExecution = releaseExecutionApprovedByThePush(reclaimed, {
 					startedPreparation: started?.started,
 					mergedVersionPr: merge !== undefined,
-					preparedCommitStillHoldsTheRelease: held !== undefined,
+					preparedCommitStillHoldsTheRelease: held === 'prepared',
 					publishWhen: stream.release.publishWhen,
 				});
 				yield* this.ports.audit(beepboopActor, 'execution.push', releaseExecution.id);
@@ -403,6 +426,8 @@ export class PushReleaseStarts {
 					? yield* planVersionFiles(snapshot, version, stream.versionFiles)
 					: undefined;
 				if (plan?.edits.length || plan?.requiresPreparation) continue;
+				const priorReleases = yield* this.ports.releaseExecutions(repository.id, name, version);
+				if (priorReleases.some(execution => correctedReleaseAt(execution, snapshot.sha))) continue;
 				const created = yield* createExecution(repository, {
 					stream: name,
 					operation: releaseOperation,
@@ -436,7 +461,7 @@ export class PushReleaseStarts {
 			snapshot: Snapshot;
 			started: { sha: string; started: ReleaseStarted } | undefined;
 			merge: string | undefined;
-			held: Snapshot | undefined;
+			held: 'prepared' | 'publishing' | undefined;
 		},
 		DomainError
 	> {
@@ -446,10 +471,11 @@ export class PushReleaseStarts {
 			const releaseExecutions = yield* this.ports.releaseExecutions(repository.id, name, version);
 			const prepared = started?.sha ?? merge;
 			const retired = preparedCommitHasARetiredReleaseExecution(releaseExecutions, prepared);
-			const held = prepared === undefined || retired
+			const preparedSnapshot = prepared === undefined || retired
 				? undefined
 				: yield* this.releaseHeld(repository, stream, packages, prepared);
-			const snapshot = held ?? (yield* this.versionCommit(repository, name, stream, releaseExecutions, packages))
+			const snapshot = preparedSnapshot
+				?? (yield* this.versionCommit(repository, name, stream, releaseExecutions, packages))
 				?? (yield* repositorySnapshot(
 					this.ports.gateway,
 					repository.name,
@@ -457,7 +483,16 @@ export class PushReleaseStarts {
 					repository.sha,
 					(stream.versionFiles ?? []).map(rule => rule.path),
 				));
-			return { snapshot, started, merge, held };
+			const publishing = releaseExecutions.some(run =>
+				run.trigger.kind === 'release' && !run.releaseSet
+				&& (activeStates.includes(run.state) || run.state === 'uncertain')
+			);
+			return {
+				snapshot,
+				started,
+				merge,
+				held: publishing ? 'publishing' : preparedSnapshot ? 'prepared' : undefined,
+			} as const;
 		});
 	}
 	tagClaims(

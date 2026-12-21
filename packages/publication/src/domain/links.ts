@@ -1,4 +1,5 @@
-import type { ManagerDestinationId } from '@/domain/catalog.ts';
+import type { ManagerDestinationId, ManagerName } from '@/domain/catalog.ts';
+import { destinationsOf } from '@/domain/catalog.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
 function encodePath(...parts: string[]): string {
@@ -17,6 +18,14 @@ const packagePages = {
 } satisfies Partial<Record<ManagerDestinationId, (name: string) => string>>;
 export function packagePageHref(registry: keyof typeof packagePages, name: string): string {
 	return packagePages[registry](name);
+}
+
+export function publicationHref(manager: ManagerName, name: string, version: string | undefined, repository: string) {
+	for (const destination of destinationsOf(manager)) {
+		const url = publicationRegistryHref(destination, name, version, repository);
+		if (url) return url;
+	}
+	return undefined;
 }
 
 export function publicationRegistryHref(

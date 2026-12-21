@@ -11,8 +11,7 @@ import { wakeUp } from '@/automation/wake-up.ts';
 import { runningStates, statesAwaitingTheDispatchedWorkflowRun } from '@/domain/execution-state-groups.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition } from '@/domain/problems/domain-error.ts';
+import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
 import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
@@ -53,6 +52,13 @@ import { Executions } from '@/release/services/coordinator/executions.ts';
 
 const automaticRetries = 3;
 
+class ChangelogRefusal extends DomainError {
+	constructor(reason: string) {
+		const refusal = precondition(reason);
+		super({ problem: refusal.problem, message: refusal.message });
+	}
+}
+
 // Only a new attempt consumes artifacts. Resuming verification needs no inputs.
 export const prepareRetry = Effect.fnUntraced(function*(execution: Execution, sets: ReleaseSets['Service']) {
 	const now = yield* Clock.currentTimeMillis;
@@ -88,7 +94,6 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			const ledgers = yield* LedgerStore;
 			const planner = yield* AlarmPlanner;
 			const recheck = yield* PublicationRecheck;
-
 			const redispatch = Effect.fnUntraced(function*(
 				execution: Execution,
 				publications: Publication[],
@@ -108,7 +113,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					if (
 						!execution.workflow || run.repository.id !== execution.repositoryId
 						|| run.path !== workflowPath(execution.workflow.file)
-						|| (run.head_sha !== execution.sourceSha && !execution.currentWorkflow)
+						|| (run.head_sha !== (execution.runHeadSha ?? execution.sourceSha) && !execution.currentWorkflow)
 					) {
 						return yield* precondition('Run identity changed');
 					}
@@ -119,22 +124,34 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						return yield* wakeUp(sets, planner);
 					}
 				}
-				const moved = yield* commits.moved(
-					execution,
-					token,
-					typeof run?.head_branch === 'string' ? run.head_branch : undefined,
-				);
-				if (
-					moved
-					&& !(run !== null && run.head_sha === execution.sourceSha && (yield* refs.versionTagged(execution)))
-				) return yield* precondition(moved);
+				const resumesCorrection = run !== null && (yield* commits.retryChangelog(execution, run, token));
+				if (!resumesCorrection) {
+					const moved = yield* commits.moved(execution, token, { observedRef: run?.head_branch ?? undefined });
+					if (
+						moved
+						&& !(run !== null && run.head_sha === (execution.runHeadSha ?? execution.sourceSha)
+							&& (yield* refs.versionTagged(execution)))
+					) return yield* precondition(moved);
+					const changelog = yield* commits.changelogRepair(execution, token);
+					if (changelog.reason) return yield* new ChangelogRefusal(changelog.reason);
+					if ((run || execution.supersededRuns?.length || execution.workflowSha) && changelog.edits.length) {
+						const paths = changelog.edits.map(edit => edit.path).join(', ');
+						return yield* new ChangelogRefusal(
+							`The previous workflow ran before the release changelog correction for ${paths}.`,
+						);
+					}
+				}
 				if (run !== null && execution.trigger.kind === 'observed' && run.conclusion === 'success') {
 					return yield* precondition(
 						`Workflow run ${run.id} succeeded, so it has no failed jobs to re-run. Fix the reported problem and re-run the workflow on GitHub`,
 					);
 				}
 				if (cause.kind === 'retry-requested') yield* prepareRetry(execution, sets);
-				if (run !== null && (run.head_sha === execution.sourceSha || execution.currentWorkflow)) {
+				if (
+					run !== null
+					&& (resumesCorrection || run.head_sha === (execution.runHeadSha ?? execution.sourceSha)
+						|| execution.currentWorkflow)
+				) {
 					yield* rerunFailedWorkflowRunJobs(gateway, execution.repository, run.id, token);
 					yield* executions.put(
 						redispatched(execution, publications, cause, {
@@ -209,7 +226,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 							yield* sets.rateLimited(probed, runId, limited);
 							return;
 						}
-						const settled = settleRun(probed, result);
+						let settled = settleRun(probed, result);
 						if (
 							settled.state === 'failed' && runAttempt <= automaticRetries
 							&& (yield* retryable(probed, run, result))
@@ -220,6 +237,12 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 								{ kind: 'automatic-retry', attempt: runAttempt, failure: githubFailureReason(result) },
 							));
 							if (retried._tag === 'Success') return;
+							if (retried.failure instanceof ChangelogRefusal) {
+								settled = {
+									...settled,
+									reason: `${githubFailureReason(result)}. Automatic retry blocked. ${decodeError(retried.failure)}`,
+								};
+							}
 						}
 						const ended = {
 							...settled,
@@ -288,7 +311,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						)
 					) return;
 				}
-				const reason = yield* commits.moved(execution, token);
+				const reason = yield* commits.moved(execution, token, { allowChangelogCorrection: true });
 				if (reason) {
 					yield* executions.put(inState({ ...execution, reason }, 'failed'));
 					return;

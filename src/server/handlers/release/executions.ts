@@ -90,6 +90,13 @@ export const executionEndpoints = {
 				Effect.flatMap(found => service.coordinators.binaryProgress(found.repositoryId, found.id)),
 			),
 	),
+	executionsProgress: admin(
+		routes.executionsProgress,
+		(input, { service }) =>
+			execution(service, input.id, input.repositoryId).pipe(
+				Effect.flatMap(found => service.coordinators.executionProgress(found.repositoryId, found.id)),
+			),
+	),
 	executionsApprovalReadiness: admin(
 		routes.executionsApprovalReadiness,
 		(input, { service }) =>

@@ -80,7 +80,9 @@ export function stoppedReleaseOwningTag(
 	const stopped = releaseExecutions.filter(execution =>
 		(execution.state === 'failed' || execution.state === 'cancelled')
 		&& execution.trigger.kind === 'release' && execution.trigger.version === version
-		&& execution.trigger.sourceSha === execution.sourceSha && releaseCommit(execution) === tag.commit
+		&& (execution.trigger.sourceSha === execution.sourceSha
+			|| execution.changelogCorrection?.head === execution.sourceSha)
+		&& releaseCommit(execution) === tag.commit
 	);
 	return stopped.length === 1 ? stopped[0] : undefined;
 }

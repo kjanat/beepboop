@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer } from 'effect';
+import { Clock, Context, Effect, Layer, Schema } from 'effect';
 import { ApprovalGate } from '@/automation/approval-gate.ts';
 import { Dispatcher, prepareRetry } from '@/automation/dispatcher.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
@@ -10,7 +10,7 @@ import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import { observedRecoveryTarget, supportsTaggedRecovery } from '@/automation/workflow-recovery.ts';
-import type { BinaryProgress } from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionProgress } from '@/contract/views.ts';
 import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { binaryLegs } from '@/domain/binary-platforms.ts';
@@ -30,14 +30,18 @@ import type { StreamName } from '@/domain/stream-name.ts';
 import { releaseTagInput } from '@/domain/workflow-inputs.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
+import type { RunJob } from '@/github/run-state.ts';
 import { classifyJob, jobProgressState } from '@/github/run-state.ts';
 import { cancelWorkflowRun, readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
+import { mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { Committed } from '@/persistence/durable/journal.ts';
 import { Journal } from '@/persistence/durable/journal.ts';
 import type { Write } from '@/persistence/durable/keyspace.ts';
 import { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
+import { publicationHref } from '@/publication/domain/links.ts';
+import type { LedgerRecord } from '@/publication/ledger.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import {
@@ -72,6 +76,7 @@ import { canResumeSuccessfulExecution } from '@/release/domain/execution-facts.t
 import { releaseEventId } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
+import { landsByCommit } from '@/release/domain/preparation-request.ts';
 import { canCancelRelease } from '@/release/domain/summaries.ts';
 import { AlarmPlanner, reconcileInterval } from '@/release/services/coordinator/alarm-planner.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
@@ -91,12 +96,39 @@ function startedPreparation(prior: Execution, started: ReleaseStarted): Executio
 		: upgraded;
 }
 
+const runningStep = mutableStruct({
+	name: Schema.String,
+	number: Schema.Finite,
+	status: Schema.Literal('in_progress'),
+});
+
+function currentStep(job: RunJob) {
+	for (const step of job.steps ?? []) {
+		const decoded = safeDecode(runningStep, step);
+		if (decoded.success) return { name: decoded.data.name, number: decoded.data.number };
+	}
+	return undefined;
+}
+
+function jobProgress(job: RunJob) {
+	const state = classifyJob(job).kind;
+	return { id: job.id, name: job.name, state, step: state === 'running' ? currentStep(job) : undefined };
+}
+
+function packageProgress({ id, manager, name, version, status }: LedgerRecord, repository: string) {
+	const state = status.state;
+	const published = state === 'published' || state === 'reused';
+	const url = publicationHref(manager, name, published ? version : undefined, repository);
+	return { id, manager, name, version, state, url };
+}
+
 export class ExecutionControl extends Context.Service<ExecutionControl, {
 	readonly execution: (id: string) => Effect.Effect<Execution | undefined, DomainError>;
 	readonly releaseStopped: (
 		repositoryId: number,
 		stream: StreamName,
 		version: string,
+		head?: string,
 	) => Effect.Effect<boolean, DomainError>;
 	readonly preparationVersions: (stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly preparationResults: (
@@ -121,6 +153,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 	) => Effect.Effect<Execution, DomainError>;
 	readonly approvalReadiness: (id: string) => Effect.Effect<ApprovalReadiness, DomainError>;
 	readonly binaryProgress: (id: string) => Effect.Effect<BinaryProgress, DomainError>;
+	readonly executionProgress: (id: string) => Effect.Effect<ExecutionProgress, DomainError>;
 	readonly recover: (
 		id: string,
 		action: RecoveryAction,
@@ -148,6 +181,11 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			const releases = yield* GitHubReleases;
 			const dispatcher = yield* Dispatcher;
 			const wake = wakeUp(sets, planner);
+			const jobsFor = Effect.fnUntraced(function*({ repository, repositoryId, runId, runAttempt }: Execution) {
+				if (runId === undefined) return [];
+				const token = yield* gateway.token(repository, repositoryId, { actions: 'read' });
+				return yield* runJobs(gateway, repository, { id: runId, run_attempt: runAttempt ?? 1 }, token);
+			});
 
 			const workflowRegistration = Effect.fnUntraced(function*(execution: Execution, ref: string) {
 				if (execution.trigger.kind !== 'observed' || execution.workflow?.mode !== 'observe') {
@@ -490,10 +528,17 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 
 			return ExecutionControl.of({
 				execution: executions.stored,
-				releaseStopped: (repositoryId, stream, version) =>
-					storage.get(Keys.releaseStopped, versionScope(repositoryId, stream, version)).pipe(
-						Effect.map(holds => Boolean(holds?.length)),
-					),
+				releaseStopped: Effect.fnUntraced(function*(repositoryId, stream, version, head) {
+					const holds = yield* storage.get(Keys.releaseStopped, versionScope(repositoryId, stream, version));
+					if (holds?.length) return true;
+					if (!head) return false;
+					// The writer checkpoints the exact SHA before updating the branch. An
+					// early push must not create a second, unapproved release for that SHA.
+					return (yield* executions.all).some(run =>
+						run.stream === stream && run.version === version && run.preparation?.head === head
+						&& landsByCommit(run) && run.state !== 'succeeded'
+					);
+				}),
 				preparationVersions: stream =>
 					executions.all.pipe(
 						Effect.map(all => [
@@ -509,15 +554,20 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						]),
 					),
 				preparationResults: (stream, version) =>
-					executions.all.pipe(Effect.map(all =>
-						all.flatMap(execution => {
-							const result = execution.preparation?.result;
-							return result && execution.stream === stream && execution.version === version
-									&& execution.state === 'succeeded'
-								? [{ result, ...(execution.started ? { started: execution.started } : {}) }]
-								: [];
-						})
-					)),
+					executions.all.pipe(
+						Effect.map(all =>
+							all.slice().sort((a, b) => b.createdAt - a.createdAt).flatMap(execution => {
+								const result = execution.preparation?.result;
+								if (
+									!result || execution.stream !== stream || execution.version !== version
+									|| execution.state !== 'succeeded'
+								) return [];
+								// A squash or rebase replaces the PR head, but the preparation ID stays stable.
+								const started = execution.started && { ...execution.started, preparationId: execution.id };
+								return [{ result, ...(started && { started }) }];
+							})
+						),
+					),
 				releaseExecutions: (stream, version) =>
 					executions.all.pipe(Effect.map(all =>
 						all
@@ -633,20 +683,23 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (incomplete.length) return { pending: [], failed: [], blocked: incomplete };
 					return { ...yield* Effect.fromResult(checks), blocked: [] };
 				}),
+				executionProgress: Effect.fnUntraced(function*(id: string) {
+					const execution = yield* executions.get(id);
+					const [jobs, ledger] = yield* Effect.all([jobsFor(execution), storage.get(Keys.ledger, id)], {
+						concurrency: 2,
+					});
+					return {
+						runId: execution.runId,
+						jobs: jobs.map(jobProgress),
+						packages: ledger?.records.map(record => packageProgress(record, execution.repository)) ?? [],
+					} satisfies ExecutionProgress;
+				}),
 				binaryProgress: Effect.fnUntraced(function*(id: string) {
 					const execution = yield* executions.get(id);
 					const release = execution.workflow?.setup?.binaries;
 					if (!release || !execution.version) return { legs: [], assets: [] };
 					const legs = binaryLegs(release, execution.version);
-					const token = yield* gateway.token(execution.repository, execution.repositoryId, { actions: 'read' });
-					const jobs = execution.runId
-						? (yield* runJobs(
-							gateway,
-							execution.repository,
-							{ id: execution.runId, run_attempt: execution.runAttempt ?? 1 },
-							token,
-						))
-						: [];
+					const jobs = yield* jobsFor(execution);
 					const draft = execution.draftRelease;
 					const uploaded = new Set(
 						draft

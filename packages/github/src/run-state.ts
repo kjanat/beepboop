@@ -2,6 +2,7 @@ import type { GitHubJobKind, GitHubRunState } from '@/domain/github-run-state.ts
 import type { GitHubRunConclusion, GitHubRunStatus } from '@/github/run-values.ts';
 
 export interface RunJob {
+	id?: number | undefined;
 	name: string;
 	status: GitHubRunStatus;
 	conclusion: GitHubRunConclusion | null;

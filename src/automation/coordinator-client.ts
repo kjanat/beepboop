@@ -1,7 +1,7 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import type { BinaryProgress, PackageTagPage, StreamGates } from '@/contract/views.ts';
-import { binaryProgress, packageTagPage, streamGates } from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionProgress, PackageTagPage, StreamGates } from '@/contract/views.ts';
+import { binaryProgress, executionProgress, packageTagPage, streamGates } from '@/contract/views.ts';
 import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import { approvalReadinessSchema } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
@@ -66,6 +66,7 @@ export interface CoordinatorRpc {
 	publishReport(id: ExecutionId, identity: RunIdentity, report: PublishReport): Promise<unknown>;
 	approve(id: ExecutionId, commitSha: string, actor: Actor, mode: ApprovalMode): Promise<unknown>;
 	binaryProgress(id: ExecutionId): Promise<unknown>;
+	executionProgress(id: ExecutionId): Promise<unknown>;
 	approvalReadiness(id: ExecutionId): Promise<unknown>;
 	gates(repositoryId: number, stream: StreamName): Promise<unknown>;
 	resolveChecks(id: ExecutionId, choice: CheckChoice, actor: Actor): Promise<unknown>;
@@ -82,7 +83,7 @@ export interface CoordinatorRpc {
 		id: string,
 		issue: { title: string; body: string },
 	): Promise<unknown>;
-	releaseStopped(repositoryId: number, stream: StreamName, version: string): Promise<unknown>;
+	releaseStopped(repositoryId: number, stream: StreamName, version: string, head?: string): Promise<unknown>;
 	preparationVersions(stream: StreamName): Promise<unknown>;
 	preparationResults(stream: StreamName, version: string): Promise<unknown>;
 	releaseExecutions(stream: StreamName, version: string): Promise<unknown>;
@@ -197,6 +198,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		mode: ApprovalMode,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly binaryProgress: (repositoryId: number, id: ExecutionId) => Effect.Effect<BinaryProgress, DomainError>;
+	readonly executionProgress: (repositoryId: number, id: ExecutionId) => Effect.Effect<ExecutionProgress, DomainError>;
 	readonly approvalReadiness: (
 		repositoryId: number,
 		id: ExecutionId,
@@ -240,6 +242,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		stream: StreamName,
 		version: string,
+		head?: string,
 	) => Effect.Effect<boolean, DomainError>;
 	readonly preparationVersions: (repositoryId: number, stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly preparationResults: (
@@ -354,6 +357,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			approve: (repositoryId, id, commitSha, actor, mode) =>
 				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, mode)),
 			binaryProgress: (repositoryId, id) => call(binaryProgress, repositoryId, rpc => rpc.binaryProgress(id)),
+			executionProgress: (repositoryId, id) => call(executionProgress, repositoryId, rpc => rpc.executionProgress(id)),
 			approvalReadiness: (repositoryId, id) =>
 				call(approvalReadinessSchema, repositoryId, rpc => rpc.approvalReadiness(id)),
 			gates: (repositoryId, stream) => call(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),
@@ -371,8 +375,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(Schema.Boolean, repositoryId, rpc => rpc.setupEdited(edit, changed)),
 			openSubscriptionIssue: (repositoryId, repository, id, issue) =>
 				send(repositoryId, rpc => rpc.openSubscriptionIssue(repository, repositoryId, id, issue)),
-			releaseStopped: (repositoryId, stream, version) =>
-				call(Schema.Boolean, repositoryId, rpc => rpc.releaseStopped(repositoryId, stream, version)),
+			releaseStopped: (repositoryId, stream, version, head) =>
+				call(Schema.Boolean, repositoryId, rpc => rpc.releaseStopped(repositoryId, stream, version, head)),
 			preparationVersions: (repositoryId, stream) =>
 				call(strings, repositoryId, rpc => rpc.preparationVersions(stream)),
 			preparationResults: (repositoryId, stream, version) =>

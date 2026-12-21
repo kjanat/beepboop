@@ -4,7 +4,8 @@ import type { Repository } from '@root/test/support/github.ts';
 import { botId, ownerId } from '@root/test/support/github.ts';
 import type { Api, Reply } from '@root/test/support/http.ts';
 import { bearer, text } from '@root/test/support/http.ts';
-import { executions, releaseExecutions } from '@root/test/support/releases.ts';
+import { one } from '@root/test/support/lists.ts';
+import { executions, only, releaseExecutions } from '@root/test/support/releases.ts';
 import {
 	dispatchedPublishWorkflow,
 	editableConfiguration,
@@ -120,6 +121,11 @@ async function fromDashboard(path: string, body: unknown) {
 	return { status: response.status, body: await response.json() };
 }
 
+async function versionPull(repository: Repository) {
+	await world.wait(16_000);
+	return one(repository.pulls, 'version PR');
+}
+
 async function landed(repository: Repository) {
 	await world.wait(16_000);
 	const head = world.github.resolve(repository, repository.defaultBranch);
@@ -149,10 +155,8 @@ async function publish(repository: Repository, releaseExecution: Execution) {
 }
 
 async function publishedOnce(api: Api, repository: Repository, via: string) {
-	const [releaseExecution, ...more] = await releaseExecutions(api);
-	expect(more).toEqual([]);
+	const releaseExecution = await only(api, 'release');
 	expect(releaseExecution).toMatchObject({ version: '1.0.1', approvedBy: 'start', started: { via } });
-	if (!releaseExecution) throw new Error('No release');
 	expect(releaseExecution.state).not.toBe('awaiting-approval');
 	await publish(repository, releaseExecution);
 	expect((await releaseExecutions(api)).map(entry => [entry.version, entry.state])).toEqual([['1.0.1', 'succeeded']]);
@@ -177,9 +181,7 @@ test('a CLI start commits to a slash-containing default branch and publishes onc
 test('a start from the dashboard opens the version PR, and its merge publishes without another approval', async () => {
 	const { repository, api } = await configured([{ via: 'dashboard' }], 'via-version-pr');
 	await release(fromDashboard, repository.id);
-	await world.wait(16_000);
-	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No version PR');
+	const pull = await versionPull(repository);
 	expect(pull.body).toContain(
 		'Started from the dashboard. Merging this PR publishes the release, and nothing asks again.',
 	);
@@ -194,9 +196,7 @@ test('a start from the dashboard opens the version PR, and its merge publishes w
 test('a CLI start publishes the edited version PR once the squash merge passes checks', async () => {
 	const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 	await release(api, repository.id);
-	await world.wait(16_000);
-	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No version PR');
+	const pull = await versionPull(repository);
 	world.github.push(repository, { 'CHANGELOG.md': '# 1.0.1\n' }, 'Write the release notes', pull.head.ref);
 	const merged = world.github.merge(repository, pull.number, 'squash');
 	repository.checks.set(merged.sha, [{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 }]);
@@ -213,9 +213,7 @@ for (const change of ['collaborator', 'unknown merger', 'automatic', 'owner'] as
 	test(`an edited version PR requires an owner merge and drops force (${change})`, async () => {
 		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 		await release(api, repository.id, { force: true });
-		await world.wait(16_000);
-		const [pull] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
+		const pull = await versionPull(repository);
 		world.github.push(repository, { 'Cargo.lock': '# regenerated' }, 'Refresh Cargo.lock', pull.head.ref);
 		const merged = world.github.merge(repository, pull.number, 'squash');
 		if (change === 'collaborator') pull.mergedById = 99;
@@ -242,9 +240,7 @@ for (const event of ['AutoMergeDisabledEvent', 'AutoMergeEnabledEvent', 'AddedTo
 		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 		repository.allowAutoMerge = true;
 		await release(api, repository.id, { force: true, versionPrMerge: 'squash' });
-		await world.wait(16_000);
-		const [pull] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
+		const pull = await versionPull(repository);
 		expect(pull.autoMerge).toBe('SQUASH');
 		// GitHub can clear the live request. Only the timeline describes what happened.
 		delete pull.autoMerge;
@@ -265,9 +261,7 @@ for (const event of ['AutoMergeDisabledEvent', 'AutoMergeEnabledEvent', 'AddedTo
 test('rewriting a version PR cannot grant ordinary merge approval without the prepared commit', async () => {
 	const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr', 'version-pr-merged');
 	await release(api, repository.id);
-	await world.wait(16_000);
-	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No version PR');
+	const pull = await versionPull(repository);
 	repository.refs.set(`heads/${pull.head.ref}`, world.github.head(repository));
 	world.github.push(repository, { 'package.json': npmManifest('widget', '1.0.1') }, 'Rewrite the PR', pull.head.ref);
 	const merged = world.github.merge(repository, pull.number, 'squash');
@@ -284,9 +278,7 @@ for (const version of ['1.0.1', '1.0.2']) {
 	test(`an owner merge of a rewritten PR grants approval only for the requested version (merged ${version})`, async () => {
 		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 		await release(api, repository.id);
-		await world.wait(16_000);
-		const [pull] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
+		const pull = await versionPull(repository);
 		repository.refs.set(`heads/${pull.head.ref}`, world.github.head(repository));
 		world.github.push(repository, { 'package.json': npmManifest('widget', version) }, 'Rewrite the PR', pull.head.ref);
 		const merged = world.github.merge(repository, pull.number);
@@ -338,22 +330,23 @@ go 1.26
 	const planned = await api('/api/releases/plan', request);
 	expect(planned.status).toBe(200);
 	const { sourceSha, planId } = decodeSync(plan, planned.body);
-	expect((await api('/api/releases/prepare', { ...request, sourceSha, planId, start: true })).status).toBe(200);
-	await world.wait(16_000);
-	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No version PR');
+	const prepared = await api('/api/releases/prepare', { ...request, sourceSha, planId, start: true });
+	expect(prepared.status).toBe(200);
+	const pull = await versionPull(repository);
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
-	expect(await releaseExecutions(api)).toEqual([
-		expect.objectContaining({
-			sourceSha: merged.sha,
-			version: '1.1.0',
-			approvedBy: 'start',
-			started: { via: 'cli', actor: { kind: 'admin', subject: expect.any(String) } },
-		}),
-	]);
+	expect(await only(api, 'release')).toMatchObject({
+		sourceSha: merged.sha,
+		version: '1.1.0',
+		approvedBy: 'start',
+		started: {
+			via: 'cli',
+			actor: { kind: 'admin', subject: expect.any(String) },
+			preparationId: text(prepared.body, 'id'),
+		},
+	});
 	expect(repository.runs).toHaveLength(1);
 	expect(repository.runs[0]?.path).toBe('.github/workflows/publish.yml');
 	expect((await world.push(repository)).status).toBe(202);
@@ -399,16 +392,13 @@ test('a request with start false prepares a startable stream, and its merged ver
 	const prepared = await api('/api/releases/prepare', { ...request, sourceSha, planId, start: false });
 	expect(prepared.status).toBe(200);
 	expect(prepared.body).not.toHaveProperty('started');
-	await world.wait(16_000);
-	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No version PR');
+	const pull = await versionPull(repository);
 	expect(pull.body).not.toContain('Started from');
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
-	const [releaseExecution, ...more] = await releaseExecutions(api);
-	expect(more).toEqual([]);
+	const releaseExecution = await only(api, 'release');
 	expect(releaseExecution).toMatchObject({ sourceSha: merged.sha, state: 'awaiting-approval' });
 	expect(releaseExecution).not.toHaveProperty('started');
 });
@@ -527,9 +517,7 @@ go 1.26
 	const prepared = await api('/api/releases/prepare', { ...request, sourceSha, planId });
 	expect(prepared.status).toBe(200);
 	expect(prepared.body).not.toHaveProperty('started');
-	await world.wait(16_000);
-	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No version PR');
+	const pull = await versionPull(repository);
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
 	expect((await world.push(repository)).status).toBe(202);
@@ -574,6 +562,18 @@ for (const via of ['cli', 'dashboard'] as const) {
 		await publishedOnce(api, repository, via);
 	});
 }
+
+test('a managed version commit advances without waiting for a push delivery', async () => {
+	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
+	await release(api, repository.id);
+	await world.wait(16_000);
+	const head = world.github.head(repository);
+	passChecks(repository, head);
+	await world.wait(60_000);
+	const releaseExecution = await only(api, 'release');
+	expect(releaseExecution).toMatchObject({ sourceSha: head, approvedBy: 'start', started: { via: 'cli' } });
+	expect(repository.runs).toHaveLength(1);
+});
 
 test('a protected default branch stops a commit bump with a reason and opens no PR', async () => {
 	const { repository, api } = await configured([{ via: 'cli' }], 'via-direct-commit');
@@ -651,11 +651,10 @@ test('a forced release publishes over failing checks and missing package metadat
 	repository.checks.set(head, [{ name: 'test', status: 'completed', conclusion: 'failure', runId: 1 }]);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
-	const [releaseExecution, ...more] = await releaseExecutions(api);
-	expect(more).toEqual([]);
+	const releaseExecution = await only(api, 'release');
 	expect(releaseExecution).toMatchObject({ approvedBy: 'start', started: { via: 'cli', force: true } });
 	const run = repository.runs.find(entry => entry.inputs.beepboop_execution_id === releaseExecution?.id);
-	if (!run || !releaseExecution) throw new Error('The forced release dispatched no run');
+	if (!run) throw new Error('The forced release dispatched no run');
 	run.status = 'in_progress';
 	const begun = await begin(world, runIdentity(repository, run, 'publish.yml'), releaseExecution.id, 'main', 'release');
 	expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ id: releaseExecution.id, force: true });
@@ -755,16 +754,13 @@ for (const publishWhen of ['approved-in-beepboop', 'version-pr-merged', 'version
 	test(`a version PR of a stream that cannot start follows ${publishWhen} when merged`, async () => {
 		const { repository, api } = await configured([], 'via-version-pr', publishWhen, 'per-package');
 		expect(await release(api, repository.id)).not.toHaveProperty('started');
-		await world.wait(16_000);
-		const [pull] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
+		const pull = await versionPull(repository);
 		expect(pull.body).not.toContain('Started from');
 		const merged = world.github.merge(repository, pull.number);
 		passChecks(repository, merged.sha);
 		expect((await world.push(repository)).status).toBe(202);
 		await world.wait(16_000);
-		const [releaseExecution, ...more] = await releaseExecutions(api);
-		expect(more).toEqual([]);
+		const releaseExecution = await only(api, 'release');
 		expect(releaseExecution).not.toHaveProperty('started');
 		if (publishWhen === 'approved-in-beepboop') expect(releaseExecution).toMatchObject({ state: 'awaiting-approval' });
 		else {
@@ -894,9 +890,7 @@ test.each([false, true])(
 			{ STREAM: 'main', VERSION: 'patch' },
 		);
 		expect(decodeSync(execution, JSON.parse(result.outputs.result ?? '{}'))).toMatchObject({ operation: 'prepare' });
-		await world.wait(16_000);
-		const [pull] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
+		const pull = await versionPull(repository);
 		expect(await releaseExecutions(api)).toEqual([]);
 		const merged = world.github.merge(repository, pull.number);
 		expect(world.github.file(repository, 'Cargo.toml')).toContain('version = "0.1.1"');
@@ -907,8 +901,7 @@ test.each([false, true])(
 		await world.wait(16_000);
 		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
 		await world.wait(16_000);
-		const [releaseExecution, ...others] = await releaseExecutions(api);
-		expect(others).toEqual([]);
+		const releaseExecution = await only(api, 'release');
 		expect(releaseExecution).toMatchObject({
 			version: '0.1.1',
 			sourceSha: merged.sha,
@@ -927,47 +920,7 @@ test.each([false, true])(
 	},
 );
 
-test('a tag-based dashboard start releases the reviewed version after its version PR merges', async () => {
-	const { repository, api } = await configured([{ via: 'dashboard' }]);
-	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
-	configuration.managers = ['workflow'];
-	const stream = configuration.streams.main;
-	stream.packages = [];
-	stream.mustPublish = [];
-	stream.versionSource = { kind: 'tags', prefix: 'v' };
-	stream.versionFiles = [{ path: 'package.json', format: 'json', key: ['version'] }];
-	stream.release.workflow.refs = { phase: 'version', prefix: 'v' };
-	stream.release.workflow.publications = [];
-	repository.refs.set('tags/v2.3.4', world.github.head(repository));
-	const configuredHead = world.github.push(
-		repository,
-		{ '.github/beepboop.json': JSON.stringify(configuration) },
-		'Configure a tag-based release',
-	);
-	passChecks(repository, configuredHead.sha);
-	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
-	expect(await releaseExecutions(api)).toEqual([]);
-
-	expect(await release(fromDashboard, repository.id)).toMatchObject({ operation: 'prepare' });
-	await world.wait(16_000);
-	const [pull] = repository.pulls;
-	if (!pull) throw new Error('No version PR');
-	expect(await releaseExecutions(api)).toEqual([]);
-	const merged = world.github.merge(repository, pull.number);
-	passChecks(repository, merged.sha);
-	expect((await world.push(repository)).status).toBe(202);
-	await world.wait(16_000);
-	expect(await releaseExecutions(api)).toEqual([
-		expect.objectContaining({
-			version: '2.3.5',
-			sourceSha: merged.sha,
-			approvedBy: 'start',
-			started: { via: 'dashboard', actor: { kind: 'admin', subject: expect.any(String) } },
-		}),
-	]);
-});
-
-async function taggedWithPolicy(publishWhen: PublishWhen, versionLands: VersionLanding) {
+async function tagRepository(publishWhen?: PublishWhen, versionLands?: VersionLanding) {
 	const { repository, api } = await configured([], versionLands, publishWhen);
 	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
 	configuration.managers = ['workflow'];
@@ -986,6 +939,31 @@ async function taggedWithPolicy(publishWhen: PublishWhen, versionLands: VersionL
 	);
 	passChecks(repository, head.sha);
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	return { repository, api };
+}
+
+test('a tag-based dashboard start releases the reviewed version after its version PR merges', async () => {
+	const { repository, api } = await tagRepository();
+	expect(await releaseExecutions(api)).toEqual([]);
+
+	const preparation = await release(fromDashboard, repository.id);
+	expect(preparation.operation).toBe('prepare');
+	const pull = await versionPull(repository);
+	expect(await releaseExecutions(api)).toEqual([]);
+	const merged = world.github.merge(repository, pull.number);
+	passChecks(repository, merged.sha);
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	expect(await only(api, 'release')).toMatchObject({
+		version: '2.3.5',
+		sourceSha: merged.sha,
+		approvedBy: 'start',
+		started: { via: 'dashboard', actor: { kind: 'admin', subject: expect.any(String) }, preparationId: preparation.id },
+	});
+});
+
+async function taggedWithPolicy(publishWhen: PublishWhen, versionLands: VersionLanding) {
+	const { repository, api } = await tagRepository(publishWhen, versionLands);
 	const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
 	const { sourceSha, planId } = decodeSync(plan, (await api('/api/releases/plan', request)).body);
 	const prepared = await api('/api/releases/prepare', { ...request, sourceSha, planId, start: false });
@@ -997,15 +975,12 @@ async function taggedWithPolicy(publishWhen: PublishWhen, versionLands: VersionL
 for (const publishWhen of ['approved-in-beepboop', 'version-pr-merged'] as const) {
 	test(`a tag-based version PR prepared without a start follows ${publishWhen} when merged`, async () => {
 		const { repository, api } = await taggedWithPolicy(publishWhen, 'via-version-pr');
-		await world.wait(16_000);
-		const [pull] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
+		const pull = await versionPull(repository);
 		const merged = world.github.merge(repository, pull.number);
 		passChecks(repository, merged.sha);
 		expect((await world.push(repository)).status).toBe(202);
 		await world.wait(16_000);
-		const [releaseExecution, ...more] = await releaseExecutions(api);
-		expect(more).toEqual([]);
+		const releaseExecution = await only(api, 'release');
 		expect(releaseExecution).toMatchObject({ version: '2.3.5', sourceSha: merged.sha });
 		expect(releaseExecution).not.toHaveProperty('started');
 		if (publishWhen === 'approved-in-beepboop') expect(releaseExecution).toMatchObject({ state: 'awaiting-approval' });
@@ -1039,8 +1014,7 @@ test.each([false, true])(
 			expect((await world.push(repository)).status).toBe(202);
 			await world.wait(16_000);
 		}
-		const [releaseExecution, ...more] = await releaseExecutions(api);
-		expect(more).toEqual([]);
+		const releaseExecution = await only(api, 'release');
 		expect(releaseExecution).toMatchObject({ version: '2.3.5', sourceSha: head.sha, state: 'awaiting-approval' });
 		expect(releaseExecution).not.toHaveProperty('approvedBy');
 	},
@@ -1181,10 +1155,7 @@ test.each(['unopened', 'open', 'edited', 'refusing edits'] as const)(
 		expect(second.status).toBe(200);
 		expect(decodeSync(execution, second.body).id).toBe(decodeSync(execution, first.body).id);
 		expect(second.body).toMatchObject({ started: { via: 'cli' } });
-		await world.wait(16_000);
-		const [pull, ...others] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
-		expect(others).toEqual([]);
+		const pull = await versionPull(repository);
 		if (pr === 'edited') expect(pull.body).toBe(edited);
 		else if (pr === 'refusing edits') {
 			expect(refused).not.toEqual([]);
@@ -1403,9 +1374,7 @@ for (const state of ['unavailable', 'missing', 'wrong commit'] as const) {
 	test(`an edited owner merge retries ${state} timeline evidence without a second execution`, async () => {
 		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 		await release(api, repository.id, { force: true });
-		await world.wait(16_000);
-		const [pull] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
+		const pull = await versionPull(repository);
 		world.github.push(repository, { 'Cargo.lock': '# regenerated' }, 'Refresh Cargo.lock', pull.head.ref);
 		const merged = world.github.merge(repository, pull.number, 'squash');
 		passChecks(repository, merged.sha);
@@ -1447,9 +1416,7 @@ for (const order of ['merged first', 'removed first', 'failed checks', 'unknown 
 	test(`edited version PR classifies queue removal (${order})`, async () => {
 		const { repository, api } = await configured([{ via: 'cli' }], 'via-version-pr');
 		await release(api, repository.id);
-		await world.wait(16_000);
-		const [pull] = repository.pulls;
-		if (!pull) throw new Error('No version PR');
+		const pull = await versionPull(repository);
 		world.github.push(repository, { 'Cargo.lock': '# regenerated' }, 'Refresh Cargo.lock', pull.head.ref);
 		const merged = world.github.merge(repository, pull.number, 'squash');
 		const reason = order === 'failed checks' ? 'failed_checks' : order === 'unknown reason' ? null : 'merged';

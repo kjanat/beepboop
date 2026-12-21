@@ -13,7 +13,7 @@ import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { ModuleTag, RefPlan, RefState } from '@/domain/refs.ts';
 import type { GateFinding, GateSkip } from '@/domain/release-gates.ts';
 import type { Operation } from '@/domain/release-operation.ts';
-import type { StartOrigin } from '@/domain/release-start.ts';
+import type { ReleaseStartedOrigin } from '@/domain/release-start.ts';
 import type { ReleaseStopProgress } from '@/domain/release-stop.ts';
 import type { VersionPrMerge } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -111,8 +111,9 @@ export type DelegatedPreparation = PreparationProgress & {
 };
 export type Preparation = ManagedPreparation | DelegatedPreparation;
 export interface ReleaseStarted {
+	preparationId?: ExecutionId;
 	ownerMerge?: OwnerMerge;
-	via: StartOrigin;
+	via: ReleaseStartedOrigin;
 	actor: Actor;
 	force?: true;
 }
@@ -124,6 +125,7 @@ export interface ExecutionCommonFields {
 	manifestVersions?: string[];
 	manifestTargets?: { id: string; version: string }[];
 	preparation?: Preparation;
+	changelogPreparationId?: ExecutionId;
 	releaseSet?: {
 		preparationId: ExecutionId;
 		group: string;
@@ -154,6 +156,10 @@ export interface ExecutionCommonFields {
 	presetShas: PresetRevisions;
 	sourceSha: string;
 	workflowSha?: string;
+	runHeadSha?: string;
+	checkoutSha?: string;
+	releaseEventSourceSha?: string;
+	changelogCorrection?: { base: string; head: string; pullRequestBranch?: string };
 	helperShas?: string[];
 	version?: string;
 	dependencies: ExecutionId[];

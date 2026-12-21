@@ -4,70 +4,38 @@ import { outageFromGitHubStatusPage, outageLine } from '@/github/status.ts';
 import { beepboopGitHubStatusPolicy } from '@/server/github-status.ts';
 
 const component = (name: string, status = 'operational') => ({ name, status, group: false });
-function summary(
-	components: ReturnType<typeof component>[],
-	incidents: { name: string; status: string; components?: string[] }[],
-): GitHubStatusPageSummary {
-	return {
-		components,
-		incidents: incidents.map(incident => ({
-			name: incident.name,
-			status: incident.status,
-			shortlink: `https://stspg.io/${incident.name.length}`,
-			...(incident.components ? { components: incident.components.map(name => component(name)) } : {}),
-		})),
-	};
-}
+const incident = (name: string, status: string, ...services: string[]) => ({
+	name,
+	status,
+	shortlink: 'https://stspg.io/1',
+	...(services.length ? { components: services.map(name => component(name)) } : {}),
+});
+const check = (summary: GitHubStatusPageSummary) => outageFromGitHubStatusPage(summary, beepboopGitHubStatusPolicy);
 
-test('an incident that only affects services Beepboop does not use raises no warning', () => {
-	expect(outageFromGitHubStatusPage(
-		summary(
-			[component('Copilot'), component('Actions')],
-			[{
-				name: 'Degraded availability for models in Copilot',
-				status: 'monitoring',
-				components: ['Copilot', 'Copilot AI Model Providers'],
-			}],
-		),
-		beepboopGitHubStatusPolicy,
-	)).toBeUndefined();
-	expect(outageFromGitHubStatusPage(summary([component('Codespaces', 'major_outage')], []), beepboopGitHubStatusPolicy))
-		.toBeUndefined();
-	expect(
-		outageFromGitHubStatusPage(
-			summary([component('Actions')], [{ name: 'Old', status: 'resolved', components: ['Actions'] }]),
-			beepboopGitHubStatusPolicy,
-		),
-	)
-		.toBeUndefined();
+test('unrelated outages and resolved incidents raise no warning', () => {
+	const components = [component('Actions'), component('Copilot'), component('Codespaces', 'major_outage')];
+	const incidents = [
+		incident('Models', 'monitoring', 'Copilot', 'Copilot AI Model Providers'),
+		incident('Old', 'resolved', 'Actions'),
+	];
+	expect(check({ components, incidents })).toBeUndefined();
 });
 
-test('a warning names the services Beepboop relies on and never the overall page status', () => {
-	const outage = outageFromGitHubStatusPage(
-		summary(
-			[component('Actions', 'partial_outage'), component('Copilot', 'major_outage')],
-			[
-				{ name: 'Delayed webhooks', status: 'investigating', components: ['Webhooks', 'Copilot'] },
-				{ name: 'Copilot models', status: 'investigating', components: ['Copilot'] },
-			],
-		),
-		beepboopGitHubStatusPolicy,
-	);
-	expect(outage?.description).toBe('GitHub reports problems with Actions and Webhooks');
+test('a warning names only the services Beepboop relies on', () => {
+	const components = [component('Actions', 'partial_outage'), component('Copilot', 'major_outage')];
+	const incidents = [
+		incident('Delayed webhooks', 'investigating', 'Webhooks', 'Copilot'),
+		incident('Copilot models', 'investigating', 'Copilot'),
+	];
+	const outage = check({ components, incidents });
 	expect(outage?.components).toEqual([{ name: 'Actions', status: 'partial outage' }]);
-	expect(outage?.incidents.map(incident => incident.name)).toEqual(['Delayed webhooks']);
+	expect(outage?.incidents.map(item => item.name)).toEqual(['Delayed webhooks']);
 	expect(outage && outageLine(outage)).toBe(
 		'GitHub reports problems with Actions and Webhooks: Delayed webhooks (investigating); affected: Actions partial outage. https://github-up.kjanat.dev (https://www.githubstatus.com)',
 	);
 });
 
-test('an incident that names no services still warns, and says so', () => {
-	expect(
-		outageFromGitHubStatusPage(
-			summary([], [{ name: 'Investigating reports', status: 'investigating' }]),
-			beepboopGitHubStatusPolicy,
-		)?.description,
-	).toBe(
-		'GitHub reports an incident without naming the services it affects',
-	);
+test('an incident without named services still warns', () => {
+	const outage = check({ components: [], incidents: [incident('Investigating reports', 'investigating')] });
+	expect(outage?.description).toBe('GitHub reports an incident without naming the services it affects');
 });

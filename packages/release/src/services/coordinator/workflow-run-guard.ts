@@ -11,6 +11,7 @@ export interface RunBinding {
 	readonly runId?: number | undefined;
 	readonly runAttempt?: number | undefined;
 	readonly workflowSha?: string | undefined;
+	readonly runHeadSha?: string | undefined;
 }
 
 export const WorkflowRunGuard = {
@@ -24,6 +25,7 @@ export const WorkflowRunGuard = {
 			|| (expectation._tag === 'SameRunAndName' && binding.repository !== identity.repository)
 			|| binding.runId !== identity.runId || binding.runAttempt !== identity.runAttempt
 			|| binding.workflowSha !== identity.workflowSha
+			|| (binding.runHeadSha !== undefined && binding.runHeadSha !== identity.sha)
 		) return yield* precondition(expectation.mismatch);
 	}),
 };

@@ -25,7 +25,7 @@ import type { AutomationBindings } from '@/automation/service.ts';
 import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
-import type { BinaryProgress, PackageTagPage, StreamGates } from '@/contract/views.ts';
+import type { BinaryProgress, ExecutionProgress, PackageTagPage, StreamGates } from '@/contract/views.ts';
 import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
@@ -278,9 +278,9 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ repositoryId, deliveryId: id },
 		);
 	}
-	releaseStopped(repositoryId: number, stream: StreamName, version: string): Promise<boolean> {
+	releaseStopped(repositoryId: number, stream: StreamName, version: string, head?: string): Promise<boolean> {
 		return this.run(
-			ExecutionControl.use(control => control.releaseStopped(repositoryId, stream, version)),
+			ExecutionControl.use(control => control.releaseStopped(repositoryId, stream, version, head)),
 			'coordinator.releaseStopped',
 			{ stream, version },
 		);
@@ -512,6 +512,11 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 	}
 	binaryProgress(id: ExecutionId): Promise<BinaryProgress> {
 		return this.run(ExecutionControl.use(control => control.binaryProgress(id)), 'coordinator.binaryProgress', {
+			executionId: id,
+		});
+	}
+	executionProgress(id: ExecutionId): Promise<ExecutionProgress> {
+		return this.run(ExecutionControl.use(control => control.executionProgress(id)), 'coordinator.executionProgress', {
 			executionId: id,
 		});
 	}

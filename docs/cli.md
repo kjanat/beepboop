@@ -75,18 +75,10 @@ Local commits and uncommitted files stay out. After you confirm, the CLI
 passes the plan ID and source SHA to preparation. The server refuses a plan that
 changed since the preview.
 
-The confirmation starts the release, and starting it also publishes it. Beepboop then bumps the version,
-publishes and tags, and nothing asks again. The command follows the release: a spinner
-shows the version bump, the wait for checks and the dispatch. Progress bars
-count the finished binary build legs, the publications and the uploaded release
-assets, and tables list each package's and each binary's outcome with links to
-the run and the GitHub release. Human output shortens commit SHAs and execution
-IDs to 12 characters; `--json` and link targets keep the full values. With a version PR, the command links the PR and
-stops, and merging it publishes the release. A failing check or a refused bump
-ends the command with exit code 1 and the reason. The command polls every 5 seconds for at most 60 minutes. After that it stops
-following with exit code 1, and the release goes on in Beepboop. `--json` prints the started
-release and returns at once. Spinners and progress bars stay off when the
-output is not a terminal, and `NO_COLOR` turns off the colors and links.
+After confirmation, the CLI follows publication and links to the workflow run
+and GitHub release. When the CLI prints a version PR link and exits, merge the
+PR to publish. With auto-merge enabled, the CLI keeps following the release.
+After 60 minutes the CLI exits and Beepboop continues the release.
 
 For a managed stream that stores its version only in `versionFiles`, the CLI
 can start publication when the release workflow publishes a matching version
@@ -209,8 +201,8 @@ Shared-version preparations follow the stream's publication policy instead.
 ```sh
 beepboop credentials list
 printf '%s' "$TOKEN" | beepboop credentials set crates-io
-beepboop credentials set SIGNING_KEY < signing-key.txt
-beepboop credentials set SIGNING_KEY --yes < next-signing-key.txt
+beepboop credentials set SIGNING_KEY <signing-key.txt
+beepboop credentials set SIGNING_KEY --yes <next-signing-key.txt
 beepboop credentials reveal SIGNING_KEY
 beepboop credentials grant owner/repository crates-io --first-publication crates.io
 beepboop credentials grant owner/repository npm-token --first-publication npm
@@ -220,12 +212,14 @@ beepboop credentials revoke GRANT_ID
 `credentials list` prints secret names, versions, grants and deliveries. Values stay
 on the server. `credentials set` uses your signed-in admin session. It reads the value
 as supplied on stdin, including line endings, or from a hidden prompt in a
-terminal. Confirm before replacing a stored value, or pass `--yes` to replace it
-when the command cannot prompt.
+terminal. On Unix, when stdin is redirected, the CLI uses `/dev/tty` to ask
+before replacing a stored value. Pass `--yes` to replace it without a prompt,
+including when there is no controlling terminal.
 
 `reveal`, `grant`, and `revoke` need a touch of a registered security key. The
 CLI talks to the key directly over HID on Linux and macOS and through Windows
-WebAuthn on Windows. It asks for the key's PIN when the key has one.
+WebAuthn on Windows. If the key requires a PIN, the CLI prompts for it without
+echoing it. On Unix, PIN entry also uses `/dev/tty` when stdin is redirected.
 `credentials reveal` writes the stored value to stdout as-is. With `--json`, it
 returns the alias, version, and value.
 

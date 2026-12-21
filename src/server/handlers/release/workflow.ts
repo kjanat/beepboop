@@ -66,6 +66,7 @@ export function boundExecution(context: EnrolledContext, id: ExecutionId): Effec
 			execution.runId !== identity.runId
 			|| execution.runAttempt !== identity.runAttempt
 			|| execution.workflowSha !== identity.workflowSha
+			|| (execution.runHeadSha !== undefined && execution.runHeadSha !== identity.sha)
 		) {
 			return yield* forbidden('Execution run mismatch');
 		}
@@ -308,8 +309,7 @@ export const workflowEndpoints = {
 			const id = 'executionId' in input
 				? input.executionId
 				: yield* observed(context, input.stream, input.operation, input.version);
-			const execution = yield* owned(context, id);
-			if (execution.operation === releaseOperation) yield* context.service.prepareJsr(execution);
+			yield* owned(context, id);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			// Wait outside the coordinator lock so the parent can report and finish. Only
 			// repeat registration, which revalidates the run and reconciles the dependency.
@@ -323,6 +323,7 @@ export const workflowEndpoints = {
 				deadline,
 				context.startedAt + timing.observationMs,
 			);
+			if (registered.operation === releaseOperation) yield* context.service.prepareJsr(registered);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			const annotations = warnings.map(entry => ({
 				file: entry.code === 'deprecated-begin-operation' && entry.subject?.kind === 'file'
@@ -332,6 +333,7 @@ export const workflowEndpoints = {
 			}));
 			return {
 				...executionViewOf(registered),
+				sourceSha: registered.checkoutSha ?? registered.sourceSha,
 				...plannedPublicationUrls(registered),
 				configurationWarnings: [...new Set(annotations.map(entry => entry.message))],
 				configurationWarningAnnotations: annotations,

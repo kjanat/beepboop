@@ -21,7 +21,7 @@ import type { RefState } from '@/domain/refs.ts';
 import { refPlanSchema } from '@/domain/refs.ts';
 import { gateFindings, gateSkip, legacyGateFindings } from '@/domain/release-gates.ts';
 import { operationName, releaseOperation } from '@/domain/release-operation.ts';
-import { startOriginSchema } from '@/domain/release-start.ts';
+import { releaseStartedOriginSchema } from '@/domain/release-start.ts';
 import { releaseStopProgress } from '@/domain/release-stop.ts';
 import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
@@ -160,12 +160,13 @@ export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = S
 	mutableStruct({ kind: Schema.Literal('legacy'), key: Schema.String }),
 ]);
 const releaseStarted = mutableStruct({
+	preparationId: Schema.optional(executionIdentifier),
 	ownerMerge: Schema.optional(mutableStruct({
 		pullRequest: Schema.Int,
 		mergeSha: Schema.String,
 		mergerId: Schema.Int,
 	})),
-	via: startOriginSchema,
+	via: releaseStartedOriginSchema,
 	actor: storedActor,
 	force: Schema.optional(Schema.Literal(true)),
 });
@@ -243,6 +244,7 @@ const executionFields = {
 	manifestVersions: Schema.optional(strings),
 	manifestTargets: Schema.optional(mutableArray(mutableStruct({ id: manifestTargetId, version: Schema.String }))),
 	preparation: Schema.optional(preparationSchema),
+	changelogPreparationId: Schema.optional(executionIdentifier),
 	releaseSet: Schema.optional(mutableStruct({ ...releaseSetFields, mustPublish: strings })),
 	resolvedInputs: Schema.optional(mutableArray(resolvedInput)),
 	refPlan: Schema.optional(refPlanSchema),
@@ -271,6 +273,14 @@ const executionFields = {
 	presetShas: storedPresetRevisions,
 	sourceSha: Schema.String,
 	workflowSha: Schema.optional(Schema.String),
+	runHeadSha: Schema.optional(Schema.String),
+	checkoutSha: Schema.optional(shaLike),
+	releaseEventSourceSha: Schema.optional(shaLike),
+	changelogCorrection: Schema.optional(mutableStruct({
+		base: shaLike,
+		head: shaLike,
+		pullRequestBranch: Schema.optional(Schema.String),
+	})),
 	helperShas: Schema.optional(strings),
 	version: Schema.optional(Schema.String),
 	dependencies: mutableArray(executionIdentifier),

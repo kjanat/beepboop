@@ -2,9 +2,10 @@ import { beforeEach, expect, spyOn, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PromptEngine } from '@kjanat/dreamcli';
-import { begin, gitOutput, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { begin, configuredOperationNamed, gitOutput, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
+import { defined } from '@root/test/support/defined.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { ownerId, ownerLogin } from '@root/test/support/github.ts';
@@ -12,6 +13,7 @@ import { bearer } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { releasesOf } from '@root/test/support/releases.ts';
 import {
+	dispatchedPublishWorkflow,
 	editableConfiguration,
 	npmManifest,
 	passChecks,
@@ -29,6 +31,8 @@ import { checkoutRepository } from '@/cli/git-checkout.ts';
 import { app } from '@/cli/main.ts';
 import { routes } from '@/contract/routes.ts';
 import { binaryProgress, planReview } from '@/contract/views.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
+import { refPlanSchema, tagObjectId } from '@/domain/refs.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -1540,38 +1544,84 @@ async function cliStarts() {
 	return repository;
 }
 
-function releaseRun(repository: Repository) {
-	const steps = [
-		() => world.wait(16_000),
-		async () => {
-			passChecks(repository, world.github.head(repository));
-			expect((await world.push(repository)).status).toBe(202);
-			await world.wait(16_000);
+function onReleasePoll(...steps: Array<() => Promise<unknown>>) {
+	const wait = () => world.wait(16_000);
+	const polls = [wait, ...steps];
+	spyOn(client, 'pause').mockImplementation(() => Effect.promise(async () => {
+		await (polls.shift() ?? wait)();
+	}));
+}
+
+async function checkedPush(repository: Repository) {
+	passChecks(repository, world.github.head(repository));
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+}
+
+function dispatched(repository: Repository) {
+	const run = repository.runs.at(-1);
+	if (!run) throw new Error('The release dispatched no run');
+	return run;
+}
+
+async function beginWidget(repository: Repository) {
+	const run = dispatched(repository);
+	run.status = 'in_progress';
+	await begin(
+		world,
+		runIdentity(repository, run, 'publish.yml'),
+		defined(run.inputs.beepboop_execution_id),
+		'main',
+		'release',
+	);
+	return run;
+}
+
+async function reportWidget(repository: Repository) {
+	const run = dispatched(repository);
+	world.npm.publish('widget', '1.0.1');
+	await runAction(world, 'report', runIdentity(repository, run, 'publish.yml'), {
+		EXECUTION_ID: defined(run.inputs.beepboop_execution_id),
+		PUBLICATIONS: JSON.stringify([
+			{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
+		]),
+	});
+}
+
+async function completeRun(repository: Repository, conclusion: 'success' | 'failure' | 'cancelled') {
+	const run = dispatched(repository);
+	run.status = 'completed';
+	run.conclusion = conclusion;
+	await world.workflowRun(repository, run, conclusion, 'workflow_dispatch');
+	await world.wait(16_000);
+}
+
+async function releaseWidget(repository: Repository) {
+	await beginWidget(repository);
+	await reportWidget(repository);
+	await completeRun(repository, 'success');
+}
+
+function releaseRun(repository: Repository, beforePush?: () => void) {
+	onReleasePoll(
+		() => {
+			beforePush?.();
+			return checkedPush(repository);
 		},
 		async () => {
-			const run = repository.runs.at(-1);
-			const execution = run?.inputs.beepboop_execution_id;
-			if (!run || !execution) throw new Error('The release dispatched no run');
-			run.status = 'in_progress';
-			const identity = runIdentity(repository, run, 'publish.yml');
-			await begin(world, identity, execution, 'main', 'release');
-			world.npm.publish('widget', '1.0.1');
-			await runAction(world, 'report', identity, {
-				EXECUTION_ID: execution,
-				PUBLICATIONS: JSON.stringify([
-					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
-				]),
-			});
-			run.status = 'completed';
-			run.conclusion = 'success';
-			await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
-			await world.wait(16_000);
+			const run = await beginWidget(repository);
+			run.jobs = [{
+				id: 265,
+				name: 'Publish widget',
+				status: 'in_progress',
+				conclusion: null,
+				steps: [{ number: 6, name: 'Upload to npm', status: 'in_progress' }],
+			}];
 		},
-	];
-	return spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
+		async () => {
+			await reportWidget(repository);
+			await completeRun(repository, 'success');
+		},
 	);
 }
 
@@ -1582,38 +1632,26 @@ test('release follows a started release through the bump, checks, dispatch and p
 	releaseRun(repository);
 	const started = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(started.exitCode).toBe(0);
+
 	const output = started.stdout.join('');
-	expect(output).toContain(
-		'Beepboop commits the version bump to master, then publishes once that commit is verified and its checks pass.',
-	);
-	expect(output).not.toContain('Failing checks or package metadata problems');
-	expect(output).not.toContain('runs publish');
-	expect(output).toContain(
-		`\
-package  registry  version  state\x20\x20\x20\x20\x20\x20
--------  --------  -------  -----------
-widget   npm       1.0.1    ✔ succeeded
-`,
-	);
-	expect(output).toContain(
-		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}\n`,
-	);
-	const dispatched = repository.runs.at(-1);
-	const commit = world.github.resolve(repository, repository.defaultBranch).sha.slice(0, 12);
-	const activity = started.activity.map(event =>
-		'text' in event ? [event.type, event.text] : 'label' in event ? [event.type, event.label] : [event.type]
-	);
-	expect(activity).toEqual(expect.arrayContaining([
-		['spinner:start', 'Reading octo/widget from Beepboop'],
-		['spinner:succeed', 'octo/widget releases from master'],
-		['spinner:start', 'Planning patch of octo/widget / main on the server'],
-		['spinner:start', 'Starting the release'],
-		['spinner:start', 'Preparing version 1.0.1'],
-		['spinner:update', `Version commit ${commit} is on master. Waiting for Beepboop to see it`],
-		['spinner:succeed', `GitHub workflow run https://github.com/octo/widget/actions/runs/${dispatched?.id}`],
-		['progress:start', 'Publishing'],
+	const runId = dispatched(repository).id;
+	const runUrl = `https://github.com/octo/widget/actions/runs/${runId}`;
+	const commit = world.github.resolve(repository, repository.defaultBranch).sha;
+	expect(output).toContain('Packages');
+	expect(output).toContain('--- a/package.json');
+	expect(strip(output)).toContain(`Pushed version commit ${commit.slice(0, 12)} to master`);
+	expect(output).toContain(`\u001b]8;;https://github.com/octo/widget/commit/${commit}`);
+	expect(strip(output)).toContain(`GitHub workflow run ${runId}`);
+	expect(output).toContain(`\u001b]8;;${runUrl}`);
+	expect(output).toContain('Publications');
+	expect(output).toContain('\u001b]8;;https://npm.im/package/widget/v/1.0.1');
+	expect(output).toContain('Released 1.0.1 of octo/widget');
+	const live = started.activity.flatMap(event => event.type === 'spinner:update' ? [event.text] : []);
+	expect(live).toEqual(expect.arrayContaining([
+		expect.stringContaining(`\u001b]8;;${runUrl}/job/265#step:6:1`),
+		expect.stringContaining('Published 0/1 | Awaiting publication reports for widget'),
 	]));
-	expect(started.activity).toContainEqual(expect.objectContaining({ type: 'progress:done' }));
+	expect(live.map(strip)).toContainEqual(expect.stringContaining('Running Publish widget | Upload to npm'));
 	expect(prepareCalls()).toHaveLength(1);
 	const executions = await Effect.runPromise(client.call(routes.executionsList, {}));
 	expect(executions.flatMap(execution => execution.preparationResult ?? [])).toEqual([
@@ -1628,6 +1666,443 @@ test('activity output stays out of JSON output', async () => {
 	expect(JSON.parse(json.stdout.join(''))).toHaveProperty('preparation.operation', 'prepare');
 	expect(json.stderr.join('')).not.toContain('Planning');
 });
+
+test.each([
+	{ changelog: 'rotated during preparation after a dispatch is throttled', throttled: true },
+	{ changelog: 'edited in a newer unmerged preparation', unmergedPreparation: true },
+	{ changelog: 'already updated before dispatch', adopted: true },
+	{ changelog: 'changed again while GitHub dispatches', movesDuringDispatch: true },
+	{ changelog: 'used by native downstream publication', movesDuringDispatch: true, publishDownstream: 'native' },
+	{ changelog: 'reported by downstream publication', movesDuringDispatch: true, publishDownstream: 'report' },
+	{ changelog: 'used for a distribution after a protected-branch push', movesDuringDispatch: true, blockedPush: true },
+	{ changelog: 'followed by a source change during dispatch', movesDuringDispatch: true, unrelated: true },
+	{ changelog: 'followed by a source change after dispatch', movesDuringDispatch: true, unrelatedAfter: true },
+])('automatically reconciles the managed changelog $changelog', async scenario => {
+	const { movesDuringDispatch, unrelated, unrelatedAfter, unmergedPreparation, throttled, adopted, blockedPush } =
+		scenario;
+	const publishDownstream = blockedPush ? 'distribution' : scenario.publishDownstream;
+	const downstream = movesDuringDispatch && !unrelated && !unrelatedAfter;
+	const retryCorrection = downstream && !publishDownstream;
+	const reportDownstream = publishDownstream === 'report';
+	const distribution = publishDownstream === 'distribution';
+	if (distribution) {
+		world.env.SIGNER = {
+			identity: async () => ({ publicKey: 'test key', userId: 'Release Bot <release@example.com>' }),
+			sign: async () => '-----BEGIN PGP SIGNATURE-----\nmock\n-----END PGP SIGNATURE-----\n',
+		};
+	}
+	const repository = await cliStarts();
+	const runs = () => repository.runs.filter(entry => entry.path === '.github/workflows/publish.yml');
+	const api = bearer(world, token);
+	const path = 'CHANGELOG.md';
+	const secondary = 'docs/CHANGELOG.md';
+	const configuration = defined(world.github.file(repository, '.github/beepboop.json', world.github.head(repository)));
+	const config = decodeSync(
+		looseStruct({
+			streams: looseStruct({ main: looseStruct({ release: looseStruct({ workflow: looseStruct({}) }) }) }),
+		}),
+		JSON.parse(configuration),
+	);
+	config.streams.main.versionFiles = (downstream ? [path, secondary] : [path])
+		.map(path => ({ path, format: 'keep-a-changelog' }));
+	const githubPublication = 'github-release:octo/widget';
+	config.streams.main.release.workflow.publications = publishDownstream
+		? ['pkg:npm/widget']
+		: ['pkg:npm/widget', githubPublication];
+	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v' };
+	if (publishDownstream) config.streams.main.mustPublish = ['pkg:npm/widget', githubPublication];
+	if (downstream) {
+		config.streams.main.workflows = {
+			mirror: {
+				file: 'mirror.yml',
+				needs: ['release'],
+				publications: publishDownstream ? [githubPublication] : [],
+				...(publishDownstream
+					? {
+						refs: distribution
+							? {
+								phase: 'version',
+								prefix: 'mirror-v',
+								signed: true,
+								immutable: true,
+								distribution: { files: [path], ancestry: 'ours' },
+							}
+							: reportDownstream
+							? { phase: 'version', prefix: 'mirror-v' }
+							: { phase: 'aliases', prefix: 'v', aliases: ['major'] },
+					}
+					: {}),
+			},
+		};
+	}
+	const unprepared = `\
+# Changelog
+
+## [Unreleased]
+
+### Fixed
+
+- First fix
+
+## [1.0.0] - 2026-01-01
+
+[Unreleased]: https://github.com/octo/widget/compare/v1.0.0...HEAD
+`;
+	const original = throttled ? unprepared : unprepared.replace('### Fixed', '## [1.0.1] - 2026-02-01\n\n### Fixed')
+		.replace('v1.0.0...HEAD', 'v1.0.1...HEAD')
+		.concat('[1.0.1]: https://github.com/octo/widget/compare/v1.0.0...v1.0.1\n');
+	const configured = world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify(config),
+		[path]: original,
+		...(downstream
+			? {
+				[secondary]: original,
+				'.github/workflows/mirror.yml': dispatchedPublishWorkflow('Mirror', 'main', 'begin', '')
+					.replace('operation: release', 'operation: mirror'),
+			}
+			: {}),
+	}, 'Manage the changelog');
+	passChecks(repository, configured.sha);
+	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	const started = await run(['release', 'patch', '--repository', repository.name, '--json', '--yes']);
+	if (started.exitCode !== 0) throw new Error(started.stdout.join('') + started.stderr.join(''));
+	await world.wait(16_000);
+	const prepared = world.github.head(repository);
+	expect(prepared).not.toBe(configured.sha);
+	const changelog = defined(world.github.file(repository, path, prepared));
+	expect(changelog).toMatch(/## \[1\.0\.1\] - \d{4}-\d{2}-\d{2}\n\n### Fixed\n\n- First fix/);
+	if (!throttled) expect(changelog).toBe(original);
+	const withNotes = (notes: string) => changelog.replace('## [Unreleased]', `## [Unreleased]\n\n### Fixed\n\n${notes}`);
+	const push = async (sha: string) => {
+		passChecks(repository, sha);
+		expect((await world.push(repository)).status).toBe(202);
+		await world.wait(16_000);
+	};
+	await push(prepared);
+	const firstRun = defined(runs()[0]);
+	const id = defined(firstRun.inputs.beepboop_execution_id);
+	const finish = async (job: Repository['runs'][number], conclusion: 'failure' | 'success') => {
+		job.status = 'completed';
+		job.conclusion = conclusion;
+		await world.workflowRun(repository, job, conclusion, 'workflow_dispatch');
+		await world.wait(16_000);
+	};
+	await finish(firstRun, 'failure');
+	if (retryCorrection) {
+		expect((await api('/api/executions/recover', { id, recovery: 'retry' })).status).toBe(200);
+		expect(firstRun.attempt).toBe(2);
+		await finish(firstRun, 'failure');
+	}
+
+	const stale = world.github.push(
+		repository,
+		{ [path]: withNotes('- Second fix') },
+		'Fix a second bug after preparation',
+	);
+	let moved = stale.sha;
+	let dispatchRetries = 0;
+	let failChangelogRead = false;
+	const writeRaceNotes = ['- At the last moment', '- One more note before the correction lands'];
+	let advancesAtWrite = 0;
+	let failCorrectionPush = retryCorrection;
+	let failCorrectedDraft = retryCorrection;
+	if (movesDuringDispatch || throttled) {
+		world.network.serve('api.github.com', async request => {
+			const pathName = new URL(request.url).pathname;
+			if (failChangelogRead && request.method === 'GET' && pathName.endsWith(`/contents/${path}`)) {
+				failChangelogRead = false;
+				return Response.json({ message: 'Changelog read blocked' }, { status: 403 });
+			}
+			if (
+				throttled && advancesAtWrite < writeRaceNotes.length && request.method === 'PATCH'
+				&& pathName.includes('/git/refs/')
+			) {
+				const added = writeRaceNotes.slice(0, ++advancesAtWrite);
+				world.github.push(
+					repository,
+					{ [path]: withNotes(['- Second fix', ...added].join('\n\n')) },
+					'Add a final note',
+				);
+			}
+			if (failCorrectionPush && moved !== stale.sha && request.method === 'PATCH' && pathName.includes('/git/refs/')) {
+				failCorrectionPush = false;
+				return Response.json({ message: 'Temporary branch update failure' }, { status: 503 });
+			}
+			if (
+				blockedPush && moved !== stale.sha && request.method === 'PATCH' && pathName.endsWith('/git/refs/heads/master')
+			) {
+				return Response.json({ message: 'GH013: Changes must be made through a pull request' }, { status: 422 });
+			}
+			if (failCorrectedDraft && moved !== stale.sha && request.method === 'POST' && pathName.endsWith('/releases')) {
+				failCorrectedDraft = false;
+				return Response.json({ message: 'Draft service is unavailable' }, { status: 503 });
+			}
+			if (
+				moved === stale.sha && request.method === 'POST'
+				&& pathName.endsWith('/actions/workflows/publish.yml/dispatches')
+			) {
+				if (throttled && dispatchRetries++ === 0) {
+					return Response.json(
+						{ message: 'GitHub is rate limiting the dispatch' },
+						{ status: 429, headers: { 'Retry-After': '1' } },
+					);
+				}
+				if (movesDuringDispatch) {
+					moved = world.github.push(
+						repository,
+						unrelated
+							? { 'src/unreviewed.ts': 'export const addedDuringDispatch = true;\n' }
+							: { [path]: withNotes('- Second fix\n\n- Late fix') },
+						'Advance the branch during dispatch',
+					).sha;
+				}
+			}
+			if (distribution && pathName.endsWith('/immutable-releases')) return Response.json({ enabled: true });
+			const response = await world.github.handle(request);
+			if (!distribution || !response.ok || request.method !== 'POST' || !pathName.endsWith('/releases')) {
+				return response;
+			}
+			const value = await response.json();
+			return Response.json({ ...Object(value), immutable: true }, { status: response.status });
+		});
+	}
+	await push(stale.sha);
+	const awaiting = defined((await releaseExecutions()).find(entry => entry.sourceSha === stale.sha));
+	expect((await api('/api/executions/publish', { id: awaiting.id, sourceSha: stale.sha })).status).toBe(200);
+	const notes = (additions: string) => changelog.replace('- First fix', `- First fix\n\n${additions}`);
+	if (adopted) {
+		moved = world.github.push(repository, { [path]: notes('- Second fix') }, 'Put the note in its release').sha;
+	}
+	await world.wait(throttled ? 76_000 : 16_000);
+	expect(runs()).toHaveLength(2);
+	const job = defined(runs().at(-1));
+	const releaseId = defined(job.inputs.beepboop_execution_id);
+	if (throttled) {
+		expect(dispatchRetries).toBe(2);
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.attempts).toBe(2);
+	}
+	if (unmergedPreparation) {
+		const coordinator = world.coordinator(repository);
+		const original = await coordinator.execution(executionIdentifier.make(id));
+		const stored = defined(await coordinator.execution(defined(original?.started?.preparationId)));
+		const branch = 'alternate-version-preparation';
+		repository.refs.set(`heads/${branch}`, prepared);
+		const alternative = world.github.push(
+			repository,
+			{ [path]: withNotes('- Second fix') },
+			'Keep the late note unreleased in an alternative proposal',
+			branch,
+		);
+		const proposed = await world.github.handle(new Request(`https://api.github.com/repos/${repository.name}/pulls`, {
+			method: 'POST',
+			body: JSON.stringify({
+				head: branch,
+				base: repository.defaultBranch,
+				title: 'Alternative preparation',
+				body: '',
+			}),
+		}));
+		expect(proposed.status).toBe(201);
+		const { number } = defined(repository.pulls.at(-1));
+		const alternateId = executionIdentifier.make('unmerged-changelog-preparation');
+		await world.coordinators.instance(String(repository.id)).storage.put(`execution:${alternateId}`, {
+			...stored,
+			id: alternateId,
+			createdAt: Date.now(),
+			started: undefined,
+			preparation: {
+				...defined(stored.preparation),
+				result: {
+					kind: 'pull-request',
+					head: alternative.sha,
+					url: `https://github.com/${repository.name}/pull/${number}`,
+				},
+			},
+		});
+		await finish(job, 'failure');
+		expect((await coordinator.execution(executionIdentifier.make(releaseId)))?.state).toBe('failed');
+		job.attempt++;
+		job.conclusion = null;
+	}
+	expect(job.headSha).toBe(moved);
+	job.status = 'in_progress';
+	let identity = { ...runIdentity(repository, job, 'publish.yml'), attempt: job.attempt };
+	let workflow = bearer(world, await world.runToken(identity));
+	if (throttled) {
+		failChangelogRead = true;
+		expect((await workflow('/api/workflow/begin', { executionId: releaseId })).status).toBe(403);
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.changelogCorrection)
+			.toBeUndefined();
+		job.attempt++;
+		identity = { ...identity, attempt: job.attempt, actorId: ownerId };
+		workflow = bearer(world, await world.runToken(identity));
+	}
+	if (unrelated || unrelatedAfter) {
+		const rejected = unrelatedAfter
+			? world.github.push(
+				repository,
+				{ 'src/unreviewed.ts': 'export const afterDispatch = true;\n' },
+				'Change the source',
+			).sha
+			: moved;
+		const refused = await workflow('/api/workflow/begin', { executionId: releaseId });
+		expect(refused.status).toBe(422);
+		expect(world.github.head(repository)).toBe(rejected);
+		return;
+	}
+	const latest = downstream
+		? world.github.push(repository, {
+			[path]: withNotes('- Second fix\n\n- Late fix\n\n- Last fix'),
+			[secondary]: notes('- Already filed in the release'),
+		}, 'Add notes after GitHub has created the run').sha
+		: moved;
+	if (retryCorrection) {
+		let correctionHead: string | undefined;
+		for (const [status, attempt] of [[502, 2], [502, 3]] as const) {
+			expect((await workflow('/api/workflow/begin', { executionId: releaseId })).status).toBe(status);
+			const checkpoint = await world.coordinator(repository).execution(executionIdentifier.make(releaseId));
+			correctionHead ??= defined(checkpoint?.changelogCorrection?.head);
+			expect(checkpoint).toMatchObject({
+				sourceSha: stale.sha,
+				runHeadSha: moved,
+				changelogCorrection: { head: correctionHead, base: latest },
+			});
+			expect(world.github.head(repository)).toBe(attempt === 2 ? latest : correctionHead);
+			await finish(job, 'failure');
+			expect((await api('/api/executions/recover', { id: releaseId, recovery: 'retry' })).status).toBe(200);
+			expect(job.attempt).toBe(attempt);
+			job.status = 'in_progress';
+			identity = { ...identity, attempt: job.attempt };
+			workflow = bearer(world, await world.runToken(identity));
+		}
+	}
+
+	const begun = await begin(world, identity, releaseId, 'main', 'release');
+	const correctionPR = repository.pulls.find(pull => pull.head.ref.includes('/changelog-'));
+	expect(Boolean(correctionPR)).toBe(blockedPush === true);
+	if (correctionPR) expect(correctionPR).toMatchObject({ state: 'open', merged: false });
+	const corrected = correctionPR?.head.sha ?? world.github.head(repository);
+	expect(corrected === latest).toBe(adopted === true);
+	expect(world.github.file(repository, path, corrected)).toBe(
+		notes(
+			downstream
+				? '- Second fix\n\n- Late fix\n\n- Last fix'
+				: throttled
+				? ['- Second fix', ...writeRaceNotes].join('\n\n')
+				: '- Second fix',
+		),
+	);
+	if (downstream) {
+		expect(world.github.file(repository, secondary, corrected)).toBe(notes('- Already filed in the release'));
+	}
+	expect(world.github.file(repository, 'package.json', corrected)).toBe(
+		world.github.file(repository, 'package.json', stale.sha),
+	);
+	expect(repository.checks.has(corrected)).toBe(false);
+	expect(JSON.parse(begun.outputs.context ?? '{}')).toMatchObject({ id: releaseId, sourceSha: corrected });
+	if (!movesDuringDispatch && !adopted) return;
+	expect((await workflow('/api/workflow/begin', { executionId: releaseId })).body).toMatchObject({
+		id: releaseId,
+		sourceSha: corrected,
+	});
+	if (adopted) return;
+	expect(world.github.head(repository)).toBe(blockedPush ? latest : corrected);
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+
+	world.npm.publish('widget', '1.0.1');
+	await runAction(world, 'report', identity, {
+		EXECUTION_ID: releaseId,
+		PUBLICATIONS: JSON.stringify([
+			{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
+		]),
+	});
+	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: releaseId });
+	const refPlan = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '{}'));
+	expect(refPlan.changes).toContainEqual(expect.objectContaining({ name: 'v1.0.1', commit: corrected }));
+	world.github.recordTag(repository, 'v1.0.1', 'a'.repeat(40), corrected, true);
+	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: releaseId });
+	if (!publishDownstream) await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseId });
+	await finish(job, 'success');
+	expect(runs()).toHaveLength(2);
+	expect((await world.coordinator(repository).execution(executionIdentifier.make(releaseId)))?.state).toBe('succeeded');
+	const mirror = defined(repository.runs.find(entry => entry.path === '.github/workflows/mirror.yml'));
+	expect(mirror.headSha).toBe(blockedPush ? latest : corrected);
+	const mirrorId = defined(mirror.inputs.beepboop_execution_id);
+	mirror.status = 'in_progress';
+	const mirrorIdentity = runIdentity(repository, mirror, 'mirror.yml');
+	const mirrored = await begin(world, mirrorIdentity, mirrorId, 'main', configuredOperationNamed('mirror'));
+	expect(JSON.parse(mirrored.outputs.context ?? '{}')).toMatchObject({
+		id: mirrorId,
+		sourceSha: distribution ? corrected : stale.sha,
+	});
+	const releaseEvents = async () =>
+		(await world.coordinator(repository).exportJournal())
+			.filter(({ key }) => key.startsWith('release-event:'));
+	if (publishDownstream) expect(await releaseEvents()).toEqual([]);
+	if (distribution) {
+		const branch = defined(correctionPR).head.ref;
+		repository.refs.delete(`heads/${branch}`);
+		const downstreamApi = bearer(world, await world.runToken(mirrorIdentity));
+		const before = defined(world.github.file(repository, path, corrected));
+		const planRefs = () => downstreamApi('/api/workflow/refs-plan', {
+			executionId: mirrorId,
+			files: [{ path, before, after: before + '\nDistribution\n' }],
+		});
+		const plan = await planRefs();
+		const { changes, distribution: evidence } = decodeSync(refPlanSchema, plan.body);
+		const proof = defined(evidence), change = defined(changes[0]), ref = `heads/${branch}`;
+		expect(proof).toMatchObject({ sourceSha: corrected, branch });
+		repository.refs.delete(ref);
+		const incomplete = await downstreamApi('/api/workflow/refs-complete', { executionId: mirrorId });
+		expect([incomplete.status, repository.refs.has(ref)]).toEqual([422, false]);
+		expect([(await planRefs()).body, repository.refs.get(ref)]).toEqual([plan.body, corrected]);
+		const oid = await Effect.runPromise(tagObjectId(defined(change.object)));
+		world.github.recordTag(repository, change.name, oid, proof.commit, true);
+		repository.refs.set(ref, proof.ancestryCommit);
+		repository.refs.delete(ref);
+		await runAction(world, 'refs-complete', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);
+		repository.refs.delete(ref);
+		await runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);
+		await finish(mirror, 'success');
+		expect(await releaseEvents()).toMatchObject([{ value: { release: { commit: corrected, tag: change.name } } }]);
+		return;
+	}
+	const targetTag = reportDownstream ? 'mirror-v1.0.1' : 'v1.0.1';
+	if (publishDownstream) {
+		const draft = defined(repository.releases.find(entry => entry.tag === targetTag));
+		expect(draft).toMatchObject({ draft: true, target: corrected });
+		if (reportDownstream) {
+			world.github.recordTag(repository, targetTag, 'b'.repeat(40), corrected, true);
+			draft.draft = false;
+			await runAction(world, 'report', mirrorIdentity, {
+				EXECUTION_ID: mirrorId,
+				PUBLICATIONS: JSON.stringify([{
+					id: githubPublication,
+					manager: 'github-release',
+					name: repository.name,
+					version: targetTag,
+					outcome: 'succeeded',
+				}]),
+			});
+		} else await runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect((await world.coordinator(repository).execution(executionIdentifier.make(mirrorId)))?.release)
+			.toMatchObject({ tag: targetTag, commit: corrected });
+		const refs = await runAction(world, 'refs-plan', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(decodeSync(refPlanSchema, JSON.parse(refs.outputs.result ?? '{}')).changes)
+			.toContainEqual(expect.objectContaining({ name: reportDownstream ? targetTag : 'v1', commit: corrected }));
+		if (!reportDownstream) repository.refs.set('tags/v1', corrected);
+		await runAction(world, 'refs-complete', mirrorIdentity, { EXECUTION_ID: mirrorId });
+	}
+	expect(repository.releases.filter(entry => entry.tag === targetTag)).toEqual([
+		expect.objectContaining({ draft: false, target: corrected }),
+	]);
+	await finish(mirror, 'success');
+	expect((await world.coordinator(repository).execution(executionIdentifier.make(mirrorId)))?.state).toBe('succeeded');
+	if (publishDownstream) expect(await releaseEvents()).toMatchObject([{ value: { release: { commit: corrected } } }]);
+}, 60_000);
 
 test('release help explains the flow, and the command list keeps the one-line description', async () => {
 	const help = await app.execute(['release', '--help'], { isTTY: false, env: {} });
@@ -1670,33 +2145,7 @@ test('an already raised version with the cli start publishes once after one conf
 	passChecks(repository, head.sha);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
-	const steps = [
-		() => world.wait(16_000),
-		async () => {
-			const dispatched = repository.runs.at(-1);
-			const execution = dispatched?.inputs.beepboop_execution_id;
-			if (!dispatched || !execution) throw new Error('The release dispatched no run');
-			dispatched.status = 'in_progress';
-			const identity = runIdentity(repository, dispatched, 'publish.yml');
-			await begin(world, identity, execution, 'main', 'release');
-			world.npm.publish('widget', '1.0.1');
-			await runAction(world, 'report', identity, {
-				EXECUTION_ID: execution,
-				PUBLICATIONS: JSON.stringify([
-					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
-				]),
-			});
-			dispatched.status = 'completed';
-			dispatched.conclusion = 'success';
-			await world.workflowRun(repository, dispatched, 'success', 'workflow_dispatch');
-			await world.wait(16_000);
-		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
-	);
+	onReleasePoll(() => releaseWidget(repository));
 	const prompts: string[] = [];
 	const started = await app.execute(['release', '1.0.1', '--repository', repository.name], {
 		isTTY: true,
@@ -1713,10 +2162,12 @@ test('an already raised version with the cli start publishes once after one conf
 	expect(prompts).toEqual(['Start and publish this release without further confirmation?']);
 	const output = started.stdout.join('');
 	expect(output).toContain('master already carries 1.0.1. Starting publishes it.');
-	expect(output).toContain('Beepboop publishes once the commit is verified and its checks pass.');
 	expect(output).toContain('Released 1.0.1 of octo/widget');
 	expect(output).not.toContain('runs publish');
-	expect(started.activity).toContainEqual({ type: 'spinner:start', text: 'Starting the release of 1.0.1' });
+	expect(started.activity).toContainEqual({
+		type: 'spinner:start',
+		text: expect.stringContaining('Waiting for publication of'),
+	});
 	expect(prepareCalls()).toHaveLength(1);
 	expect(world.github.dispatches.filter(dispatch => dispatch.file === 'publish.yml')).toHaveLength(1);
 	const releasedRuns = (await releaseExecutions()).filter(execution => execution.version === '1.0.1');
@@ -1729,33 +2180,7 @@ test('release --force publishes over a failed check without asking', async () =>
 	repository.checks.set(head.sha, [{ name: 'test', status: 'completed', conclusion: 'cancelled', runId: 1 }]);
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(16_000);
-	const steps = [
-		() => world.wait(16_000),
-		async () => {
-			const dispatched = repository.runs.at(-1);
-			const execution = dispatched?.inputs.beepboop_execution_id;
-			if (!dispatched || !execution) throw new Error('The forced release dispatched no run');
-			dispatched.status = 'in_progress';
-			const identity = runIdentity(repository, dispatched, 'publish.yml');
-			await begin(world, identity, execution, 'main', 'release');
-			world.npm.publish('widget', '1.0.1');
-			await runAction(world, 'report', identity, {
-				EXECUTION_ID: execution,
-				PUBLICATIONS: JSON.stringify([
-					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
-				]),
-			});
-			dispatched.status = 'completed';
-			dispatched.conclusion = 'success';
-			await world.workflowRun(repository, dispatched, 'success', 'workflow_dispatch');
-			await world.wait(16_000);
-		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
-	);
+	onReleasePoll(() => releaseWidget(repository));
 	const forced = await app.execute(['release', '1.0.1', '--repository', repository.name, '--force'], {
 		isTTY: true,
 		color: false,
@@ -1879,8 +2304,6 @@ test('a release of a stream that publishes on merge starts anyway and asks to st
 
 test('release output carries color and links in a terminal and the same text without them', async () => {
 	const repository = await cliStarts();
-	const normalized = (lines: readonly string[]) =>
-		lines.join('').replace(/(?<![0-9a-f])[0-9a-f]{12,64}(?![0-9a-f])/g, '<id>');
 	releaseRun(repository);
 	const colored = await app.execute(['release', 'patch', '--repository', repository.name, '--yes'], {
 		isTTY: true,
@@ -1888,18 +2311,19 @@ test('release output carries color and links in a terminal and the same text wit
 		env: {},
 	});
 	expect([colored.exitCode, colored.stderr.join('')]).toEqual([0, '']);
-	const text = normalized(colored.stdout);
+	const output = colored.stdout.join('');
+	const run = dispatched(repository);
+	expect(output).toContain(`\u001b]8;;https://github.com/octo/widget/actions/runs/${run.id}`);
+	const text = output.replace(/(?<![0-9a-f])[0-9a-f]{12,64}(?![0-9a-f])/g, '<id>')
+		.replaceAll(new RegExp(`\\b${run.id}\\b`, 'g'), '<run>');
 	expect(text).toContain('\u001b[');
-	expect(text).toContain('\u001b]8;;https://github.com/octo/widget/actions/runs/');
 	expect(text).toMatchSnapshot('colored');
-	expect(strip(text)).toMatchSnapshot('plain');
 	expect(strip(text)).toContain('Release octo/widget / main → 1.0.1');
 });
 
 test('release shows the wait for checks and stops with the failing check', async () => {
 	const repository = await cliStarts();
-	const steps = [
-		() => world.wait(16_000),
+	onReleasePoll(
 		async () => {
 			repository.checks.set(world.github.head(repository), [
 				{ name: 'test', status: 'in_progress', conclusion: null, runId: 1 },
@@ -1913,19 +2337,14 @@ test('release shows the wait for checks and stops with the failing check', async
 			]);
 			await world.wait(16_000);
 		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
 	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true, 'stop']);
 	expect(result.exitCode).toBe(1);
 	const head = world.github.head(repository);
-	expect(result.activity).toContainEqual({
-		type: 'spinner:update',
-		text: `Waiting for checks on ${head.slice(0, 12)}: test`,
-	});
+	const waits = result.activity.flatMap(event => event.type === 'spinner:update' ? [strip(event.text)] : []);
+	expect(waits).toContainEqual(
+		expect.stringContaining(`Waiting for checks on ${head.slice(0, 12)} | Waiting for check test`),
+	);
 	expect(result.activity.map(event => event.type)).toContain('spinner:fail');
 	expect(result.stderr.join('')).toBe('checks failed: test\n');
 	expect(repository.runs).toEqual([]);
@@ -1939,8 +2358,7 @@ function stoppedThenPublished(
 	},
 	ci: 'completed' | 'in_progress' = 'completed',
 ) {
-	const steps = [
-		() => world.wait(16_000),
+	onReleasePoll(
 		async () => {
 			const head = world.github.head(repository);
 			stop(head);
@@ -1968,30 +2386,7 @@ function stoppedThenPublished(
 			if (rerun) passChecks(repository, world.github.head(repository));
 			await world.wait(60_000);
 		},
-		async () => {
-			const run = repository.runs.at(-1);
-			const execution = run?.inputs.beepboop_execution_id;
-			if (!run || !execution) throw new Error('The release dispatched no run');
-			run.status = 'in_progress';
-			const identity = runIdentity(repository, run, 'publish.yml');
-			await begin(world, identity, execution, 'main', 'release');
-			world.npm.publish('widget', '1.0.1');
-			await runAction(world, 'report', identity, {
-				EXECUTION_ID: execution,
-				PUBLICATIONS: JSON.stringify([
-					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
-				]),
-			});
-			run.status = 'completed';
-			run.conclusion = 'success';
-			await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
-			await world.wait(16_000);
-		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
+		() => releaseWidget(repository),
 	);
 }
 
@@ -2084,18 +2479,57 @@ Choose with beepboop executions checks ${releaseExecution?.id} --choice rerun, s
 	]);
 });
 
-test('release links the version PR of a started release and stops following for the merge', async () => {
+async function versionPrRepository(versionPrMerge?: 'squash') {
 	const repository = await cliStarts();
 	const configuration = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
-	configuration.streams.main.prepare = { strategy: 'managed', versionLands: 'via-version-pr' };
+	configuration.streams.main.prepare = { strategy: 'managed', versionLands: 'via-version-pr', versionPrMerge };
 	world.github.push(repository, { '.github/beepboop.json': JSON.stringify(configuration) }, 'Bump through a PR');
 	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	return repository;
+}
+
+test('release follows an auto-merged version PR through publication on the squash commit', async () => {
+	const repository = await versionPrRepository();
+	repository.allowAutoMerge = true;
+	releaseRun(repository, () => {
+		const [pull] = repository.pulls;
+		if (!pull) throw new Error('No version PR');
+		expect(pull.autoMerge).toBe('SQUASH');
+		world.github.merge(repository, pull.number, 'squash');
+	});
+	const result = await run(['release', 'patch', '--repository', repository.name, '--yes', '--auto', '--force']);
+	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
+	const output = result.stdout.join('');
+	expect(output).toContain(`https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`);
+	expect(output).toContain('Released 1.0.1 of octo/widget');
+	expect(output).toContain('Publications');
+	const rows = await Effect.runPromise(client.call(routes.executionsList, {}));
+	const preparation = rows.find(row => row.operation === 'prepare');
+	expect(preparation?.preparationResult?.head).not.toBe(world.github.head(repository));
+	expect(rows.find(row => row.operation === 'release')).toMatchObject({
+		sourceSha: world.github.head(repository),
+		started: { preparationId: preparation?.id },
+		state: 'succeeded',
+	});
+});
+
+test('release reports why GitHub refused auto-merge instead of waiting for publication', async () => {
+	const repository = await versionPrRepository('squash');
+	spyOn(client, 'pause').mockImplementation(() => Effect.promise(() => world.wait(16_000)));
+	const result = await run(['release', 'patch', '--repository', repository.name, '--yes']);
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr.join('')).toContain('could not turn on squash auto-merge');
+	expect(repository.runs).toEqual([]);
+});
+
+test('release links the version PR of a started release and stops following for the merge', async () => {
+	const repository = await versionPrRepository();
 	spyOn(client, 'pause').mockImplementation(() => Effect.promise(() => world.wait(16_000)));
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(0);
 	expect(result.activity).toContainEqual({
 		type: 'spinner:succeed',
-		text: `Version PR https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`,
+		text: expect.stringContaining(`\u001b]8;;https://github.com/octo/widget/pull/${repository.pulls[0]?.number}`),
 	});
 	expect(result.stdout.join('')).toContain('Merging the version PR publishes the release, and nothing asks again.');
 	const executions = await Effect.runPromise(client.call(routes.executionsList, {}));
@@ -2126,48 +2560,24 @@ test('release stops with the reason when the version bump fails', async () => {
 
 test('release reports a failed release run with its link', async () => {
 	const repository = await cliStarts();
-	const steps = [
-		() => world.wait(16_000),
-		async () => {
-			passChecks(repository, world.github.head(repository));
-			expect((await world.push(repository)).status).toBe(202);
-			await world.wait(16_000);
-		},
-		async () => {
-			const dispatched = repository.runs.at(-1);
-			if (!dispatched) throw new Error('The release dispatched no run');
-			dispatched.status = 'in_progress';
-			await begin(
-				world,
-				runIdentity(repository, dispatched, 'publish.yml'),
-				dispatched.inputs.beepboop_execution_id ?? '',
-				'main',
-				'release',
-			);
-		},
-		async () => {
-			const dispatched = repository.runs.at(-1);
-			if (!dispatched) throw new Error('The release dispatched no run');
-			dispatched.status = 'completed';
-			dispatched.conclusion = 'failure';
-			await world.workflowRun(repository, dispatched, 'failure', 'workflow_dispatch');
-			await world.wait(16_000);
-		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
+	onReleasePoll(
+		() => checkedPush(repository),
+		() => beginWidget(repository),
+		() => completeRun(repository, 'failure'),
 	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(1);
-	expect(result.activity).toContainEqual(expect.objectContaining({ type: 'progress:start', label: 'Publishing' }));
-	expect(result.activity.filter(event => event.type === 'progress:fail')).toEqual([
-		{ type: 'progress:fail', text: undefined },
-	]);
+	expect(result.activity).toContainEqual(
+		expect.objectContaining({
+			type: 'spinner:update',
+			text: expect.stringContaining('Awaiting publication reports for widget'),
+		}),
+	);
+	expect(result.activity).toContainEqual({ type: 'spinner:fail', text: 'GitHub workflow failed' });
 	expect(result.stderr.join('')).toBe('GitHub workflow failed\n');
+	expect(strip(result.stdout.join(''))).toContain(`GitHub workflow run ${repository.runs.at(-1)?.id}`);
 	expect(result.stdout.join('')).toContain(
-		`GitHub workflow run: https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}`,
+		`\u001b]8;;https://github.com/octo/widget/actions/runs/${repository.runs.at(-1)?.id}`,
 	);
 });
 
@@ -2194,19 +2604,11 @@ async function binaryStarts() {
 test('binary progress preserves waiting and cancelled GitHub states through the API and CLI', async () => {
 	const repository = await binaryStarts();
 	const name = 'Build widget (aarch64-apple-darwin)';
-	const steps = [
-		() => world.wait(16_000),
+	onReleasePoll(
+		() => checkedPush(repository),
 		async () => {
-			passChecks(repository, world.github.head(repository));
-			await world.push(repository);
-			await world.wait(16_000);
-		},
-		async () => {
-			const workflow = repository.runs.at(-1);
-			if (!workflow) throw new Error('No run');
-			const id = workflow.inputs.beepboop_execution_id ?? '';
-			workflow.status = 'in_progress';
-			await begin(world, runIdentity(repository, workflow, 'publish.yml'), id, 'main', 'release');
+			const workflow = await beginWidget(repository);
+			const id = defined(workflow.inputs.beepboop_execution_id);
 			for (const status of ['queued', 'requested', 'pending', 'waiting', 'in_progress']) {
 				workflow.jobs = [{ name, status, conclusion: null }];
 				const progress = await Effect.runPromise(client.call(routes.executionsBinaries, { id }));
@@ -2251,23 +2653,16 @@ test('binary progress preserves waiting and cancelled GitHub states through the 
 				conclusion: 'cancelled',
 			});
 		},
-		async () => {
-			const workflow = repository.runs.at(-1);
-			if (!workflow) throw new Error('No run');
-			workflow.status = 'completed';
-			workflow.conclusion = 'failure';
-			await world.workflowRun(repository, workflow, 'failure', 'workflow_dispatch');
-			await world.wait(16_000);
-		},
-	];
-	spyOn(client, 'pause').mockImplementation(() => Effect.promise(async () => {
-		await (steps.shift() ?? (() => world.wait(16_000)))();
-	}));
+		() => completeRun(repository, 'failure'),
+	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).not.toBe(0);
 	expect(result.stderr.join('')).toContain('GitHub workflow failed');
 	expect(result.stdout.join('')).toContain('cancelled');
-	expect(result.activity).toContainEqual({ type: 'progress:fail', text: '1 of 2 builds failed' });
+	expect(result.activity).toContainEqual({
+		type: 'spinner:fail',
+		text: expect.stringContaining('Builds 2/2 | 1 failed'),
+	});
 });
 
 test.each([false, true])('release follows each binary build leg and asset upload (legacy server: %s)', async legacy => {
@@ -2288,53 +2683,27 @@ test.each([false, true])('release follows each binary build leg and asset upload
 
 	const legs = ['Build widget (x86_64-unknown-linux-gnu)', 'Build widget (aarch64-apple-darwin)'];
 	const assets = ['widget-x86_64-unknown-linux-gnu', 'widget-aarch64-apple-darwin'];
-	const dispatched = () => {
-		const run = repository.runs.at(-1);
-		if (!run) throw new Error('The release dispatched no run');
-		return run;
-	};
-	const steps = [
-		() => world.wait(16_000),
+	onReleasePoll(
+		() => checkedPush(repository),
 		async () => {
-			passChecks(repository, world.github.head(repository));
-			expect((await world.push(repository)).status).toBe(202);
-			await world.wait(16_000);
-		},
-		async () => {
-			const run = dispatched();
-			run.status = 'in_progress';
+			const run = await beginWidget(repository);
 			run.jobs = [
 				{ name: legs[0] ?? '', status: 'completed', conclusion: 'success' },
 				{ name: legs[1] ?? '', status: 'in_progress', conclusion: null },
 			];
-			await begin(
-				world,
-				runIdentity(repository, run, 'publish.yml'),
-				run.inputs.beepboop_execution_id ?? '',
-				'main',
-				'release',
-			);
 		},
 		async () => {
-			const run = dispatched();
+			const run = dispatched(repository);
 			run.jobs = legs.map(name => ({ name, status: 'completed', conclusion: 'success' }));
 		},
 		async () => {
-			const run = dispatched();
-			const identity = runIdentity(repository, run, 'publish.yml');
-			world.npm.publish('widget', '1.0.1');
-			await runAction(world, 'report', identity, {
-				EXECUTION_ID: run.inputs.beepboop_execution_id ?? '',
-				PUBLICATIONS: JSON.stringify([
-					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
-				]),
-			});
+			await reportWidget(repository);
 			const draft = repository.releases.find(release => release.draft);
 			if (!draft) throw new Error('The release has no draft');
 			draft.assets = [assets[0] ?? ''];
 		},
 		async () => {
-			const run = dispatched();
+			const run = dispatched(repository);
 			const draft = repository.releases.find(release => release.draft);
 			if (!draft) throw new Error('The release has no draft');
 			draft.assets = [...assets];
@@ -2342,43 +2711,19 @@ test.each([false, true])('release follows each binary build leg and asset upload
 			await runAction(world, 'publish-release', runIdentity(repository, run, 'publish.yml'), {
 				EXECUTION_ID: run.inputs.beepboop_execution_id ?? '',
 			});
-			run.status = 'completed';
-			run.conclusion = 'success';
-			await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
-			await world.wait(16_000);
+			await completeRun(repository, 'success');
 		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
 	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.stderr).toEqual([]);
-	const progress = result.activity.flatMap(event =>
-		event.type === 'progress:start'
-			? [`start ${event.label} ${event.total}`]
-			: event.type === 'progress:update'
-			? [`update ${event.value}`]
-			: event.type === 'progress:done'
-			? [`done ${event.text ?? ''}`]
-			: []
-	);
-	expect(progress).toEqual([
-		'start Building binaries 2',
-		'update 1',
-		'start Publishing 1',
-		'update 0',
-		'start Uploading assets 2',
-		'update 0',
-		'update 2',
-		'done Built 2 binaries',
-		'update 1',
-		'done Published 1 of 1',
-		'update 1',
-		'update 2',
-		'done Uploaded 2 of 2 assets',
-	]);
+
+	const progress = result.activity.flatMap(event => event.type === 'spinner:update' ? [event.text] : []);
+	expect(progress).toEqual(expect.arrayContaining([
+		expect.stringContaining('Builds 1/2'),
+		expect.stringContaining('Builds 2/2'),
+		expect.stringContaining('Assets uploaded 0/2'),
+		expect.stringContaining('Assets uploaded 1/2'),
+	]));
 	const output = result.stdout.join('');
 	expect(output).toContain(
 		'binary  target        build        asset                            upload    \n'
@@ -2386,63 +2731,38 @@ test.each([false, true])('release follows each binary build leg and asset upload
 			+ 'widget  linux-amd64   ✔ succeeded  widget-x86_64-unknown-linux-gnu  ✔ uploaded\n'
 			+ 'widget  darwin-arm64  ✔ succeeded  widget-aarch64-apple-darwin      ✔ uploaded\n',
 	);
-	expect(output).toContain('GitHub release: https://github.com/octo/widget/releases/tag/v1.0.1\n');
+	expect(strip(output)).toContain('GitHub release v1.0.1');
+	expect(output).toContain('\u001b]8;;https://github.com/octo/widget/releases/tag/v1.0.1');
 	expect(result.exitCode).toBe(0);
 });
 
 test('a failed build leg shows in the binary progress and the binaries table', async () => {
 	const repository = await binaryStarts();
-	const steps = [
-		() => world.wait(16_000),
+	onReleasePoll(
+		() => checkedPush(repository),
 		async () => {
-			passChecks(repository, world.github.head(repository));
-			expect((await world.push(repository)).status).toBe(202);
-			await world.wait(16_000);
-		},
-		async () => {
-			const run = repository.runs.at(-1);
-			if (!run) throw new Error('The release dispatched no run');
-			run.status = 'in_progress';
+			const run = await beginWidget(repository);
 			run.jobs = [
 				{ name: 'Build widget (x86_64-unknown-linux-gnu)', status: 'queued', conclusion: null },
 				{ name: 'Build widget (aarch64-apple-darwin)', status: 'in_progress', conclusion: null },
 			];
-			await begin(
-				world,
-				runIdentity(repository, run, 'publish.yml'),
-				run.inputs.beepboop_execution_id ?? '',
-				'main',
-				'release',
-			);
 		},
 		async () => {
-			const run = repository.runs.at(-1);
-			if (!run) throw new Error('The release dispatched no run');
+			const run = dispatched(repository);
 			run.jobs = [
 				{ name: 'Build widget (x86_64-unknown-linux-gnu)', status: 'completed', conclusion: 'cancelled' },
 				{ name: 'Build widget (aarch64-apple-darwin)', status: 'completed', conclusion: 'failure' },
 			];
-			run.status = 'completed';
-			run.conclusion = 'failure';
-			await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
-			await world.wait(16_000);
+			await completeRun(repository, 'failure');
 		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
 	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(1);
-	expect(result.activity).toContainEqual(
-		expect.objectContaining({ type: 'progress:start', label: 'Building binaries' }),
-	);
-	expect(result.activity.filter(event => event.type === 'progress:fail')).toEqual([
-		{ type: 'progress:fail', text: '2 of 2 builds failed' },
-		{ type: 'progress:fail', text: undefined },
-		{ type: 'progress:fail', text: undefined },
-	]);
+
+	expect(result.activity).toContainEqual({
+		type: 'spinner:fail',
+		text: expect.stringContaining('Builds 2/2 | 2 failed'),
+	});
 	expect(result.stderr.join('')).toContain(
 		'GitHub workflow failed: Build widget (x86_64-unknown-linux-gnu) (cancelled), Build widget (aarch64-apple-darwin) (failed)',
 	);
@@ -2450,6 +2770,15 @@ test('a failed build leg shows in the binary progress and the binaries table', a
 	expect(output).toContain('widget  linux-amd64   ✖ cancelled');
 	expect(output).toContain('widget  darwin-arm64  ✖ failed');
 });
+
+async function publishBuiltWidget(repository: Repository) {
+	dispatched(repository).jobs = [
+		{ name: 'Build widget (x86_64-unknown-linux-gnu)', status: 'completed', conclusion: 'success' },
+		{ name: 'Build widget (aarch64-apple-darwin)', status: 'completed', conclusion: 'success' },
+	];
+	await beginWidget(repository);
+	await reportWidget(repository);
+}
 
 async function publishedAfterFailedRun(refs: boolean, conclusion: 'failure' | 'cancelled' = 'failure') {
 	const stopped = conclusion === 'failure' ? 'failed' : 'cancelled';
@@ -2461,47 +2790,10 @@ async function publishedAfterFailedRun(refs: boolean, conclusion: 'failure' | 'c
 		passChecks(repository, head.sha);
 		await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
 	}
-	const dispatched = () => {
-		const run = repository.runs.at(-1);
-		if (!run) throw new Error('The release dispatched no run');
-		return run;
-	};
-	const steps = [
-		() => world.wait(16_000),
-		async () => {
-			passChecks(repository, world.github.head(repository));
-			expect((await world.push(repository)).status).toBe(202);
-			await world.wait(16_000);
-		},
-		async () => {
-			const run = dispatched();
-			run.status = 'in_progress';
-			run.jobs = [
-				{ name: 'Build widget (x86_64-unknown-linux-gnu)', status: 'completed', conclusion: 'success' },
-				{ name: 'Build widget (aarch64-apple-darwin)', status: 'completed', conclusion: 'success' },
-			];
-			const identity = runIdentity(repository, run, 'publish.yml');
-			await begin(world, identity, run.inputs.beepboop_execution_id ?? '', 'main', 'release');
-			world.npm.publish('widget', '1.0.1');
-			await runAction(world, 'report', identity, {
-				EXECUTION_ID: run.inputs.beepboop_execution_id ?? '',
-				PUBLICATIONS: JSON.stringify([
-					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
-				]),
-			});
-		},
-		async () => {
-			const run = dispatched();
-			run.status = 'completed';
-			run.conclusion = conclusion;
-			await world.workflowRun(repository, run, conclusion, 'workflow_dispatch');
-			await world.wait(16_000);
-		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
+	onReleasePoll(
+		() => checkedPush(repository),
+		() => publishBuiltWidget(repository),
+		() => completeRun(repository, conclusion),
 	);
 	const result = await run(['release', 'patch', '--repository', repository.name], [true]);
 	expect(result.exitCode).toBe(1);
@@ -2559,37 +2851,10 @@ test('a release published after its run failed also records the tags the operati
 
 async function publishedBeforeFailedRun(readable: boolean) {
 	const repository = await binaryStarts();
-	const dispatched = () => {
-		const run = repository.runs.at(-1);
-		if (!run) throw new Error('The release dispatched no run');
-		return run;
-	};
-	const steps = [
-		() => world.wait(16_000),
+	onReleasePoll(
+		() => checkedPush(repository),
+		() => publishBuiltWidget(repository),
 		async () => {
-			passChecks(repository, world.github.head(repository));
-			expect((await world.push(repository)).status).toBe(202);
-			await world.wait(16_000);
-		},
-		async () => {
-			const run = dispatched();
-			run.status = 'in_progress';
-			run.jobs = [
-				{ name: 'Build widget (x86_64-unknown-linux-gnu)', status: 'completed', conclusion: 'success' },
-				{ name: 'Build widget (aarch64-apple-darwin)', status: 'completed', conclusion: 'success' },
-			];
-			const identity = runIdentity(repository, run, 'publish.yml');
-			await begin(world, identity, run.inputs.beepboop_execution_id ?? '', 'main', 'release');
-			world.npm.publish('widget', '1.0.1');
-			await runAction(world, 'report', identity, {
-				EXECUTION_ID: run.inputs.beepboop_execution_id ?? '',
-				PUBLICATIONS: JSON.stringify([
-					{ id: 'pkg:npm/widget', manager: 'npm', name: 'widget', version: '1.0.1', outcome: 'succeeded' },
-				]),
-			});
-		},
-		async () => {
-			const run = dispatched();
 			const draft = repository.releases.find(release => release.draft);
 			if (!draft) throw new Error('The release has no draft');
 			draft.assets = ['widget-x86_64-unknown-linux-gnu', 'widget-aarch64-apple-darwin'];
@@ -2603,17 +2868,9 @@ async function publishedBeforeFailedRun(readable: boolean) {
 						? new Response(null, { status: 500 })
 						: world.github.handle(request));
 			}
-			run.status = 'completed';
-			run.conclusion = 'failure';
-			await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
-			await world.wait(16_000);
+			await completeRun(repository, 'failure');
 			world.network.serve('api.github.com', request => world.github.handle(request));
 		},
-	];
-	spyOn(client, 'pause').mockImplementation(() =>
-		Effect.promise(async () => {
-			await (steps.shift() ?? (() => world.wait(16_000)))();
-		})
 	);
 	await run(['release', 'patch', '--repository', repository.name], [true]);
 	const [releaseExecution] = (await releaseExecutions()).filter(execution => execution.version === '1.0.1');

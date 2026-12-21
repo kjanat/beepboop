@@ -20,10 +20,14 @@ import { watchedPackages } from '@/notifications/package-watch.ts';
 import type { Section } from '@/server/sections.ts';
 import { platformParents } from '@/server/views/publications.ts';
 
+export type Measure = <A, E, R>(step: string, work: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+const unmeasured: Measure = (_, work) => work;
+
 export interface LoaderContext {
 	env: AutomationBindings;
 	actor: string;
 	query: Readonly<Record<string, string>>;
+	measure?: Measure;
 }
 
 const repositoryNameQuery = mutableStruct({ repository: Schema.optional(textSchema) });
@@ -47,7 +51,7 @@ function parsedPrepareQuery(query: LoaderContext['query']): PrepareQuery {
 	return parsed.success ? parsed.data : {};
 }
 
-export type Panel<T> = { kind: 'loaded'; value: T } | { kind: 'failed' };
+export type Panel<T> = { kind: 'loaded'; value: T } | { kind: 'failed'; message?: string };
 
 export function panel<T, R>(name: string, work: Effect.Effect<T, DomainError, R>): Effect.Effect<Panel<T>, never, R> {
 	return work.pipe(
@@ -81,13 +85,18 @@ function repositories(
 ): Effect.Effect<Rows<RepositoryRecord, UnreadableRepository>, DomainError> {
 	return service.store.repositories.read().pipe(Effect.map(split));
 }
-function runsWithCompletions(service: AutomationService, repositoryId?: number, linkedId?: string) {
+function runsWithCompletions(
+	service: AutomationService,
+	repositoryId?: number,
+	linkedId?: string,
+	measure = unmeasured,
+) {
 	return Effect.gen(function*() {
-		const page = yield* service.store.readExecutions(repositoryId, linkedId);
+		const page = yield* measure('executions', service.store.readExecutions(repositoryId, linkedId));
 		const rows = split(page);
 		const [completed, replacements] = yield* Effect.all([
-			service.store.completionEvidence(rows.readable),
-			service.store.attemptEvidence(page),
+			measure('completion-evidence', service.store.completionEvidence(rows.readable)),
+			measure('attempt-evidence', service.store.attemptEvidence(page)),
 		], concurrent);
 		return [{ ...rows, ...(replacements.length ? { replacements } : {}) }, completed] as const;
 	});
@@ -167,13 +176,13 @@ export const loaders = {
 			})),
 		);
 	}),
-	executions: ({ query }) => withAutomation(service => Effect.clockWith(clock => {
+	executions: ({ query, measure = unmeasured }) => withAutomation(service => Effect.clockWith(clock => {
 		const { repository } = parsedRepositoryNameQuery(query);
 		const linked = safeDecode(executionIdentifier, query.execution);
-		return repositories(service).pipe(
+		return measure('repositories', repositories(service)).pipe(
 			Effect.flatMap(repositoryRows => {
 				const selected = repositoryRows.readable.find(entry => entry.name === repository);
-				return runsWithCompletions(service, selected?.id, linked.success ? linked.data : undefined).pipe(
+				return runsWithCompletions(service, selected?.id, linked.success ? linked.data : undefined, measure).pipe(
 					Effect.map(([executionRows, completed]) => ({
 						section: 'executions' as const,
 						completed,

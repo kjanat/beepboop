@@ -76,7 +76,7 @@ export const comparisonSchema = mutableStruct({
 	commits: mutableArray(
 		mutableStruct({ sha: shaSchema, author: Schema.NullOr(identified), commit: mutableStruct({ verification }) }),
 	),
-	files: mutableArray(mutableStruct({ filename: Schema.String })),
+	files: mutableArray(mutableStruct({ filename: Schema.String, previous_filename: Schema.optional(Schema.String) })),
 });
 export const pullSchema = mutableStruct({
 	number: countSchema,
@@ -105,6 +105,7 @@ export const workflowRunSchema = mutableStruct({
 	workflow_id: Schema.optional(countSchema),
 	name: Schema.optional(Schema.NullOr(Schema.String)),
 	created_at: Schema.optional(Schema.DateTimeUtcFromString),
+	actor: Schema.optional(Schema.NullOr(identified)),
 	repository: identified,
 	head_repository: Schema.optional(Schema.NullOr(identified)),
 	display_title: textSchema,
@@ -121,6 +122,7 @@ export const workflowRunsSchema = mutableStruct({ workflow_runs: mutableArray(wo
 export const workflowJobsSchema = mutableStruct({
 	total_count: Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0)),
 	jobs: mutableArray(mutableStruct({
+		id: Schema.optional(countSchema),
 		name: Schema.String,
 		status: githubRunStatus,
 		conclusion: Schema.NullOr(githubRunConclusion),
