@@ -9,7 +9,7 @@ import type { GitHubStatusPageOutage } from '@/github/status.ts';
 import { responseBytes } from '@/kernel/http/body.ts';
 import { bindings } from '@/server/bindings.ts';
 import { errorPage } from '@/server/failure.ts';
-import { githubOutage } from '@/server/github-status.ts';
+import { githubOutage, githubStatusWait } from '@/server/github-status.ts';
 import type { Measure, Panel, ViewOf } from '@/server/loaders.ts';
 import { loaders } from '@/server/loaders.ts';
 
@@ -17,7 +17,6 @@ type DashboardContext = Pick<APIContext, 'request' | 'url' | 'locals'>;
 export type ExecutionsPage = readonly [ViewOf<'executions'>, Panel<GitHubStatusPageOutage | undefined>];
 
 const pageLimit = '8 seconds';
-const statusLimit = '1 second';
 const pageSteps = new Map([
 	['authentication', 'loading the administrator session'],
 	['repositories', 'loading repositories'],
@@ -89,13 +88,13 @@ export const executionsDashboard = Effect.fnUntraced(
 			const query = Object.fromEntries(context.url.searchParams);
 			// Incomplete evidence can expose the wrong retry or cancellation controls.
 			// Only the status banner is optional.
-			const status = measure('github-status', githubOutage.pipe(Effect.timeout(statusLimit))).pipe(
+			const status = measure('github-status', githubOutage.pipe(Effect.timeout(githubStatusWait))).pipe(
 				Effect.match({
 					onSuccess: value => ({ kind: 'loaded' as const, value }),
 					onFailure: error => ({
 						kind: 'failed' as const,
 						message: Cause.isTimeoutError(error)
-							? `GitHub Status did not return its incident summary within ${statusLimit}.`
+							? `GitHub Status did not return its incident summary within ${githubStatusWait}.`
 							: error.message,
 					}),
 				}),

@@ -97,6 +97,7 @@ test('GitHub Status reports distinct failures and later shows a recovered outage
 		() => new Response(new ReadableStream({ start: controller => controller.error(new Error('body read failed')) })),
 		() => new Response('invalid JSON'),
 		() => Response.json({ ...operational, components: 'invalid field' }),
+		() => Response.json({ ...operational, components: [{ name: 'Actions', status: 'major_outage' }] }),
 		() => Response.json(outage),
 	];
 	spyOn(globalThis, 'fetch').mockImplementation(Object.assign(
@@ -110,8 +111,9 @@ test('GitHub Status reports distinct failures and later shows a recovered outage
 		const [message, cause] of [
 			['socket closed (ECONNRESET)', 'socket closed'],
 			['Could not read the GitHub Status summary (HTTP 200): body read failed', 'body read failed'],
-			['GitHub Status returned malformed JSON.', 'SyntaxError'],
-			['unexpected response shape from status API', 'unexpected response shape from status API'],
+			['GitHub Status returned malformed JSON (HTTP 200).', 'SyntaxError'],
+			['string for components', 'Expected array'],
+			['omitted components.0.group', 'Missing key'],
 		] as const
 	) {
 		const { html, event } = await renderRuns();
