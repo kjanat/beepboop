@@ -42,7 +42,11 @@ const [view, outage] = preloaded ?? await Effect.runPromise(
 			}),
 			panel('github-status', githubOutage).pipe(Effect.timeoutOrElse({
 				duration: githubStatusWait,
-				orElse: () => Effect.succeed({ kind: 'failed' as const }),
+				orElse: () =>
+					Effect.succeed({
+						kind: 'failed' as const,
+						message: `GitHub Status did not return its incident summary within ${githubStatusWait}.`,
+					}),
 			})),
 		], { concurrency: 'unbounded' }).pipe(
 			Effect.provide(applicationLayer(env)),
