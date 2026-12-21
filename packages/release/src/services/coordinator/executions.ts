@@ -246,18 +246,18 @@ export class Executions extends Context.Service<Executions, {
 						resumed.push({ entity: 'execution', id: sibling.id, repositoryId: sibling.repositoryId, value });
 					}
 				}
-				// The push can arrive while the preparation workflow is still running.
-				// Persist the recheck with success so discovery runs outside the coordinator lock.
+				// The push can arrive early or never arrive. Commit a discovery request
+				// alongside success so the coordinator can process it outside the lock.
 				if (
 					execution.state === 'succeeded' && (previous?.state !== 'succeeded' || reopening) && execution.version
-					&& ((execution.preparation?._tag === 'Delegated' && execution.preparation.result?.kind === 'commit')
-						|| (reopening && execution.preparation?.result && execution.preparation.plan._tag === 'Release'))
+					&& execution.preparation?.plan._tag === 'Release' && execution.preparation.result
+					&& (execution.preparation.result.kind === 'commit' || reopening)
 				) {
 					const delivery = `version-committed:${execution.id}`;
 					extra.push(Keyspace.write(Keys.inbox, delivery, {
 						delivery,
 						repositoryId: execution.repositoryId,
-						event: { kind: 'version-committed' },
+						event: { kind: 'version-committed', stream: execution.stream },
 						attempts: 0,
 						due: now,
 					}));

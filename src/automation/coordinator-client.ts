@@ -82,7 +82,7 @@ export interface CoordinatorRpc {
 		id: string,
 		issue: { title: string; body: string },
 	): Promise<unknown>;
-	releaseStopped(repositoryId: number, stream: StreamName, version: string): Promise<unknown>;
+	releaseStopped(repositoryId: number, stream: StreamName, version: string, head?: string): Promise<unknown>;
 	preparationVersions(stream: StreamName): Promise<unknown>;
 	preparationResults(stream: StreamName, version: string): Promise<unknown>;
 	releaseExecutions(stream: StreamName, version: string): Promise<unknown>;
@@ -240,6 +240,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		stream: StreamName,
 		version: string,
+		head?: string,
 	) => Effect.Effect<boolean, DomainError>;
 	readonly preparationVersions: (repositoryId: number, stream: StreamName) => Effect.Effect<string[], DomainError>;
 	readonly preparationResults: (
@@ -371,8 +372,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(Schema.Boolean, repositoryId, rpc => rpc.setupEdited(edit, changed)),
 			openSubscriptionIssue: (repositoryId, repository, id, issue) =>
 				send(repositoryId, rpc => rpc.openSubscriptionIssue(repository, repositoryId, id, issue)),
-			releaseStopped: (repositoryId, stream, version) =>
-				call(Schema.Boolean, repositoryId, rpc => rpc.releaseStopped(repositoryId, stream, version)),
+			releaseStopped: (repositoryId, stream, version, head) =>
+				call(Schema.Boolean, repositoryId, rpc => rpc.releaseStopped(repositoryId, stream, version, head)),
 			preparationVersions: (repositoryId, stream) =>
 				call(strings, repositoryId, rpc => rpc.preparationVersions(stream)),
 			preparationResults: (repositoryId, stream, version) =>

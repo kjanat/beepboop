@@ -75,18 +75,10 @@ Local commits and uncommitted files stay out. After you confirm, the CLI
 passes the plan ID and source SHA to preparation. The server refuses a plan that
 changed since the preview.
 
-The confirmation starts the release, and starting it also publishes it. Beepboop then bumps the version,
-publishes and tags, and nothing asks again. The command follows the release: a spinner
-shows the version bump, the wait for checks and the dispatch. Progress bars
-count the finished binary build legs, the publications and the uploaded release
-assets, and tables list each package's and each binary's outcome with links to
-the run and the GitHub release. Human output shortens commit SHAs and execution
-IDs to 12 characters; `--json` and link targets keep the full values. With a version PR, the command links the PR and
-stops, and merging it publishes the release. A failing check or a refused bump
-ends the command with exit code 1 and the reason. The command polls every 5 seconds for at most 60 minutes. After that it stops
-following with exit code 1, and the release goes on in Beepboop. `--json` prints the started
-release and returns at once. Spinners and progress bars stay off when the
-output is not a terminal, and `NO_COLOR` turns off the colors and links.
+After confirmation, the CLI follows publication and links to the workflow run
+and GitHub release. When the CLI prints a version PR link and exits, merge the
+PR to publish. With auto-merge enabled, the CLI keeps following the release.
+After 60 minutes the CLI exits and Beepboop continues the release.
 
 For a managed stream that stores its version only in `versionFiles`, the CLI
 can start publication when the release workflow publishes a matching version
