@@ -1,19 +1,22 @@
 import { expect, test } from 'bun:test';
-import { runAction } from '@root/test/support/actions.ts';
+import { begin, configuredOperationNamed, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
+import { defined } from '@root/test/support/defined.ts';
 import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
 import { approveRelease, only, prepareRelease } from '@root/test/support/releases.ts';
-import { passChecks, widget } from '@root/test/support/repositories.ts';
+import { dispatchedPublishWorkflow, passChecks, widget } from '@root/test/support/repositories.ts';
 import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { Automation } from '@/automation/service.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import { createExecution, inState } from '@/release/domain/execution/execution.ts';
 import { managedReleaseForObservedTag } from '@/release/domain/identity-keys.ts';
 
@@ -92,6 +95,12 @@ test('a tag run binds its managed release only after that exact release succeeds
 					packages: ['pkg:npm/widget'],
 					release: { workflow: { file: 'publish.yml', publications: [] } },
 					workflows: {
+						aliases: {
+							file: 'aliases.yml',
+							needs: ['observe-release'],
+							publications: ['github-release:octo/widget'],
+							refs: { phase: 'aliases', prefix: 'v', aliases: ['major'] },
+						},
 						'observe-release': {
 							file: 'tag.yml',
 							mode: 'observe',
@@ -103,6 +112,8 @@ test('a tag run binds its managed release only after that exact release succeeds
 				},
 			},
 		}),
+		'.github/workflows/aliases.yml': dispatchedPublishWorkflow('Aliases', 'main', 'begin', '')
+			.replace('operation: release', 'operation: aliases'),
 		'.github/workflows/tag.yml': `\
 on: { push: { tags: ['v*'] } }
 jobs:
@@ -165,10 +176,11 @@ jobs:
 		event: 'workflow_dispatch',
 		headBranch: repository.defaultBranch,
 	};
-	const actionRun = { repository, file: 'tag.yml', runId: tagRun.id, sha: sourceSha, ref, actorId: botId, event: 'push' };
+	const actionRun = { ...runIdentity(repository, tagRun, 'tag.yml'), ref, event: 'push' };
 	const grant = async (overrides: Partial<typeof actionRun & { attempt: number }> = {}, body: object = {}) => {
 		const api = bearer(world, await world.runToken({ ...actionRun, ...overrides }));
-		return api('/api/workflow/token', { purpose: 'publish-tagged-release', permissions: { contents: 'write' }, ...body });
+		const permissions = { contents: 'write' };
+		return api('/api/workflow/token', { purpose: 'publish-tagged-release', permissions, ...body });
 	};
 	world.github.recordTag(repository, `v${version}`, 'b'.repeat(40), sourceSha, true);
 	repository.runs.push(tagRun, parentRun);
@@ -250,9 +262,25 @@ jobs:
 	// An earlier observation may have happened before the parent settled, leaving an empty list.
 	const { refNamespace: _namespace, ...legacyTag } = observed;
 	await storage.put(`execution:${observed.id}`, { ...legacyTag, dependencies: [] });
-	expect(await coordinator.register(observed.id, identity)).toMatchObject(linked);
+	const registered = await coordinator.register(observed.id, identity);
+	expect(registered).toMatchObject(linked);
+	const managed = defined(await coordinator.execution(release.id));
 	await storage.put(`execution:${observed.id}`, { ...legacyTag, dependencies: [] });
 	await storage.put(`execution:${release.id}`, inState(release, 'failed'));
 	expect(await refusal(coordinator.register(observed.id, identity))).toBe('Execution dependencies have not succeeded');
 	expect((await grant()).status).toBe(403);
+
+	await storage.put(`execution:${release.id}`, managed);
+	await storage.put(`execution:${observed.id}`, inState(registered, 'succeeded'));
+	await coordinator.recover(observed.id, 'reconcile', { kind: 'admin', subject: 'admin' });
+	await world.wait(20_000);
+	const follow = defined(repository.runs.find(run => run.path.endsWith('/aliases.yml')));
+	const followIdentity = runIdentity(repository, follow, 'aliases.yml');
+	const followId = defined(follow.inputs.beepboop_execution_id);
+	await begin(world, followIdentity, followId, 'main', configuredOperationNamed('aliases'));
+	const refs = await runAction(world, 'refs-plan', followIdentity, { EXECUTION_ID: followId });
+	expect(decodeSync(refPlanSchema, JSON.parse(defined(refs.outputs.result))).changes)
+		.toMatchObject([{ name: 'v1', commit: sourceSha }]);
+	await runAction(world, 'publish-release', followIdentity, { EXECUTION_ID: followId });
+	expect(repository.releases).toMatchObject([{ tag: `v${version}`, target: sourceSha, draft: false }]);
 });

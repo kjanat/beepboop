@@ -333,6 +333,7 @@ export const workflowEndpoints = {
 			}));
 			return {
 				...executionViewOf(registered),
+				sourceSha: registered.checkoutSha ?? registered.sourceSha,
 				...plannedPublicationUrls(registered),
 				configurationWarnings: [...new Set(annotations.map(entry => entry.message))],
 				configurationWarningAnnotations: annotations,

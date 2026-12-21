@@ -10,6 +10,7 @@ import { logRecovered } from '@/domain/problems/failure-log.ts';
 import type { AutoMergeMethod } from '@/domain/setup-terms.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { coAuthorTrailer } from '@/github/co-author.ts';
+import { GitHubRejection } from '@/github/execute.ts';
 import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import {
@@ -70,7 +71,7 @@ export interface PullRequestBranchPolicy {
 		token: string,
 		head: string,
 	) => Effect.Effect<string, DomainError>;
-	readonly kind: 'setup' | 'version';
+	readonly kind: 'setup' | 'version' | 'correction';
 }
 export const versionPullRequestBranchPolicy: PullRequestBranchPolicy = {
 	editsAlreadyOnBranch: [],
@@ -232,6 +233,7 @@ export function commitVersion<R = never>(
 	edits: Edit[],
 	head: string | undefined,
 	checkpoint: (head: string) => Effect.Effect<void, DomainError, R>,
+	onPushBlocked?: (head: string) => Effect.Effect<PreparationResult, DomainError, R>,
 ): Effect.Effect<PreparationResult, DomainError, R> {
 	return Effect.gen(function*() {
 		const { name, id, defaultBranch } = snapshot.repository;
@@ -260,12 +262,34 @@ export function commitVersion<R = never>(
 					} before the version commit landed. Start the release again.`,
 				);
 			}
-			yield* gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/git/refs/{ref}', {
+			const update = gateway.endpoint(token, 'PATCH /repos/{owner}/{repo}/git/refs/{ref}', {
 				...restRepository(name),
 				ref: `heads/${defaultBranch}`,
 				...({ sha: commit, force: false }),
-			})
-				.pipe(
+			});
+			if (onPushBlocked) {
+				const corrected = commit;
+				const fallback = yield* update.pipe(
+					Effect.as(undefined),
+					Effect.catchIf(
+						error =>
+							error instanceof GitHubRejection && error.retryAt === undefined
+							&& (error.status === 403 || error.status === 422
+									&& re2(
+										/GH006|GH013|protected branch|repository rule violations|changes must be made through a pull request/i,
+									)
+										.test(error.message)),
+						error => Effect.gen(function*() {
+							const latest = yield* readExistingGitRef(gateway, name, 'heads', defaultBranch, token);
+							if (latest.object.sha === corrected) return undefined;
+							if (latest.object.sha !== snapshot.sha) return yield* error;
+							return yield* onPushBlocked(corrected);
+						}),
+					),
+				);
+				if (fallback) return fallback;
+			} else {
+				yield* update.pipe(
 					Effect.catchIf(
 						error => error.problem.code === 'precondition',
 						error =>
@@ -274,6 +298,7 @@ export function commitVersion<R = never>(
 							),
 					),
 				);
+			}
 		}
 		return { url: `https://github.com/${name}/commit/${commit}`, head: commit, kind: 'commit' as const };
 	});
@@ -423,11 +448,12 @@ export function preparationMerge(
 /** Resume only the exact commit checkpointed before branch publication. */
 export function resumePreparation(
 	gateway: RepositoryGateway,
-	snapshot: Snapshot,
+	snapshot: Pick<Snapshot, 'repository' | 'sha'>,
 	branch: string,
 	title: string,
 	body: string,
 	head: string,
+	kind: 'version' | 'correction' = 'version',
 ): Effect.Effect<{ url: string; head: string }, DomainError> {
 	return Effect.gen(function*() {
 		const { name, id } = snapshot.repository;
@@ -472,7 +498,7 @@ export function resumePreparation(
 			body,
 			head,
 			token,
-			versionPullRequestBranchPolicy,
+			{ ...versionPullRequestBranchPolicy, kind },
 		);
 	});
 }
@@ -595,7 +621,7 @@ export function publishedPullRequest(
 
 function finishPullRequest(
 	gateway: RepositoryGateway,
-	snapshot: Snapshot,
+	snapshot: Pick<Snapshot, 'repository'>,
 	branch: string,
 	title: string,
 	body: string,
@@ -647,7 +673,7 @@ function finishPullRequest(
 			});
 		yield* validBase(pull);
 		if (
-			branchPolicy.kind === 'setup' && !publishedPullRequest(pull, {
+			branchPolicy.kind !== 'version' && !publishedPullRequest(pull, {
 				repositoryId: snapshot.repository.id,
 				branch,
 				head,

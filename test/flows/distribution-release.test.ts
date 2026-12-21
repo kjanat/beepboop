@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
+import { defined } from '@root/test/support/defined.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, filesAt, ownerId } from '@root/test/support/github.ts';
@@ -20,6 +21,7 @@ import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { createExecution, expectedRunTitle, inState } from '@/release/domain/execution/execution.ts';
 import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { releasePublicationCommit } from '@/release/domain/refs.ts';
 
 let world: World, key: SigningKey | undefined;
 eachWorld(created => {
@@ -208,6 +210,19 @@ function land(repository: Repository, plan: RefPlan) {
 	repository.refs.set(`heads/${repository.defaultBranch}`, plan.distribution.ancestryCommit);
 }
 
+function recordRelease(repository: Repository, target: string, authorId: number) {
+	repository.releases.push({ id: 999, tag: 'v1.2.3', target, draft: false, prerelease: false, authorId, body: '' });
+}
+
+async function completeRun(repository: Repository, id: number, conclusion: 'success' | 'failure') {
+	const run = repository.runs.find(run => run.id === id);
+	if (!run) throw new Error('Expected release run');
+	run.status = 'completed';
+	run.conclusion = conclusion;
+	await world.workflowRun(repository, run, conclusion, 'workflow_dispatch');
+	await world.wait(2000);
+}
+
 async function nativePublication(options: Parameters<typeof fixture>[0] = {}, empty = false) {
 	const scenario = await fixture(options);
 	const { repository, releaseExecution, source } = scenario;
@@ -224,15 +239,7 @@ async function nativePublication(options: Parameters<typeof fixture>[0] = {}, em
 	);
 	ancestry.parents = [source, distribution.sha];
 	repository.refs.set('tags/v1.2.3', distribution.sha);
-	repository.releases.push({
-		id: 999,
-		tag: 'v1.2.3',
-		target: repository.defaultBranch,
-		draft: false,
-		prerelease: false,
-		authorId: botId,
-		body: '',
-	});
+	recordRelease(repository, repository.defaultBranch, botId);
 	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
 	if (!run) throw new Error('Expected native publication run');
 	run.status = 'completed';
@@ -249,36 +256,31 @@ test('native publication reconciliation rejects empty distribution blobs', async
 	expect(reconciled?.refPlan).toBeUndefined();
 });
 
-test('a completed native workflow reconciles its signed distribution commit and lightweight patch ref', async () => {
-	const { coordinator, releaseExecution, repository, source, distribution, ancestry, run, signer } =
-		await nativePublication();
-	expect((await world.workflowRun(repository, run, 'success', 'workflow_dispatch')).status).toBe(202);
-	await world.wait(2000);
-	const completed = await coordinator.execution(releaseExecution.execution.id);
-	expect(completed?.state).toBe('succeeded');
-	expect(completed?.sourceSha).toBe(source);
-	expect(completed?.release?.commit).toBe(distribution.sha);
-	expect(completed?.refPlan?.distribution?.ancestryCommit).toBe(ancestry.sha);
-	expect(completed?.publications.map(publication => [publication.id, publication.outcome])).toEqual([
-		['pkg:github/octo/widget', 'succeeded'],
-		['refs:release', 'succeeded'],
-	]);
-	expect(filesAt(repository, ancestry.sha)).toEqual(filesAt(repository, source));
-	expect(signer.calls).toHaveLength(0);
-});
-
-test('native publication observation keeps the distribution target when the default branch advances', async () => {
-	const { coordinator, releaseExecution, repository, source, distribution, ancestry, run } = await nativePublication();
-	const next = world.github.push(repository, { 'README.md': '# Next work\n' }, 'Continue development');
-	expect((await world.workflowRun(repository, run, 'success', 'workflow_dispatch')).status).toBe(202);
-	await world.wait(2000);
-	const completed = await coordinator.execution(releaseExecution.execution.id);
-	expect(completed?.state).toBe('succeeded');
-	expect(completed?.sourceSha).toBe(source);
-	expect(completed?.release?.commit).toBe(distribution.sha);
-	expect(completed?.refPlan?.distribution?.ancestryCommit).toBe(ancestry.sha);
-	expect(world.github.head(repository)).toBe(next.sha);
-});
+test.each([false, true])(
+	'native publication reconciles signed distribution ancestry with default-branch advance %s',
+	async advance => {
+		const { coordinator, releaseExecution, repository, source, distribution, ancestry, run, signer } =
+			await nativePublication();
+		const head = advance
+			? world.github.push(repository, { 'README.md': '# Next work\n' }, 'Continue development').sha
+			: ancestry.sha;
+		expect((await world.workflowRun(repository, run, 'success', 'workflow_dispatch')).status).toBe(202);
+		await world.wait(2000);
+		expect(await coordinator.execution(releaseExecution.execution.id)).toMatchObject({
+			state: 'succeeded',
+			sourceSha: source,
+			release: { commit: distribution.sha },
+			refPlan: { distribution: { ancestryCommit: ancestry.sha } },
+			publications: [
+				{ id: 'pkg:github/octo/widget', outcome: 'succeeded' },
+				{ id: 'refs:release', outcome: 'succeeded' },
+			],
+		});
+		expect(world.github.head(repository)).toBe(head);
+		expect(filesAt(repository, ancestry.sha)).toEqual(filesAt(repository, source));
+		expect(signer.calls).toHaveLength(0);
+	},
+);
 
 test('native publication reconciliation refuses a patch tag moved while reading the immutable release', async () => {
 	const { coordinator, releaseExecution, repository, source, run } = await nativePublication({
@@ -294,8 +296,8 @@ test('native publication reconciliation refuses a patch tag moved while reading 
 	expect(reconciled?.publications.some(publication => publication.outcome === 'succeeded')).toBe(false);
 });
 
-test('native publication reconciliation finds ancestry beyond the first 250 comparison commits', async () => {
-	const { coordinator, releaseExecution, distribution, ancestry } = await nativePublication({
+test('reconciliation follows all ancestry pages without restarting a cancelled publication', async () => {
+	const { coordinator, releaseExecution, repository, source, distribution, ancestry, run } = await nativePublication({
 		cancelled: true,
 		longComparison: true,
 	});
@@ -304,39 +306,20 @@ test('native publication reconciliation finds ancestry beyond the first 250 comp
 		kind: 'admin',
 		subject: 'release-maintainer',
 	});
-	expect(completed.state).toBe('succeeded');
-	expect(completed.release?.commit).toBe(distribution.sha);
-	expect(completed.refPlan?.distribution?.ancestryCommit).toBe(ancestry.sha);
-	const pages = world.network.since(mark)
-		.map(exchange => new URL(exchange.url))
-		.filter(url => url.pathname.includes('/compare/'))
-		.map(url => url.searchParams.get('page'));
-	expect(pages).toEqual(['1', '2', '3']);
-});
-
-test('explicit reconciliation repairs a cancelled native publication without cancelling or retrying its workflow', async () => {
-	const { coordinator, releaseExecution, repository, source, distribution, ancestry, run } = await nativePublication({
-		cancelled: true,
+	expect(completed).toMatchObject({
+		state: 'succeeded',
+		sourceSha: source,
+		release: { commit: distribution.sha },
+		refPlan: { distribution: { ancestryCommit: ancestry.sha } },
 	});
-	const mark = world.network.mark();
-	const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {
-		kind: 'admin',
-		subject: 'release-maintainer',
-	});
-	expect(completed.state).toBe('succeeded');
 	expect(completed.reason).toBeUndefined();
-	expect(completed.release?.commit).toBe(distribution.sha);
-	expect(completed.refPlan?.distribution?.ancestryCommit).toBe(ancestry.sha);
-	expect(completed.sourceSha).toBe(source);
-	expect(run.status).toBe('completed');
-	expect(run.conclusion).toBe('success');
-	expect(run.attempt).toBe(1);
+	expect(run).toMatchObject({ status: 'completed', conclusion: 'success', attempt: 1 });
 	expect(repository.releases).toHaveLength(1);
-	expect(
-		world.network.since(mark).filter(exchange =>
-			exchange.method === 'POST' && /\/(cancel|rerun|rerun-failed-jobs)$/.test(new URL(exchange.url).pathname)
-		),
-	).toEqual([]);
+	const requests = world.network.since(mark);
+	const paths = requests.map(exchange => new URL(exchange.url));
+	expect(paths.filter(url => url.pathname.includes('/compare/')).map(url => url.searchParams.get('page')))
+		.toEqual(['1', '2', '3']);
+	expect(paths.some(url => /\/(cancel|rerun|rerun-failed-jobs)$/.test(url.pathname))).toBe(false);
 });
 
 for (const problem of [
@@ -384,17 +367,14 @@ test('distribution authorization freezes a signed target while retaining source 
 		sha: source,
 		file: 'publish.yml',
 	});
-	const response = await world.handle(
-		new Request('https://beepboop.kjanat.dev/api/workflow/refs-plan', {
-			method: 'POST',
-			headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-			body: JSON.stringify({ executionId: releaseExecution.execution.id, files }),
-		}),
-	);
+	const response = await bearer(world, token)('/api/workflow/refs-plan', {
+		executionId: releaseExecution.execution.id,
+		files,
+	});
 	expect(response.status).toBe(200);
-	const plan = (await coordinator.execution(releaseExecution.execution.id))?.refPlan;
-	if (!plan) throw new Error('Expected frozen ref plan');
-	expect(await response.json()).toEqual(plan);
+	const saved = defined(await coordinator.execution(releaseExecution.execution.id));
+	const plan = defined(saved.refPlan);
+	expect(response.body).toEqual(plan);
 	if (!plan.distribution) throw new Error('Expected distribution evidence');
 	expect(plan.changes.map(change => change.commit)).toEqual([plan.distribution.commit]);
 	expect(plan.changes[0]?.signed).toBe(true);
@@ -402,10 +382,7 @@ test('distribution authorization freezes a signed target while retaining source 
 	expect(world.github.head(repository)).toBe(source);
 	expect(filesAt(repository, plan.distribution.commit)['dist/main.mjs']).toBe(files[0]?.after);
 	expect(filesAt(repository, plan.distribution.ancestryCommit)).toEqual(filesAt(repository, source));
-	const saved = await coordinator.execution(releaseExecution.execution.id);
-	expect(saved?.sourceSha).toBe(source);
-	expect(saved?.refPlan).toEqual(plan);
-	if (!saved) throw new Error('Missing saved execution');
+	expect(saved.sourceSha).toBe(source);
 	expect(decodeExecutionV1(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
 });
 
@@ -428,58 +405,38 @@ test('distribution authorization refuses disabled immutable releases before sign
 	expect(signer.calls).toHaveLength(0);
 });
 
-test('distribution retries preserve the original plan and reject changed bytes or source text', async () => {
+test('distribution retries preserve the signed plan and reject changed or missing file metadata', async () => {
 	const { coordinator, releaseExecution, signer } = await fixture();
-	const plan = await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files);
-	expect(await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files)).toEqual(plan);
-	expect(signer.calls).toHaveLength(3);
+	const executable = files.map(file => ({ ...file, mode: '100755' as const }));
+	const planRefs = (files: Parameters<typeof coordinator.refs>[3]) =>
+		coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files);
+	const plan = await planRefs(executable);
+	expect(await planRefs(executable)).toEqual(plan);
 	for (const changed of [
-		files.map(file => ({ ...file, after: `${file.after}// changed\n` })),
-		files.map(file => ({ ...file, before: 'different reviewed source' })),
-		files.map(file => ({ ...file, mode: '100755' as const })),
-		files.slice(1),
+		executable.map(file => ({ ...file, after: `${file.after}// changed\n` })),
+		executable.map(file => ({ ...file, before: 'different reviewed source' })),
+		executable.map(file => ({ ...file, mode: '100644' as const })),
+		files,
+		executable.slice(1),
 	]) {
-		await expect(coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, changed)).rejects
-			.toThrow(
-				'Distribution files differ from the frozen plan',
-			);
+		await expect(planRefs(changed)).rejects.toThrow('Distribution files differ from the frozen plan');
 	}
 	expect((await coordinator.execution(releaseExecution.execution.id))?.refPlan).toEqual(plan);
 	expect(signer.calls).toHaveLength(3);
 });
 
-test('distribution retries cannot omit a frozen executable mode', async () => {
-	const { coordinator, releaseExecution } = await fixture();
-	const executable = files.map(file => ({ ...file, mode: '100755' as const }));
-	const plan = await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, executable);
-	expect(await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, executable)).toEqual(
-		plan,
-	);
-	await expect(coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files)).rejects
-		.toThrow(
-			'Distribution files differ from the frozen plan',
-		);
-});
-
 test('distribution completion requires the exact signed patch tag and landed ancestry', async () => {
-	const { coordinator, releaseExecution, repository, source } = await fixture();
-	const plan = await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files);
+	const { coordinator, releaseExecution: { execution: { id }, identity }, repository, source } = await fixture();
+	const plan = await coordinator.refs(id, identity, false, files);
 	if (!plan.distribution) throw new Error('Expected distribution');
-	await expect(coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true)).rejects.toThrow(
-		'Distribution tag object',
-	);
+	await expect(coordinator.refs(id, identity, true)).rejects.toThrow('Distribution tag object');
 	land(repository, plan);
 	repository.refs.set('heads/master', source);
-	await expect(coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true)).rejects.toThrow(
-		'Distribution ancestry did not land',
-	);
+	await expect(coordinator.refs(id, identity, true)).rejects.toThrow('Distribution ancestry did not land');
 	repository.refs.set('heads/master', plan.distribution.ancestryCommit);
-	expect(await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true)).toEqual(plan);
-	expect(
-		(await coordinator.execution(releaseExecution.execution.id))?.publications.find(publication =>
-			publication.id === 'refs:release'
-		),
-	).toMatchObject({
+	expect(await coordinator.refs(id, identity, true)).toEqual(plan);
+	const saved = await coordinator.execution(id);
+	expect(saved?.publications.find(publication => publication.id === 'refs:release')).toMatchObject({
 		id: 'refs:release',
 		manager: 'workflow',
 		name: repository.name,
@@ -506,17 +463,6 @@ test('immutable publication accepts only the frozen distribution commit and reco
 	expect(repository.releases.at(-1)?.target).toBe(plan.distribution.commit);
 });
 
-test('an immutable release policy refuses a GitHub release whose immutable flag is false', async () => {
-	const { coordinator, releaseExecution, repository } = await fixture({ immutable: false });
-	const plan = await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files);
-	land(repository, plan);
-	await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true);
-	await expect(coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity)).rejects.toThrow(
-		'Published GitHub release is not immutable',
-	);
-	expect((await coordinator.execution(releaseExecution.execution.id))?.release).toBeUndefined();
-});
-
 test('aliases inherit the completed release distribution without changing source identity', async () => {
 	const { coordinator, releaseExecution, repository, source, create } = await fixture();
 	const plan = await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files);
@@ -524,12 +470,7 @@ test('aliases inherit the completed release distribution without changing source
 	land(repository, plan);
 	await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true);
 	await coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity);
-	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected release run');
-	run.status = 'completed';
-	run.conclusion = 'success';
-	await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
-	await world.wait(2000);
+	await completeRun(repository, releaseExecution.identity.runId, 'success');
 	expect((await coordinator.execution(releaseExecution.execution.id))?.state).toBe('succeeded');
 	const aliases = await create('aliases', [releaseExecution.execution.id], true);
 	const token = await world.runToken({
@@ -551,45 +492,31 @@ test('aliases inherit the completed release distribution without changing source
 		['v1.2', plan.distribution.commit],
 	]);
 	expect((await coordinator.execution(aliases.execution.id))?.sourceSha).toBe(source);
+	const workflow = defined(aliases.execution.workflow);
+	const corrected = { ...releaseExecution.execution, sourceSha: plan.distribution.ancestryCommit, refPlan: plan };
+	const refs = { ...defined(workflow.refs), phase: 'version' as const };
+	const version = { ...aliases.execution, workflow: { ...workflow, refs } };
+	expect(releasePublicationCommit(aliases.execution, corrected)).toBe(plan.distribution.commit);
+	expect(releasePublicationCommit(version, corrected)).toBe(corrected.sourceSha);
 });
 
-test('distribution publication requires confirmed refs even when the signed patch tag exists', async () => {
-	const { coordinator, releaseExecution, repository } = await fixture();
-	const plan = await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, false, files);
-	land(repository, plan);
-	await expect(coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity)).rejects.toThrow(
-		'Confirm distribution refs and ancestry before publishing the release',
-	);
-	expect(repository.releases).toEqual([]);
-});
-
-test('distribution publication requires an authorized plan even when a source version tag exists', async () => {
+test('distribution publication requires a plan and confirmation even when a patch tag exists', async () => {
 	const { coordinator, releaseExecution, repository, source } = await fixture();
+	const { execution: { id }, identity } = releaseExecution;
+	const reason = 'Confirm distribution refs and ancestry before publishing the release';
 	world.github.recordTag(repository, 'v1.2.3', 'd'.repeat(40), source, true);
-	await expect(coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity)).rejects.toThrow(
-		'Confirm distribution refs and ancestry before publishing the release',
-	);
+	await expect(coordinator.publishRelease(id, identity)).rejects.toThrow(reason);
+	repository.refs.delete('tags/v1.2.3');
+	land(repository, await coordinator.refs(id, identity, false, files));
+	await expect(coordinator.publishRelease(id, identity)).rejects.toThrow(reason);
 	expect(repository.releases).toEqual([]);
 });
 
 test('reconciliation refuses a source release when distribution publication has no authorized plan', async () => {
 	const { coordinator, releaseExecution, repository, source } = await fixture();
 	world.github.recordTag(repository, 'v1.2.3', 'd'.repeat(40), source, true);
-	repository.releases.push({
-		id: 999,
-		tag: 'v1.2.3',
-		target: source,
-		draft: false,
-		prerelease: false,
-		authorId: ownerId,
-		body: '',
-	});
-	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected release run');
-	run.status = 'completed';
-	run.conclusion = 'failure';
-	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
-	await world.wait(2000);
+	recordRelease(repository, source, ownerId);
+	await completeRun(repository, releaseExecution.identity.runId, 'failure');
 	const reconciled = await coordinator.execution(releaseExecution.execution.id);
 	expect(reconciled?.state).toBe('failed');
 	expect(reconciled?.release).toBeUndefined();
@@ -623,15 +550,11 @@ test('reconciliation after an ambiguous release response keeps the frozen target
 	await expect(coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity)).rejects.toThrow(
 		'Published GitHub release is not immutable',
 	);
+	expect((await coordinator.execution(releaseExecution.execution.id))?.release).toBeUndefined();
 	expect(repository.releases).toHaveLength(1);
 	settings.immutable = true;
 	const newer = world.github.push(repository, { 'README.md': '# next work\n' }, 'Continue development');
-	const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-	if (!run) throw new Error('Expected release run');
-	run.status = 'completed';
-	run.conclusion = 'failure';
-	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
-	await world.wait(2000);
+	await completeRun(repository, releaseExecution.identity.runId, 'failure');
 	const reconciled = await coordinator.execution(releaseExecution.execution.id);
 	expect(reconciled?.state).toBe('succeeded');
 	expect(reconciled?.sourceSha).toBe(source);
@@ -650,21 +573,8 @@ for (const problem of ['missing ancestry', 'different signed tag object']) {
 		land(repository, plan);
 		if (problem === 'missing ancestry') repository.refs.set('heads/master', source);
 		else world.github.recordTag(repository, 'v1.2.3', 'd'.repeat(40), plan.distribution.commit, true);
-		repository.releases.push({
-			id: 999,
-			tag: 'v1.2.3',
-			target: plan.distribution.commit,
-			draft: false,
-			prerelease: false,
-			authorId: ownerId,
-			body: '',
-		});
-		const run = repository.runs.find(run => run.id === releaseExecution.identity.runId);
-		if (!run) throw new Error('Expected release run');
-		run.status = 'completed';
-		run.conclusion = 'failure';
-		await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
-		await world.wait(2000);
+		recordRelease(repository, plan.distribution.commit, ownerId);
+		await completeRun(repository, releaseExecution.identity.runId, 'failure');
 		const reconciled = await coordinator.execution(releaseExecution.execution.id);
 		expect(reconciled?.state).toBe('failed');
 		expect(reconciled?.release).toBeUndefined();
@@ -742,15 +652,7 @@ for (const receipt of [false, true]) {
 		await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, true);
 		if (receipt) await coordinator.publishRelease(releaseExecution.execution.id, releaseExecution.identity);
 		else {
-			repository.releases.push({
-				id: 999,
-				tag: 'v1.2.3',
-				target: plan.distribution.commit,
-				draft: false,
-				prerelease: false,
-				authorId: botId,
-				body: '',
-			});
+			recordRelease(repository, plan.distribution.commit, botId);
 		}
 		await coordinator.cancel(releaseExecution.execution.id, { kind: 'admin', subject: 'maintainer' });
 		const completed = await coordinator.recover(releaseExecution.execution.id, 'reconcile', {

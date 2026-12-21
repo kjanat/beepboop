@@ -28,6 +28,7 @@ import { outputsComplete } from '@/release/domain/execution/outputs.ts';
 import type { RunOutcome } from '@/release/domain/execution/run-labels.ts';
 import { githubFailureReason, githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import { sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type {
 	Configuration,
 	Execution,
@@ -42,6 +43,7 @@ import type { ReadStoredExecution } from '@/release/domain/identity-keys.ts';
 import {
 	executionId,
 	managedReleaseForObservedTag,
+	releaseEventSource,
 	resolveObservedExecution,
 	sameReleaseEvent,
 } from '@/release/domain/identity-keys.ts';
@@ -102,9 +104,14 @@ export function deriveExecution(
 		workflows: revision.inventory.workflows,
 		packages: revision.inventory.packages,
 	}, request).pipe(
-		Effect.map(execution =>
-			parent.initiatedBy === undefined ? execution : { ...execution, initiatedBy: parent.initiatedBy }
-		),
+		Effect.map(execution => {
+			if (parent.initiatedBy !== undefined) execution.initiatedBy = parent.initiatedBy;
+			const origin = releaseEventSource(parent);
+			if (origin !== parent.sourceSha && sameExecutionTrigger(parent.trigger, execution.trigger)) {
+				execution.releaseEventSourceSha = origin;
+			}
+			return execution;
+		}),
 	);
 }
 

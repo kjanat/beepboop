@@ -103,6 +103,12 @@ export interface PushReleaseStartPorts {
 	readonly setupMerge: (repository: ReadyRepository) => Effect.Effect<SetupMergeCommit | undefined, DomainError>;
 }
 
+function correctedReleaseAt(execution: Execution, sha: string): boolean {
+	const correction = execution.changelogCorrection;
+	return correction?.head === sha || (correction?.base === sha && correction.pullRequestBranch !== undefined
+		&& execution.state !== 'failed' && execution.state !== 'cancelled');
+}
+
 export class PushReleaseStarts {
 	constructor(private readonly ports: PushReleaseStartPorts) {}
 	private auditFailure(actor: Actor, action: AuditAction, name: string) {
@@ -326,7 +332,7 @@ export class PushReleaseStarts {
 				);
 				if (plan.edits.length || plan.requiresPreparation) continue;
 				const priorReleases = yield* this.ports.releaseExecutions(repository.id, name, version);
-				if (priorReleases.some(execution => execution.changelogCorrection?.head === plan.sourceSha)) continue;
+				if (priorReleases.some(execution => correctedReleaseAt(execution, plan.sourceSha))) continue;
 				let reclaims: RefState[] = [];
 				if (stream.release.workflow.refs) {
 					tags ??= yield* this.ports.gateway.tagRefs(repository.name, repository.id);
@@ -417,7 +423,7 @@ export class PushReleaseStarts {
 					: undefined;
 				if (plan?.edits.length || plan?.requiresPreparation) continue;
 				const priorReleases = yield* this.ports.releaseExecutions(repository.id, name, version);
-				if (priorReleases.some(execution => execution.changelogCorrection?.head === snapshot.sha)) continue;
+				if (priorReleases.some(execution => correctedReleaseAt(execution, snapshot.sha))) continue;
 				const created = yield* createExecution(repository, {
 					stream: name,
 					operation: releaseOperation,
