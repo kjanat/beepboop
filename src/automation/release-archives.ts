@@ -1,4 +1,5 @@
 import { Clock, Context, Effect, Layer } from 'effect';
+import { RefPublication } from '@/automation/ref-publication.ts';
 import { Automation } from '@/automation/service.ts';
 import { selectorKey } from '@/domain/package-identity.ts';
 import { retryable } from '@/domain/problems/classify.ts';
@@ -21,8 +22,8 @@ import { Keys } from '@/release/adapters/do/keys.ts';
 import { workflowArchive } from '@/release/distribution/artifact.ts';
 import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
 import type { ArchiveCheck, Execution } from '@/release/domain/execution/types.ts';
-import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
-import { releaseCommit } from '@/release/domain/refs.ts';
+import { managedReleaseForObservedTag, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { releasePublicationCommit } from '@/release/domain/refs.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -74,6 +75,7 @@ const make = Effect.gen(function*() {
 	const { gateway, dependencies: { transport } } = automation;
 	const storage = yield* DurableStorage;
 	const executions = yield* Executions;
+	const refs = yield* RefPublication;
 	const lock = yield* CoordinatorLock;
 	const planner = yield* AlarmPlanner;
 	const plan = Effect.fnUntraced(function*(execution: Execution) {
@@ -91,8 +93,17 @@ const make = Effect.gen(function*() {
 		) ?? [];
 		const input = inputs[0];
 		if (!input) return yield* registryReleaseAsset(publication, transport);
-		if (inputs.length !== 1 || input.sourceSha !== execution.sourceSha || input.version !== execution.version) {
-			return yield* precondition(`Unexpected source for ${archive.filename}`);
+		const unexpected = precondition(`Unexpected source for ${archive.filename}`);
+		if (inputs.length !== 1 || !execution.dependencies.some(id => id === input.executionId)) return yield* unexpected;
+		const producer = yield* executions.get(input.executionId);
+		if (
+			producer.state !== 'succeeded' || producer.operation !== input.operation || producer.stream !== execution.stream
+			|| !(sameReleaseEvent(producer, execution) || managedReleaseForObservedTag(execution, producer))
+			|| input.sourceSha !== (producer.checkoutSha ?? producer.sourceSha)
+			|| input.version !== producer.version || producer.version !== execution.version
+			|| input.artifact.runId !== producer.runId
+		) {
+			return yield* unexpected;
 		}
 		const { repository, repositoryId } = execution;
 		const token = yield* gateway.token(repository, repositoryId, { actions: 'read' });
@@ -180,7 +191,7 @@ const make = Effect.gen(function*() {
 		const release = yield* readReleaseById(gateway, execution.repository, draft.id, token);
 		if (
 			!release || release.id !== draft.id || release.tag_name !== draft.tag
-			|| release.target_commitish !== releaseCommit(execution)
+			|| release.target_commitish !== releasePublicationCommit(execution, yield* refs.completedRelease(execution))
 		) {
 			return yield* precondition('Draft GitHub release no longer matches the release operation');
 		}

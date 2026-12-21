@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { begin, configuredOperationNamed, runAction, runIdentity } from '@root/test/support/actions.ts';
+import { defined } from '@root/test/support/defined.ts';
 import { durableObjectState } from '@root/test/support/do-storage.ts';
 import { ownerId } from '@root/test/support/github.ts';
 import { one } from '@root/test/support/lists.ts';
@@ -36,10 +37,11 @@ const githubRelease = {
 	publications: ['pkg:github/octo/widget'],
 };
 
-async function release({ names = ['widget'], artifact, downloadError }: {
+async function release({ names = ['widget'], artifact, downloadError, corrected = false }: {
 	names?: string[];
 	artifact?: Uint8Array;
 	downloadError?: Error;
+	corrected?: boolean;
 } = {}) {
 	const packages = names.map(name => 'pkg:npm/' + name);
 	const config = editableConfiguration();
@@ -89,7 +91,9 @@ async function release({ names = ['widget'], artifact, downloadError }: {
 		const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
 		parent.artifacts.push({ ...receipt, runId: parent.runId, expiresAt });
 	}
-	const headSha = artifact ? world.github.push(repository, { 'README.md': 'new' }, 'Update docs').sha : sourceSha;
+	const headSha = artifact || corrected
+		? world.github.push(repository, { 'README.md': 'new' }, 'Update docs').sha
+		: sourceSha;
 	repository.runs.push({
 		id: 9001,
 		path: '.github/workflows/publish.yml',
@@ -102,9 +106,19 @@ async function release({ names = ['widget'], artifact, downloadError }: {
 		title: 'Check',
 		inputs: {},
 	});
-	world.github.recordTag(repository, 'v1.0.0', 'b'.repeat(40), sourceSha, true);
+	const releaseSha = corrected ? headSha : sourceSha;
+	world.github.recordTag(repository, 'v1.0.0', 'b'.repeat(40), releaseSha, true);
 	expect(repository.releases).toHaveLength(0);
-	await world.coordinator(repository).enqueue(parent);
+	const coordinator = world.coordinator(repository);
+	await coordinator.enqueue(parent);
+	if (corrected) {
+		const stored = defined(await coordinator.execution(parent.id));
+		await world.coordinators.instance(String(repository.id)).storage.put(`execution:${parent.id}`, {
+			...stored,
+			sourceSha: releaseSha,
+			changelogCorrection: { base: sourceSha, head: releaseSha },
+		});
+	}
 	const id = await world.run(executionId(repository.id, parent.stream, 'github-release', parent.trigger));
 	const downloads: string[] = [], uploads: string[] = [];
 	const files = new Map<string, string | number>();
@@ -165,7 +179,20 @@ async function release({ names = ['widget'], artifact, downloadError }: {
 	};
 	const consumer = () => world.coordinator(repository).execution(id);
 	const producer = () => world.coordinator(repository).execution(parent.id);
-	return { id, repository, sourceSha, downloads, uploads, files, metadata, draft, start, consumer, producer };
+	return {
+		id,
+		repository,
+		sourceSha,
+		releaseSha,
+		downloads,
+		uploads,
+		files,
+		metadata,
+		draft,
+		start,
+		consumer,
+		producer,
+	};
 }
 
 test('the draft waits across a coordinator restart for each exact tarball without rerunning npm', async () => {
@@ -256,16 +283,23 @@ test.each([
 	expect(repository.runs).toHaveLength(1);
 });
 
-test('a producer running on a newer workflow head can supply the original release archive', async () => {
-	const artifact = zip({ [asset]: Buffer.from(bytes) });
-	const { uploads, downloads, start, draft } = await release({ artifact });
-	await world.wait(30_000);
-	expect(downloads).toEqual([]);
-	expect(uploads).toEqual([bytes]);
-	const publish = await start();
-	await publish();
-	expect(draft().draft).toBe(false);
-});
+test.each(['original artifact', 'corrected artifact', 'corrected registry archive'])(
+	'publishes a GitHub release with the %s',
+	async mode => {
+		const artifact = mode.endsWith('artifact') ? zip({ [asset]: Buffer.from(bytes) }) : undefined;
+		const { uploads, downloads, files, start, draft, releaseSha } = await release({
+			artifact,
+			corrected: mode.startsWith('corrected'),
+		});
+		files.set(asset, bytes);
+		await world.wait(30_000);
+		expect(downloads).toEqual(artifact ? [] : [asset]);
+		expect(uploads).toEqual([bytes]);
+		const publish = await start();
+		await publish();
+		expect(draft()).toMatchObject({ draft: false, target: releaseSha });
+	},
+);
 
 test('release rejects an artifact whose head differs from its producer run', async () => {
 	const { repository, sourceSha, consumer, uploads } = await release({
