@@ -136,6 +136,7 @@ export const dispatchSchema = Schema.NullOr(mutableStruct({ workflow_run_id: Sch
 export const githubReleaseAssetStates = ['uploaded', 'open', 'starter'] as const;
 export const releaseAssetSchema = mutableStruct({
 	digest: Schema.optional(Schema.NullOr(Schema.String)),
+	size: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
 	id: countSchema,
 	name: textSchema,
 	state: Schema.Literals(githubReleaseAssetStates),

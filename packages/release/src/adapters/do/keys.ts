@@ -83,6 +83,7 @@ export const Keys = {
 	sequence: Singleton.make('journal:seq', decoder(journalSequence)),
 	ledger: Keyspace.make('ledger:', decodeStoredLedger),
 	releaseWake: Keyspace.make('release-wake:', decoder(releaseWake)),
+	archiveWake: Keyspace.make('archive-wake:', decoder(Schema.Finite)),
 	releaseEventHeld: Keyspace.make('release-event-held:', decoder(Schema.Array(Schema.String))),
 	releaseEventOutbox: Keyspace.make('release-event:', decodeEventV1),
 	releaseEmitted: Keyspace.make('release-emitted:', decoder(marker)),

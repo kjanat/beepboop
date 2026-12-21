@@ -4,6 +4,7 @@ import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import { latestActionRef } from '@/github/repository-gateway.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
+import { registryReleaseAsset } from '@/publication/registries/release-asset.ts';
 import { failure } from '@/server/failure.ts';
 import { interruptedRegistration, RegistrationCoordinator } from './registration.ts';
 export { RegistrationCoordinator };
@@ -43,6 +44,18 @@ export default {
 		if (kind === 'registration') return interruptedRegistration(env.AUTOMATION.getByName('1'));
 		if (kind === 'action-ref') {
 			return Response.json(await Effect.runPromise(latestActionRef(platformFetch, 'actions/checkout')));
+		}
+		if (kind === 'archive' || kind === 'redirect') {
+			const result = await Effect.runPromise(Effect.result(registryReleaseAsset({
+				id: 'pkg:cargo/' + kind,
+				manager: 'cargo',
+				name: kind,
+				version: '1.0.0',
+				digest: '040a1170825ade3ff37b189dd280153ecfafb99ee929d1cbebb40fe135afdf26',
+				required: true,
+				outcome: 'succeeded',
+			}, platformFetch)));
+			return Response.json(result._tag === 'Success' ? result.success?.name : result.failure.message);
 		}
 		try {
 			await env.PROBE.getByName('test').check(kind);

@@ -219,6 +219,7 @@
         "@beepboopbot/persistence": "workspace:*",
         "@kjanat/dreamcli": "^5.4.0",
         "effect": "^4.1.2",
+        "micro509": "0.22.0",
         "remark": "15.0.1",
         "remark-gfm": "4.0.1",
         "strip-markdown": "6.0.0",

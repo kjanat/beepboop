@@ -36,6 +36,11 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
 		OPENAUTH_ISSUER: 'https://issuer.test',
 	},
 	outboundService: async request => {
+		const archive = 'https://static.crates.io/crates/archive/archive-1.0.0.crate';
+		if (request.url === archive) return new Response('verified archive');
+		if (request.url === 'https://static.crates.io/crates/redirect/redirect-1.0.0.crate') {
+			return Response.redirect(archive, 302);
+		}
 		if (request.url === `${repository}/info/refs?service=git-upload-pack`) {
 			return Response.redirect(advertisement, 302);
 		}
@@ -57,7 +62,7 @@ try {
 	// Leave time for Miniflare to reap Workerd before the parent terminates Node.
 	const signal = AbortSignal.timeout(12_000);
 	const responses = await Promise.all(
-		['action-ref', 'precondition', 'upstream', 'defect', 'malformed', 'registration'].map(async kind => {
+		['action-ref', 'archive', 'redirect', 'precondition', 'upstream', 'defect', 'malformed', 'registration'].map(async kind => {
 			const response = await runtime.dispatchFetch(`https://probe.test/${kind}`, { signal });
 			return { kind, status: response.status, body: await response.json() };
 		}),

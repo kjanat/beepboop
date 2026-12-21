@@ -3,6 +3,7 @@ import { Effect, Stream } from 'effect';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { retryableTransferStatus } from '@/domain/problems/download.ts';
 import { makeGitHubClient, restRepository } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 
@@ -10,7 +11,7 @@ export function assetError(status: number | undefined, operation: string): Domai
 	const message = status === undefined
 		? `GitHub unreachable ${operation}`
 		: `GitHub HTTP ${status} ${operation}`;
-	return status === undefined || status >= 500 ? upstream('github', message) : precondition(message);
+	return status === undefined || retryableTransferStatus(status) ? upstream('github', message) : precondition(message);
 }
 
 export function copyReleaseAsset(
