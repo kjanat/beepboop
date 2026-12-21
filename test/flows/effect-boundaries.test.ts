@@ -1,20 +1,19 @@
-import { expect, spyOn, test } from 'bun:test';
-import { join } from 'node:path';
+import { expect, mock, spyOn, test } from 'bun:test';
 import { tokenRequest } from '@root/test/support/actions.ts';
 import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld, issuer, origin } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { createContext } from 'astro/middleware';
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Schema } from 'effect';
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result } from 'effect';
 import { identityToken } from '@/actions/session.ts';
 import { Client } from '@/cli/client/api.ts';
+import Workspace from '@/components/Workspace.astro';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
 import { yamlData, yamlDocument } from '@/domain/parsing/yaml.ts';
 import { fromSync, recover } from '@/domain/problems/classify.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { responseBytes } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
-import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { onRequest } from '@/middleware.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { goManager } from '@/publication/registries/go.ts';
@@ -234,52 +233,34 @@ test('YAML conversion preserves unexpected programming defects', async () => {
 });
 
 test('aborting dashboard authentication aborts JWKS retrieval and prevents rendering', async () => {
-	const cookie = await world.adminCookie();
-	const started = Promise.withResolvers<void>();
-	let signal: AbortSignal | undefined;
+	const started = Promise.withResolvers<AbortSignal>();
 	world.network.serve(new URL(issuer).host, request => {
-		signal = request.signal;
-		started.resolve();
-		return new Promise<Response>((_resolve, reject) =>
-			request.signal.addEventListener('abort', () => reject(request.signal.reason), { once: true })
-		);
+		started.resolve(request.signal);
+		return new Promise<Response>(() => {});
 	});
 	const controller = new AbortController();
-	const request = new Request(origin, { headers: { Cookie: cookie }, signal: controller.signal });
-	let rendered = false;
-	const pending = Promise.resolve(
-		onRequest(createContext({ request, params: {}, locals: {}, defaultLocale: 'en' }), async () => {
-			rendered = true;
-			return new Response('page');
-		}),
-	);
-	const result = pending.catch((error: unknown) => error);
-	await started.promise;
+	const request = new Request(origin, { headers: { Cookie: await world.adminCookie() }, signal: controller.signal });
+	const context = createContext({ request, params: {}, locals: {}, defaultLocale: 'en' });
+	const render = mock(async () => new Response('page'));
+	const pending = Promise.resolve(onRequest(context, render));
+	const signal = await started.promise;
 	controller.abort();
-	expect(await result).toBeInstanceOf(Error);
-	expect(signal?.aborted).toBe(true);
-	expect(rendered).toBe(false);
+	await expect(pending).rejects.toBeInstanceOf(Error);
+	expect(signal.aborted).toBe(true);
+	expect(render).not.toHaveBeenCalled();
 });
 
 test('aborting a rendered dashboard interrupts its loader and runs its finalizer', async () => {
 	const started = Promise.withResolvers<void>();
-	let finalized = false;
-	spyOn(loaders, 'overview').mockImplementation(() =>
-		Effect.sync(() => started.resolve()).pipe(
-			Effect.andThen(Effect.never),
-			Effect.ensuring(Effect.sync(() => {
-				finalized = true;
-			})),
-		)
+	const finalized = mock();
+	const waiting = Effect.sync(() => started.resolve()).pipe(
+		Effect.andThen(Effect.never),
+		Effect.ensuring(Effect.sync(finalized)),
 	);
-	type Component = Parameters<experimental_AstroContainer['renderToString']>[0];
-	const module = mutableStruct({
-		default: Schema.declare<Component>((value): value is Component => typeof value === 'function'),
-	});
-	const loaded: unknown = await import(join(import.meta.dir, '../../src/components/Workspace.astro'));
+	spyOn(loaders, 'overview').mockReturnValue(waiting);
 	const container = await experimental_AstroContainer.create();
 	const controller = new AbortController();
-	const pending = container.renderToString(decodeSync(module, loaded).default, {
+	const pending = container.renderToString(Workspace, {
 		props: { section: 'overview' },
 		request: new Request(origin, { signal: controller.signal }),
 		locals: { actor: adminSubject },
@@ -288,5 +269,5 @@ test('aborting a rendered dashboard interrupts its loader and runs its finalizer
 	await started.promise;
 	controller.abort();
 	expect(await result).toBeInstanceOf(Error);
-	expect(finalized).toBe(true);
+	expect(finalized).toHaveBeenCalled();
 });

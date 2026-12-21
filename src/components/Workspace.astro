@@ -22,7 +22,10 @@ interface Props {
 	section: Section;
 }
 const { section } = Astro.props;
-const [view, outage] = await Effect.runPromise(
+const preloaded = section === 'executions'
+	? Astro.locals.executionsPage
+	: undefined;
+const [view, outage] = preloaded ?? await Effect.runPromise(
 	Effect.gen(function*() {
 		const { actor } = Astro.locals;
 		if (!actor) {
@@ -49,6 +52,12 @@ const [view, outage] = await Effect.runPromise(
 	section={section}
 	outage={outage.kind === 'loaded' ? outage.value : undefined}
 >
+	{section === 'executions' && outage.kind === 'failed' && (
+		<p class="notice" role="status">
+			{outage.message} Beepboop retries this check in the background.
+			<a href="https://www.githubstatus.com">Open GitHub Status</a>
+		</p>
+	)}
 	{view.section === 'overview' && <Overview data={view} />}
 	{view.section === 'repositories' && <Repositories data={view} />}
 	{view.section === 'packages' && <Packages data={view} />}

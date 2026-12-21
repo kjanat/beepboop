@@ -2,6 +2,7 @@
 declare namespace App {
 	interface Locals {
 		actor?: string;
+		executionsPage?: import('@/server/dashboard.ts').ExecutionsPage;
 		cfContext?: ExecutionContext;
 	}
 }
