@@ -29,6 +29,7 @@ import {
 	checksPolicy,
 	executionStateLabel,
 	isReleaseExecution,
+	publicationsCoveredBy,
 	publishesAutomatically,
 	releaseAttention,
 	releaseSetSummaries,
@@ -44,6 +45,21 @@ import {
 	runTone,
 	shownReason,
 } from '@/server/views/tone.ts';
+
+// A duplicate that never dispatched can be filed away only if the
+// completed chain already fulfilled that operation's publication contract.
+function dormantDuplicate(run: Execution, completed: readonly Execution[]): boolean {
+	if (
+		run.trigger.kind !== 'release' || run.attempts || run.runId !== undefined || run.publications.length
+		|| (run.state !== 'awaiting-approval' && run.state !== 'cancelled' && !statesWaitingForDispatch.includes(run.state))
+	) return false;
+	const target = attemptTarget(run);
+	return completed.some(previous => {
+		if (attemptTarget(previous) !== target) return false;
+		const verified = previous.publications.filter(p => p.outcome === 'succeeded');
+		return verified.length > 0 && publicationsCoveredBy(run, verified);
+	});
+}
 
 export function dashboard(
 	executions: readonly Execution[],
@@ -71,24 +87,28 @@ export function dashboard(
 		run.version && !run.releaseSet && !run.releaseStopScope && !archived.has(run)
 	);
 	for (const group of Object.values(Arr.groupBy(versioned, releaseScope))) {
-		if (!group.some(run => run.state === 'cancelled') || group.some(run => run.stopProgress)) continue;
+		if (group.some(run => run.stopProgress)) continue;
 		orderAttempts(group);
 		const retries = group.filter(run => run.state !== 'succeeded');
 		const successes = group.filter(run => run.state === 'succeeded');
 		const original = successes.reverse().find(run => run.operation === releaseOperation);
 		const required = original?.configuration.streams[original.stream]?.mustPublish;
 		if (!original || !required?.length || !retries.some(run => run.operation === releaseOperation)) continue;
-		const receipts = successes.filter(run => run.sourceSha === original.sourceSha).flatMap(run => run.publications);
+		const publicationRuns = successes.filter(run => run.sourceSha === original.sourceSha);
+		const receipts = publicationRuns.flatMap(run => run.publications.filter(p => p.outcome === 'succeeded'));
 		if (
 			!required.every(id =>
-				receipts.some(p => p.outcome === 'succeeded' && p.version === original.version && matchesPublication(id, p))
+				receipts.some(p => p.version === original.version && matchesPublication(id, p))
 			)
 		) continue;
 		if (
 			!retries.every(run =>
 				group.indexOf(run) > group.indexOf(original) && !successes.some(other => other.sourceSha === run.sourceSha)
-				&& run.state === 'cancelled' && (run.cancelledBy || run.releaseCancelledBy)
-				&& run.publications.every(p => p.outcome === 'cancelled' || p.outcome === 'skipped')
+				&& (
+					(run.state === 'cancelled' && (run.cancelledBy || run.releaseCancelledBy)
+						&& run.publications.every(p => p.outcome === 'cancelled' || p.outcome === 'skipped'))
+					|| dormantDuplicate(run, publicationRuns)
+				)
 			)
 		) continue;
 		for (const run of retries) archived.add(run);

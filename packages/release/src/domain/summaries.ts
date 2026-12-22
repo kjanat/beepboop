@@ -170,7 +170,7 @@ function completedLater(run: Execution, completed: readonly CompletedRelease[]) 
 
 // Success on the same operation can settle an unknown outcome only for the
 // publications it actually verified. A branch run can publish several versions.
-function resolvedBy(run: Execution, verified: readonly Publication[]): boolean {
+export function publicationsCoveredBy(run: Execution, verified: readonly Publication[]): boolean {
 	const covers = (id: string, version: string | undefined) =>
 		verified.some(entry => matchesPublication(id, entry) && (version === undefined || entry.version === version));
 	if (run.workflow?.refs && !covers(`refs:${run.operation}`, run.version)) return false;
@@ -217,7 +217,7 @@ export function publishedDuringApproval(candidate: Execution, runs: readonly Exe
 		run.state === 'succeeded' && run.trigger.kind === 'release' && attemptTarget(run) === target
 		&& run.createdAt <= candidate.createdAt && run.updatedAt >= candidate.createdAt
 		&& run.publications.some(p => p.outcome === 'succeeded')
-		&& resolvedBy(candidate, run.publications.filter(p => p.outcome === 'succeeded'))
+		&& publicationsCoveredBy(candidate, run.publications.filter(p => p.outcome === 'succeeded'))
 	);
 }
 
@@ -249,7 +249,7 @@ export function releaseAttention(
 				if (run !== latest || completedLater(run, completed)) current.delete(run);
 				continue;
 			}
-			if (verified && resolvedBy(run, verified)) current.delete(run);
+			if (verified && publicationsCoveredBy(run, verified)) current.delete(run);
 			if (run.state === 'succeeded') {
 				verified ??= [];
 				verified.push(...run.publications.filter(p => p.outcome === 'succeeded'));

@@ -390,6 +390,65 @@ describe('release cancellation and recovery', () => {
 		}
 	});
 
+	test('undispatched duplicate release chains become history after publication', async () => {
+		const { finished, releaseExecution } = await finishedRelease('pending', true);
+		const published = runFrom(finished, finished.updatedAt);
+		const tag = `v${widgetVersion}`;
+		const notes = {
+			manager: 'github-release' as const,
+			id: `github-release:${finished.repository}`,
+			name: finished.repository,
+			version: tag,
+			outcome: 'succeeded' as const,
+			required: false,
+		};
+		const ref = { ...notes, id: 'refs:github-release', manager: 'workflow' as const, version: widgetVersion };
+		const child = published('release-notes', 1, {
+			operation: operationOf('github-release'),
+			workflow: {
+				...defined(finished.workflow),
+				publications: [notes.id],
+				refs: { phase: 'version', prefix: 'v', signed: true, aliases: [] },
+			},
+			publications: [notes, ref],
+		});
+		const sha = 'b'.repeat(40);
+		const duplicate = runFrom(releaseExecution, finished.updatedAt)('duplicate-release', 2, {
+			sourceSha: sha,
+			attempts: 0,
+			runId: undefined,
+			publications: [],
+		});
+		const duplicateChild = runFrom(child, finished.updatedAt)('duplicate-release-notes', 3, {
+			sourceSha: sha,
+			state: 'ready',
+			attempts: 0,
+			runId: undefined,
+			publications: [],
+		});
+		for (const attempt of [duplicate, inAnyState(duplicate, 'cancelled')]) {
+			const rows = [finished, child, attempt, duplicateChild];
+			const release = defined(overview(overviewData(rows)).releases[0]);
+			const { commit, attention, cancellable } = release;
+			expect({ commit, attention, cancellable }).toEqual({ commit: finished.sourceSha, attention: false, cancellable: false });
+			expect(releaseStatus(release).label).toBe(`✓ ${widgetVersion}`);
+			await using page = await runsPage(rows);
+			expect(page.all('.execution-history article').map(run => run.id)).toEqual([attempt.id, duplicateChild.id]);
+			expect(page.all('form[data-action]')).toHaveLength(0);
+		}
+
+		for (const rows of [
+			[finished, duplicate, duplicateChild],
+			[finished, { ...child, publications: [notes] }, duplicate, duplicateChild],
+			[finished, { ...child, publications: [{ ...notes, version: 'v1.0.0' }, ref] }, duplicate, duplicateChild],
+			[{ ...finished, publications: [] }, child, duplicate, duplicateChild],
+			[finished, child, duplicate, { ...inAnyState(duplicateChild, 'running'), attempts: 1 }],
+		]) {
+			const release = defined(overview(overviewData(rows)).releases[0]);
+			expect(release.executions.some(run => run.id === duplicateChild.id)).toBe(true);
+		}
+	});
+
 	test('one warning links to the stopped member even when its sibling published the package', async () => {
 		const { finished, repository } = await finishedRelease('pending');
 		const attempt = runFrom({ ...finished, publications: [] });
