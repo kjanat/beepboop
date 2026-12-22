@@ -288,7 +288,10 @@ export class PushReleaseStarts {
 	): Effect.Effect<boolean, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			const dependentPublications = Object.values(stream.workflows).flatMap(workflow =>
-				workflow.needs?.length ? workflow.publications ?? [] : []
+				workflow.needs?.length
+					&& matchesRef(workflow.ref ?? repository.defaultBranch, `refs/heads/${repository.defaultBranch}`)
+					? workflow.publications ?? []
+					: []
 			);
 			const missing = packages.filter(pkg =>
 				tagPrefix(pkg.versionSource) === undefined && releasedVersion(pkg) !== version
@@ -308,6 +311,14 @@ export class PushReleaseStarts {
 				newest.changelogCorrection?.base ?? newest.sourceSha,
 				repository.sha,
 				workflows,
+			).pipe(
+				recover(error =>
+					logFailure('dependent-publications.failed', error, {
+						repository: repository.name,
+						stream: name,
+						releaseExecution: newest.id,
+					}).pipe(Effect.as(true))
+				),
 			);
 		});
 	}
