@@ -5,6 +5,7 @@ import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
 import { managerNames, managerSpec } from '@/domain/catalog.ts';
 import { maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import { parseJsonFile } from '@/domain/parsing/json.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
@@ -356,7 +357,7 @@ function constraintsChanged(edit: Edit) {
 	const manifest = lockfileManagers.find(spec => spec.manifests.some(pattern => pattern.test(edit.path)));
 	if (!manifest) return false;
 	function constraints(text: string) {
-		const parsed = packageJson.test(edit.path) ? object(JSON.parse(text)) : tomlTable(text);
+		const parsed = packageJson.test(edit.path) ? object(parseJsonFile(text)) : tomlTable(text);
 		if (!parsed) return;
 		const data = object(parsed);
 		const project = object(data.project);

@@ -379,6 +379,13 @@ test('a prepared blob id can only confirm a reviewed compact edit', async () => 
 			);
 		}
 	}
+	const original = plan({ edits: [edit] });
+	expect(await Effect.runPromise(preparedFilesMatchingPlan(original, [{ path, after }], [path]))).toEqual([compact]);
+	for (const [reviewed, content] of [[original, before], [plan({ edits: [compact] }), after]] as const) {
+		expect(await failure(preparedFilesMatchingPlan(reviewed, [{ path, after: content }], [path]))).toBe(
+			'Prepared manifest differs from the reviewed plan',
+		);
+	}
 	const lock = { path: 'Cargo.lock', oid: proposal.oid };
 	expect(await failure(preparedFilesMatchingPlan(plan(), [lock], [lock.path]))).toBe(
 		'Prepared lockfile requires content',

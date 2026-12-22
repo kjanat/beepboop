@@ -51,6 +51,23 @@ test('npm version and dependency edits change only the edited values', async () 
 	expect(after.get('site/package.json')).toBe(site.replace('"lib": "~1.2.3"', '"lib": "~1.3.0"'));
 });
 
+test('npm, JSON versionFiles and lockfile edits preserve the BOM and surrounding text', async () => {
+	const files = {
+		'package.json': '\uFEFF{"name":"app","version":"1.2.3","description":"keep\uFEFFthis"}\r\n',
+		'package-lock.json':
+			'\uFEFF{"name":"app","lockfileVersion":3,"version":"1.2.3","packages":{"":{"version":"1.2.3"}}}\r\n',
+	};
+	const source = { ...snapshot(), files, paths: Object.keys(files) };
+	const inventory = discover(source, ['npm']);
+	expect(inventory.packages.map(pkg => pkg.name)).toEqual(['app']);
+	const planned = await Effect.runPromise(planRelease(source, inventory, { version: '1.3.0' }, undefined, undefined, [
+		{ path: 'package.json', format: 'json', key: ['version'], template: '{version}' },
+	]));
+	expect(planned.edits).toEqual(expect.arrayContaining(
+		Object.entries(files).map(([path, before]) => ({ path, before, after: before.replaceAll('1.2.3', '1.3.0') })),
+	));
+});
+
 test('an npm manifest without a version gets one line and keeps the rest of its text', async () => {
 	const { editVersion } = npmManager;
 	if (!editVersion) throw new Error('the npm adapter edits versions');

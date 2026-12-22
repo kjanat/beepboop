@@ -35,6 +35,7 @@ import { githubRelease, publishesGithubRelease } from '@/release/domain/github-r
 import { managedReleaseForObservedTag, resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
 import {
+	isSubmissionEdit,
 	preparedFilesMatchingPlan,
 	workflowRunReleaseStartRefusal,
 } from '@/release/domain/planning/workflow-run-release-rules.ts';
@@ -383,10 +384,11 @@ export const workflowEndpoints = {
 		Effect.gen(function*() {
 			const execution = yield* boundExecution(context, input.executionId);
 			const { gateway, store } = context.service;
-			const plan = execution.preparation?._tag === 'Delegated' ? execution.preparation.plan : undefined;
-			if (execution.operation !== prepareOperation || !plan) {
+			const preparation = execution.preparation;
+			if (execution.operation !== prepareOperation || preparation?._tag !== 'Delegated') {
 				return yield* precondition('Execution has no preparation plan');
 			}
+			const { plan } = preparation;
 			const source = yield* gateway.snapshotSource(execution.repository, execution.repositoryId, execution.sourceSha);
 			const paths = source.entries.filter(entry => entry.type === 'blob' && entry.mode !== '120000').map(entry =>
 				entry.path
@@ -400,11 +402,10 @@ export const workflowEndpoints = {
 				input.files.map(file => 'content' in file ? { path: file.path, after: file.content } : file),
 				plan.lockfiles ? paths : Object.keys((yield* buildSnapshot(source, plan.edits.map(edit => edit.path))).files),
 			);
-			if (!prepared.length) return { unchanged: true };
 			const edits: Edit[] = [];
 			for (const file of prepared) {
 				if ('before' in file) {
-					edits.push(file);
+					if (isSubmissionEdit(file)) edits.push(file);
 					continue;
 				}
 				const before = yield* source.read(file.path);
@@ -418,7 +419,10 @@ export const workflowEndpoints = {
 					: file.after;
 				if (before !== after) edits.push(compactEdit({ path: file.path, before, after }));
 			}
-			if (!edits.length) return { unchanged: true };
+			// An empty retry must still match a previous submission and return its saved result.
+			if (!edits.length && !preparation.result && !preparation.edits?.some(isSubmissionEdit)) {
+				return { unchanged: true };
+			}
 			const result = yield* context.service.coordinators.prepared(
 				execution.repositoryId,
 				execution.id,

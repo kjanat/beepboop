@@ -13,6 +13,8 @@ import type { VersionFile } from '@/domain/version-files.ts';
 import { parseVersionRequest } from '@/domain/version-request.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
+import type { SnapshotBudget } from '@/release/domain/freeze-edits.ts';
+import { snapshotBudget } from '@/release/domain/freeze-edits.ts';
 import { fileEdits } from '@/release/domain/planning/editors.ts';
 import type { LockfilePreparation } from '@/release/domain/planning/lockfiles.ts';
 import { planLocks } from '@/release/domain/planning/lockfiles.ts';
@@ -20,7 +22,7 @@ import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/plan
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
 export type PlannedOperation = Decoded<typeof plannedOperation> & { version: string };
-export interface ReleaseSetPlan {
+export interface ReleaseSetPlan extends SnapshotBudget {
 	_tag: 'ReleaseSet';
 	lockfiles: string[];
 	lockfilePreparation?: LockfilePreparation;
@@ -143,6 +145,7 @@ export function planReleaseSet(
 		return {
 			_tag: 'ReleaseSet',
 			lockfiles,
+			...(yield* snapshotBudget(snapshot.files, edits)),
 			sourceSha: snapshot.sha,
 			groups: [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)),
 			operations: order,

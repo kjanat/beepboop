@@ -1,12 +1,12 @@
 import type { GitRepository } from '@kjanat/effect-octokit/refs';
 import { listRefs, publicFileAtCommit, resolve } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Schema } from 'effect';
-import { maxVersionFileBytes } from '@/domain/compact-edit.ts';
+import { inlineFileLimit, maxLargeFileBytes, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
-import { fromSync } from '@/domain/problems/classify.ts';
+import { fromJson } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { tagRefPrefix } from '@/domain/ref-pattern.ts';
@@ -44,7 +44,6 @@ export interface SnapshotSource {
 	tags(prefixes: readonly string[]): Effect.Effect<string[], DomainError>;
 }
 
-const inlineFileLimit = 1_048_576;
 type FileReader = Pick<GitHubRequests, 'endpoint' | 'rawBlob'>;
 
 interface ReadBudget {
@@ -122,7 +121,7 @@ function commitReader(
 	entries: readonly TreeEntry[],
 	remote?: GitRepository,
 ): SnapshotSource['read'] {
-	const budget: ReadBudget = { paths: new Set(), remaining: 8 * 1_048_576 };
+	const budget: ReadBudget = { paths: new Set(), remaining: maxLargeFileBytes };
 	const large = new Map(
 		entries.filter(entry => entry.type === 'blob' && (entry.size ?? 0) > inlineFileLimit).map(
 			entry => [entry.path, entry],
@@ -282,6 +281,6 @@ export function readPublicJsonFile(
 		);
 		const content = yield* readFile(github, name, path, commitSha, '');
 		if (content === null) return undefined;
-		return { value: yield* fromSync((): unknown => JSON.parse(content)), sha: commitSha };
+		return { value: yield* fromJson(content), sha: commitSha };
 	});
 }

@@ -41,6 +41,7 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
+import type { SnapshotBudget } from '@/release/domain/freeze-edits.ts';
 import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 import {
 	executionId,
@@ -51,11 +52,17 @@ import {
 } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
+import { isSubmissionEdit } from '@/release/domain/planning/workflow-run-release-rules.ts';
 import { preparationRequest } from '@/release/domain/preparation-request.ts';
 import { releasePublicationCommit } from '@/release/domain/refs.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
+
+const orderedSubmission = Effect.fnUntraced(function*(edits: readonly Edit[], plan: SnapshotBudget) {
+	const frozen = yield* freezeEdits(edits.filter(isSubmissionEdit), plan.largeFiles);
+	return frozen.sort((a, b) => a.path.localeCompare(b.path));
+});
 
 function awaitingParentRun(parent: Execution): boolean {
 	return parent.runId !== undefined && (parent.state === 'running' || (parent.state === 'uncertain' && !parent.github));
@@ -315,8 +322,11 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.operation !== prepareOperation || preparation?._tag !== 'Delegated') {
 						return yield* precondition('Preparation run identity mismatch');
 					}
-					const ordered = (yield* freezeEdits(edits)).sort((a, b) => a.path.localeCompare(b.path));
-					if (preparation.edits && !structurallyEqual(preparation.edits, ordered)) {
+					const ordered = yield* orderedSubmission(edits, preparation.plan);
+					if (
+						preparation.edits
+						&& !structurallyEqual(yield* orderedSubmission(preparation.edits, preparation.plan), ordered)
+					) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
 					if (preparation.result) return preparation.result;

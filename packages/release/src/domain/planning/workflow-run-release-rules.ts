@@ -46,6 +46,12 @@ export interface PreparedFile {
 
 type LockSplice = { path: string; splice: NonNullable<Edit['splice']> };
 
+// Stored submissions predating compact edits also included unchanged lockfiles.
+export function isSubmissionEdit(edit: Edit): boolean {
+	return !isLockfile(edit.path)
+		|| (edit.splice ? edit.splice.beforeOid !== edit.splice.afterOid : edit.before !== edit.after);
+}
+
 export function preparedFilesMatchingPlan(
 	plan: { readonly edits: readonly Edit[]; readonly lockfiles?: readonly string[] },
 	proposed: readonly (PreparedFile | LockSplice | { path: string; oid: string })[],
@@ -64,7 +70,7 @@ export function preparedFilesMatchingPlan(
 		if ([...allowedLocks].some(path => !proposed.some(file => file.path === path))) {
 			return yield* precondition('Prepared release is missing a lockfile');
 		}
-		const reviewed = new Map(plan.edits.map(edit => [edit.path, compactEdit(edit)]));
+		const reviewed = new Map(plan.edits.map(edit => [edit.path, edit]));
 		const prepared: (Edit | PreparedFile | LockSplice)[] = [];
 		for (const file of proposed) {
 			const planned = reviewed.get(file.path);
@@ -74,11 +80,13 @@ export function preparedFilesMatchingPlan(
 				prepared.push(file);
 				continue;
 			}
-			const matches = planned.splice
-				? 'oid' in file && file.oid === planned.splice.afterOid
-				: 'after' in file && file.after === planned.after;
+			// A runner that began before deployment can still submit the frozen inline bytes.
+			const compact = compactEdit(planned);
+			const matches = 'oid' in file
+				? compact.splice && file.oid === compact.splice.afterOid
+				: !planned.splice && 'after' in file && file.after === planned.after;
 			if (!matches) return yield* precondition('Prepared manifest differs from the reviewed plan');
-			prepared.push(planned);
+			prepared.push(compact);
 		}
 		if (plan.edits.some(edit => !proposed.some(file => file.path === edit.path))) {
 			return yield* precondition('Prepared release is missing a planned edit');

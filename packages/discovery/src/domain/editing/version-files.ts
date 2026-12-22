@@ -3,6 +3,7 @@ import { isScalar } from 'yaml';
 import { rotateKeepAChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { editTomlVersion, parseToml } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { parseJsonFile } from '@/domain/parsing/json.ts';
 import { validYaml, yamlData, yamlDocument } from '@/domain/parsing/yaml.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -68,7 +69,7 @@ type StructuredVersionFile = Exclude<VersionFile, { format: 'text' | 'keep-a-cha
 function edit(source: string, rule: StructuredVersionFile, value: string): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
 		if (rule.format === 'toml') return yield* editTomlVersion(source, rule.key, value);
-		if (rule.format === 'json') yield* fromSync((): unknown => JSON.parse(source));
+		if (rule.format === 'json') yield* fromSync((): unknown => parseJsonFile(source));
 		const document = yield* Effect.fromResult(validYaml(source, 'Invalid version document'));
 		const node = document.getIn(rule.key, true);
 		if (!isScalar(node) || typeof node.value !== 'string' || !node.range) {
@@ -79,7 +80,7 @@ function edit(source: string, rule: StructuredVersionFile, value: string): Effec
 		}
 		const result = source.slice(0, node.range[0]) + JSON.stringify(value) + source.slice(node.range[1]);
 		const updated = yield* Effect.fromResult(validYaml(result, 'Version edit produced invalid syntax'));
-		const data = yield* fromSync((): unknown => rule.format === 'json' ? JSON.parse(result) : yamlData(updated));
+		const data = yield* fromSync((): unknown => rule.format === 'json' ? parseJsonFile(result) : yamlData(updated));
 		if ((yield* valueAt(data, rule.key)) !== value) {
 			return yield* precondition('Version edit did not update the selected field');
 		}
@@ -90,7 +91,7 @@ function edit(source: string, rule: StructuredVersionFile, value: string): Effec
 function currentValue(source: string, rule: StructuredVersionFile): Effect.Effect<unknown, DomainError> {
 	const data = rule.format === 'toml'
 		? fromSync(() => parseToml(source))
-		: fromSync((): unknown => rule.format === 'json' ? JSON.parse(source) : yamlData(yamlDocument(source)));
+		: fromSync((): unknown => rule.format === 'json' ? parseJsonFile(source) : yamlData(yamlDocument(source)));
 	return data.pipe(Effect.flatMap(data => valueAt(data, rule.key)));
 }
 

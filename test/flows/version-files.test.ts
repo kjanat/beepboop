@@ -835,13 +835,14 @@ test('a large version file survives managed preview, storage, and a pending Git 
 	expect(preview[0]?.after).toContain('.minor_version = 10');
 	expect(JSON.stringify(preview).length).toBeLessThan(1024);
 	const execution = await Effect.runPromise(createReleasePreparation(ready, defaultStreamName, plan));
-	const checkpoint = preparationCheckpoint(execution, 'c'.repeat(40), true);
+	const packed = { author: 'bot <bot@example.com> 123 +0000', message: 'Version' };
+	const checkpoint = preparationCheckpoint(execution, 'c'.repeat(40), packed);
 	const stored = JSON.stringify(encodeSync(executionSchema, checkpoint));
 	expect(stored.length).toBeLessThan(8192);
 	const recovered = decodeExecutionV1(JSON.parse(stored));
 	const prep = recovered.preparation;
 	if (prep?._tag !== 'Managed') throw new Error('Expected managed preparation');
-	expect(prep.packed).toBe(true);
+	expect(prep.packed).toEqual(packed);
 	expect(preparationRequest(recovered, prep, root, { ...prep, edits: prep.plan.edits })._tag).toBe('OpenPullRequest');
 	expect(await Effect.runPromise(planIdentity(prep.plan, ready))).toBe(
 		await Effect.runPromise(planIdentity(plan, ready)),
@@ -866,4 +867,24 @@ test('compact edits retain complete UTF-8 characters and bound widely separated 
 	await expect(
 		Effect.runPromise(freezeEdits([{ path: 'VERSION', before: 'a' + middle + 'a', after: 'b' + middle + 'b' }])),
 	).rejects.toThrow('512 KiB');
+});
+
+test('large-file budget counts final bytes once per path, including unchanged snapshot files', async () => {
+	const mib = 1_048_576;
+	const before = 'version="1.0.0"'.padEnd(2 * mib);
+	const root = snapshotOf({
+		'README.md': before,
+		'other/package.json': ' '.repeat(2 * mib),
+		'CHANGELOG.md': 'é'.repeat(2 * mib),
+		'inline.md': ' '.repeat(mib),
+	});
+	const rules = [decodeSync(versionFileSchema, literal)];
+	const plan = await Effect.runPromise(planVersionFiles(root, '1.0.1', rules));
+	expect(plan.edits).toHaveLength(1);
+	const lock = compactEdit({ path: 'package-lock.json', before, after: before + 'x' });
+	await expect(Effect.runPromise(freezeEdits([...plan.edits, lock], plan.largeFiles))).rejects.toThrow('8 MiB');
+	await expect(Effect.runPromise(planVersionFiles(root, '1.0.10', rules))).rejects.toThrow('8 MiB');
+	const edit = compactEdit({ path: '0', before, after: before + 'x' });
+	const four = Array.from({ length: 4 }, (_, i) => ({ ...edit, path: String(i) }));
+	await expect(Effect.runPromise(freezeEdits(four))).rejects.toThrow('8 MiB');
 });

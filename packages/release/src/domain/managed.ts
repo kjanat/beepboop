@@ -30,7 +30,7 @@ export function createReleasePreparation(
 	started?: ReleaseStarted,
 ): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
-		const plan = { ...input, edits: yield* freezeEdits(input.edits) };
+		const plan = { ...input, edits: yield* freezeEdits(input.edits, input.largeFiles) };
 		if (!repository.configuration.streams[stream]?.prepare.workflow) {
 			return yield* createManagedPreparation(repository, stream, plan, started);
 		}

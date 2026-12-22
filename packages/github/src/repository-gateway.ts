@@ -8,7 +8,7 @@ import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts'
 import type { Edit } from '@/domain/inventory.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { upstream } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
@@ -21,6 +21,7 @@ import type { RevisionFiles, SnapshotSource } from '@/github/contents.ts';
 import { readFile, readPublicJsonFile, revisionFiles, snapshotSource } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { ensureIssue, mergeCommit } from '@/github/issues.ts';
+import { packFailure } from '@/github/pack-failure.ts';
 import { copyReleaseAsset } from '@/github/releases.ts';
 import { contains, defaultRevision, repositoryId } from '@/github/repositories.ts';
 import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
@@ -44,18 +45,6 @@ import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
-function packFailure(error: unknown, token: string) {
-	const code = error instanceof Error && 'code' in error ? String(error.code) : 'validation';
-	const detail = (error instanceof Error ? error.message : String(error)).replaceAll(token, '[redacted]').replaceAll(
-		btoa(`x-access-token:${token}`),
-		'[redacted]',
-	);
-	const message = `Git preparation (${code}): ${detail}`;
-	return ['validation', 'cas_conflict', 'push_rejected', 'bad_request', 'limit_exceeded'].includes(code)
-		? precondition(message)
-		: upstream('github', message);
-}
-
 export class RepositoryGateway {
 	constructor(
 		credentials: GitHubAppKey,
@@ -74,35 +63,32 @@ export class RepositoryGateway {
 		base: string,
 		edits: Edit[],
 		message: string,
-		createdAt: number,
+		author: string,
 	): Effect.Effect<
 		{ head: string; push: (ref: string, oldOid: string) => Effect.Effect<void, DomainError> },
 		DomainError
 	> {
 		const fetchImpl = this.transport;
-		return this.botIdentity.pipe(Effect.flatMap(bot => {
-			const author = `${bot.login} <${bot.email}> ${Math.floor(createdAt / 1000)} +0000`;
-			return Effect.tryPromise({
-				try: signal =>
-					prepareThinPack({
-						url: `https://github.com/${name}.git`,
-						token,
-						base,
-						edits,
-						message,
-						author,
-						signal,
-						fetchImpl,
-					}),
-				catch: error => packFailure(error, token),
-			}).pipe(Effect.map(pack => ({
-				head: pack.head,
-				push: (ref: string, oldOid: string) => Effect.tryPromise({
-					try: signal => pack.push(ref, oldOid, signal),
-					catch: error => packFailure(error, token),
+		return Effect.tryPromise({
+			try: signal =>
+				prepareThinPack({
+					url: `https://github.com/${name}.git`,
+					token,
+					base,
+					edits,
+					message,
+					author,
+					signal,
+					fetchImpl,
 				}),
-			})));
-		}));
+			catch: error => packFailure(error, token),
+		}).pipe(Effect.map(pack => ({
+			head: pack.head,
+			push: (ref: string, oldOid: string) => Effect.tryPromise({
+				try: signal => pack.push(ref, oldOid, signal),
+				catch: error => packFailure(error, token),
+			}),
+		})));
 	}
 	readonly supportsBootstrap = (revision: string) => publishedBootstrapSupport(this.transport, revision);
 	readonly resolveAction = (repository: string) => latestActionRef(this.transport, repository);

@@ -13,6 +13,7 @@ import { parseVersionRequest } from '@/domain/version-request.ts';
 import { tagPrefix, versionSourceText } from '@/domain/version-tags.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
+import { snapshotBudget } from '@/release/domain/freeze-edits.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
 import { planLocks } from '@/release/domain/planning/lockfiles.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
@@ -121,6 +122,7 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 		_tag: 'Release',
 		lockfiles,
 		version,
+		...(deferLocks ? {} : yield* snapshotBudget(snapshot.files, edits)),
 		sourceSha: snapshot.sha,
 		packages,
 		edits,

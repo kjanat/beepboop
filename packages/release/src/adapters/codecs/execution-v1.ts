@@ -61,7 +61,9 @@ const edit: Schema.Codec<Edit, unknown> = mutableStruct({
 	after: Schema.String,
 });
 const lockfilePreparation = Schema.optional(mutableStruct({ resolutions: strings, unread: strings }));
+const largeFiles = Schema.optional(mutableArray(mutableStruct({ path: Schema.String, size: Schema.Number })));
 const releasePlanFields = {
+	largeFiles,
 	lockfilePreparation,
 	lockfiles: Schema.optional(strings),
 	version: Schema.String,
@@ -72,6 +74,7 @@ const releasePlanFields = {
 	requiresPreparation: Schema.Boolean,
 };
 const releaseSetPlanFields = {
+	largeFiles,
 	lockfilePreparation,
 	lockfiles: strings,
 	sourceSha: Schema.String,
@@ -177,7 +180,7 @@ export const preparationOutcomeSchema: Schema.Codec<PreparationOutcome, unknown>
 	started: Schema.optional(releaseStarted),
 });
 const preparationProgress = {
-	packed: Schema.optional(Schema.Literal(true)),
+	packed: Schema.optional(Schema.Struct({ author: Schema.String, message: Schema.String })),
 	head: Schema.optional(Schema.String),
 	result: Schema.optional(preparationResultSchema),
 };

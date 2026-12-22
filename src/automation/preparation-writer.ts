@@ -11,7 +11,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { preparationCheckpoint, preparationFinished } from '@/release/domain/execution/execution.ts';
-import type { Execution } from '@/release/domain/execution/types.ts';
+import type { Execution, PackedCommit } from '@/release/domain/execution/types.ts';
 import { pendingAutoMerge } from '@/release/domain/execution-facts.ts';
 import type { PreparationRequest } from '@/release/domain/preparation-request.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
@@ -79,7 +79,7 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 			const write = (request: PreparationRequest): Effect.Effect<PreparationSubmission, DomainError> =>
 				Effect.gen(function*() {
 					const latest = yield* Ref.make(request.execution);
-					const checkpoint = (head: string, packed = false) =>
+					const checkpoint = (head: string, packed?: PackedCommit) =>
 						Ref.updateAndGet(latest, execution => preparationCheckpoint(execution, head, packed)).pipe(
 							Effect.flatMap(executions.put),
 						);
@@ -99,6 +99,7 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 								coAuthored,
 								createdAt: request.execution.createdAt,
 								packedHead: request.preparation.head,
+								packed: request.preparation.packed,
 							}).pipe(
 								Effect.map(opened),
 							),

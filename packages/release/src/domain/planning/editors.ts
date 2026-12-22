@@ -7,6 +7,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { parseSemVer } from '@/domain/version.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
+import { snapshotBudget } from '@/release/domain/freeze-edits.ts';
 import { planLocks } from '@/release/domain/planning/lockfiles.ts';
 
 export function fileEdits(
@@ -45,6 +46,7 @@ export const planVersionFiles = Effect.fn('planVersionFiles')(function*(
 		_tag: 'Release',
 		lockfiles,
 		version,
+		...(yield* snapshotBudget(snapshot.files, edits)),
 		sourceSha: snapshot.sha,
 		packages: [],
 		...(lockfilePreparation ? { lockfilePreparation } : {}),

@@ -5,6 +5,7 @@ import { npmTargetDescriptor, platformMap, targetFields, targetsSchema } from '@
 import { npmTargets } from '@/domain/catalog.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { publishable, registry } from '@/domain/package-publication.ts';
+import { parseJsonFile } from '@/domain/parsing/json.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import type { VersionSource } from '@/domain/version-tags.ts';
 import { fileSource, latestTag, parseVersionSource, tagSource, versionSourceText } from '@/domain/version-tags.ts';
@@ -74,7 +75,7 @@ function readVersion(snapshot: Snapshot, source: VersionSource): { version?: str
 	if (!file || !key || !repositoryRelativePath(file)) return undefined;
 	const parsed = file.endsWith('Cargo.toml')
 		? tomlTable(snapshot.files[file])
-		: Result.getOrElse(Result.try((): unknown => JSON.parse(snapshot.files[file] ?? '')), () => undefined);
+		: Result.getOrElse(Result.try((): unknown => parseJsonFile(snapshot.files[file] ?? '')), () => undefined);
 	const value = key.split('.').reduce<unknown>((current, key) => object(current)[key], parsed);
 	return typeof value === 'string' ? { version: value } : undefined;
 }
@@ -87,7 +88,7 @@ export function discoverNpmTargets(snapshot: Snapshot, inventory: Inventory): bo
 	const documents = new Map<string, unknown>();
 	for (const [path, source] of Object.entries(snapshot.files)) {
 		if (!npmTargets.test(path)) continue;
-		const parsed = Result.try((): unknown => JSON.parse(source));
+		const parsed = Result.try((): unknown => parseJsonFile(source));
 		if (Result.isFailure(parsed)) {
 			inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', 'invalid target descriptor JSON'));
 		} else documents.set(path, parsed.success);

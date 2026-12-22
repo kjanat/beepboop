@@ -282,13 +282,15 @@ export function planIdentity(
 			diagnostics,
 		}
 		: { ...fields, operations: identifiedReleaseSetOperations(fields.operations, operations), diagnostics };
-	return freezeEdits(plan.edits).pipe(Effect.flatMap(edits => fromPromise(() =>
-		sha256Hex(JSON.stringify({
-			plan: { ...identifiedPlan, edits },
-			configuration: configuration && identifiedConfigurationEncoding(configuration),
-			presetShas: provenance?.presetShas && presetRevisionTexts(provenance.presetShas),
-		}, edits.some(edit => edit.splice) ? orderedFields : undefined))
-	)));
+	return freezeEdits(plan.edits, plan.largeFiles).pipe(
+		Effect.flatMap(edits => fromPromise(() =>
+			sha256Hex(JSON.stringify({
+				plan: { ...identifiedPlan, edits },
+				configuration: configuration && identifiedConfigurationEncoding(configuration),
+				presetShas: provenance?.presetShas && presetRevisionTexts(provenance.presetShas),
+			}, edits.some(edit => edit.splice) ? orderedFields : undefined))
+		)),
+	);
 }
 
 function identifiedConfigurationEncoding(configuration: Configuration): unknown {

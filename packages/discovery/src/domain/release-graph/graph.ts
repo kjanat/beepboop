@@ -25,6 +25,7 @@ import { destinationLabels, goreleaserConfig, managerSpec, managersPublishingTo 
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
+import { parseJsonFile } from '@/domain/parsing/json.ts';
 import { yaml, yamlStrings } from '@/domain/parsing/yaml.ts';
 import { validRepository } from '@/domain/repository-name.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -1699,7 +1700,7 @@ function incompleteProducts(
 		if (re2(/(?:^|\/)package\.json$/).test(path) && source) {
 			let manifest: Record<string, unknown>;
 			try {
-				manifest = object(JSON.parse(source));
+				manifest = object(parseJsonFile(source));
 			} catch {
 				continue;
 			}

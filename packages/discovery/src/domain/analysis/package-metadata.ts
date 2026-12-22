@@ -5,6 +5,7 @@ import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
+import { parseJsonFile } from '@/domain/parsing/json.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 
@@ -48,7 +49,7 @@ function cargoMissing(snapshot: Snapshot, pkg: Package): string[] {
 }
 
 function npmMissing(snapshot: Snapshot, pkg: Package): string[] {
-	const parsed = Result.try(() => object(JSON.parse(snapshot.files[pkg.manifest] ?? '')));
+	const parsed = Result.try(() => object(parseJsonFile(snapshot.files[pkg.manifest] ?? '')));
 	if (Result.isFailure(parsed)) return [];
 	const manifest = parsed.success;
 	const dir = parentDirectory(pkg.manifest);

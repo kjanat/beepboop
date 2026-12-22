@@ -9,6 +9,8 @@ import { compactEdit } from '@/domain/compact-edit.ts';
 import { upstream } from '@/domain/problems/domain-error.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 
+import type { PackedCommit } from '@/release/domain/execution/types.ts';
+
 let world: World;
 eachWorld(created => {
 	world = created;
@@ -54,16 +56,23 @@ test('replay checks the recorded head, reconciles a lost push reply and protects
 			return yield* upstream('github', 'lost connection');
 		}),
 	}));
-	const checkpoint = (oid: string, packed?: boolean) => Effect.sync(() => {
-		expect(packed).toBe(true);
+	let packed: PackedCommit | undefined;
+	const checkpoint = (oid: string, commit?: PackedCommit) => Effect.sync(() => {
+		expect(commit?.message).toContain('Co-authored-by: octo');
+		expect(commit?.author).toContain('1797940604 +0000');
+		packed = commit;
 		expect(oid).toBe(head);
 		events.push('checkpoint');
 	});
-	const open = (packedHead?: string) => Effect.runPromise(pullRequest(gateway, { ...draft, checkpoint, packedHead }));
+	const open = (packedHead?: string) =>
+		Effect.runPromise(pullRequest(gateway, { ...draft, coAuthored: true, checkpoint, packedHead, packed }));
 	await expect(open()).rejects.toThrow('lost connection');
 	expect(events).toEqual(['checkpoint', 'push']);
+	const owner = spyOn(gateway, 'ownerLogin').mockReturnValue(Effect.succeed('renamed'));
+	Object.defineProperty(gateway, 'botIdentity', { value: Effect.fail(upstream('github', 'bot unavailable')) });
 	await expect(open('c'.repeat(40))).rejects.toThrow('differs from the preparation checkpoint');
 	expect(repository.pulls.length).toBe(0);
+	expect(owner).not.toHaveBeenCalled();
 	dropBefore = false;
 	const created = await open(head);
 	expect(created.head).toBe(head);
@@ -73,6 +82,7 @@ test('replay checks the recorded head, reconciles a lost push reply and protects
 	await expect(open(head)).rejects.toThrow('preserve user edits');
 	expect(events).toEqual(['checkpoint', 'push', 'checkpoint', 'push']);
 	expect(pack).toHaveBeenCalledTimes(3);
+	for (const call of pack.mock.calls) expect(call.slice(4)).toEqual([packed?.message, packed?.author]);
 });
 
 test('signature-protected version branches use a verified GitHub commit for a compact edit', async () => {

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { runIdentity } from '@root/test/support/actions.ts';
+import { defined } from '@root/test/support/defined.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
 import { prepareWorkflow } from '@root/test/support/packed-release.ts';
@@ -8,8 +9,9 @@ import { passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { workflowBeginView } from '@/contract/views.ts';
-import { compactEdit, digestText } from '@/domain/compact-edit.ts';
+import { compactEdit, digestText, expandEdit } from '@/domain/compact-edit.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
+import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 
 let world: World;
 eachWorld(created => {
@@ -18,7 +20,11 @@ eachWorld(created => {
 
 const parserPath = 'src/parser.c';
 
-async function beginVersionCommit(source: 'tags' | 'manifest' | 'regenerate' | 'parser', lockPadding = '') {
+async function beginVersionCommit(
+	source: 'tags' | 'manifest' | 'regenerate' | 'parser',
+	lockPadding = '',
+	changelogPadding = '',
+) {
 	const regenerate = source === 'regenerate';
 	const manifest = source === 'manifest';
 	const repository = widget(world.github, { configured: false, version: manifest ? '0.6.1' : '1.0.0' });
@@ -66,7 +72,7 @@ async function beginVersionCommit(source: 'tags' | 'manifest' | 'regenerate' | '
 ## [0.6.1] - 2026-12-14
 
 [Unreleased]: https://github.com/octo/widget/compare/v0.6.1...HEAD
-`,
+${changelogPadding}`,
 	}, 'Prepare the release in a workflow');
 	passChecks(repository, head.sha);
 	const api = bearer(world, await world.cliSession());
@@ -240,4 +246,39 @@ test('a regenerated lockfile splice must reproduce its claimed output from the f
 	expect(world.github.head(repository)).toBe(head.sha);
 	expect((await submit(splice.insert)).status).toBe(200);
 	expect(world.github.file(repository, path, world.github.head(repository)) === after).toBe(true);
+});
+
+test('a saved inline submission with an unchanged lockfile can be replayed after compaction', async () => {
+	const { repository, executionId, prepare, head, edits } = await beginVersionCommit(
+		'regenerate',
+		'',
+		'x'.repeat(33_000),
+	);
+	const lock = 'package-lock.json';
+	const before = world.github.file(repository, lock, head.sha);
+	if (!before) throw new Error('Missing source lock');
+	expect(edits.find(edit => edit.path === 'CHANGELOG.md')?.splice).toBeDefined();
+	const inline = edits.map(edit => expandEdit(edit, defined(world.github.file(repository, edit.path, head.sha))));
+	const submit = (content: string) => prepare('/api/workflow/prepared', {
+		executionId,
+		files: [...inline.map(edit => ({ path: edit.path, content: edit.after })), { path: lock, content }],
+	});
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = `execution:${executionId}`;
+	const execution = decodeExecutionV1(await storage.get(key));
+	const preparation = execution.preparation;
+	if (preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	const plan = { ...preparation.plan, edits: inline };
+	await storage.put(key, { ...execution, preparation: { ...preparation, plan } });
+	const submitted = await submit(before);
+	expect(submitted.status).toBe(200);
+	const saved = decodeExecutionV1(await storage.get(key));
+	const historical = [...inline, { path: lock, before, after: before }];
+	await storage.put(key, { ...saved, preparation: { ...saved.preparation, plan, edits: historical } });
+	const retry = await submit(before);
+	expect(retry.status).toBe(200);
+	expect(retry.body).toEqual(submitted.body);
+	const changed = await submit(before + '\n');
+	expect(changed.status).toBe(422);
+	expect(JSON.stringify(changed.body)).toContain('Submitted preparation changed');
 });

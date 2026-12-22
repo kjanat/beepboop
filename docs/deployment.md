@@ -17,6 +17,17 @@ repository includes the configuration for `beepboop.kjanat.dev` and the
    pending database migrations and backfills typed projection metadata before uploading
    the Worker. The existing Worker keeps serving until both stages finish successfully.
 
+## Roll out compact preparation edits
+
+Before running a preparation that uses compact edits, verify that **Verify and publish Actions**
+has published the matching `actions/prepare@v1`. Update any workflow pinned to an older
+commit. Its apply and submit steps expect whole files and cannot process splices.
+
+A pending Git push can have a checkpoint before GitHub receives the commit. During
+rollback, keep a coordinator that understands compact edits and packed checkpoints
+until those preparations finish. If already rolled back, restore that coordinator
+and retry the pending preparations so it can recreate the exact commits.
+
 ## Local development
 
 Run `bun run dev` (or `bun run start`) and open `http://localhost:4321`. Startup applies the D1

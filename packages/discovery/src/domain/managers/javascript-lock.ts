@@ -4,6 +4,7 @@ import satisfies from 'semver/functions/satisfies.js';
 import { isMap, isScalar, parseDocument } from 'yaml';
 import { inWorkspace, object } from '@/discovery/domain/managers/manifest-editing.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import { jsonSource, parseJsonFile } from '@/domain/parsing/json.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 import { re2 } from '@/kernel/text/re2.ts';
@@ -15,7 +16,7 @@ function changesFor(edits: readonly Edit[]) {
 	const changes = new Map<string, Change>();
 	const names = new Map<string, string[]>();
 	const manifests = edits.filter(edit => re2(/(?:^|\/)package\.json$/).test(edit.path)).map(edit => {
-		const before = object(JSON.parse(edit.before)), after = object(JSON.parse(edit.after));
+		const before = object(parseJsonFile(edit.before)), after = object(parseJsonFile(edit.after));
 		const directory = parentDirectory(edit.path);
 		const name = typeof before.name === 'string' ? before.name : undefined;
 		if (before.name !== after.name) throw new Error('Package identity changed');
@@ -133,7 +134,7 @@ function jsonLock(
 	needsResolver?: () => void,
 ) {
 	const errors: ParseError[] = [];
-	const tree = parseTree(source, errors, { allowTrailingComma: bun, disallowComments: !bun });
+	const tree = parseTree(jsonSource(source), errors, { allowTrailingComma: bun, disallowComments: !bun });
 	if (!tree || errors.length || tree.type !== 'object') return;
 	const data = object(getNodeValue(tree));
 	const replacements: { offset: number; length: number; content: string }[] = [];
@@ -226,7 +227,7 @@ function classicWorkspace(
 	needsResolver?: () => void,
 ) {
 	const prefix = root ? `${root}/` : '';
-	const manifest = object(JSON.parse(files[`${prefix}package.json`] ?? '{}'));
+	const manifest = object(parseJsonFile(files[`${prefix}package.json`] ?? '{}'));
 	const patterns = Array.isArray(manifest.workspaces) ? manifest.workspaces : object(manifest.workspaces).packages;
 	const globs: string[] = Array.isArray(patterns) ? patterns.filter(item => typeof item === 'string') : [];
 	const members = globs.filter(glob => !glob.startsWith('!')).map(glob => glob.replace(re2(/^\.\//), ''));
@@ -235,7 +236,7 @@ function classicWorkspace(
 		path === root || path.startsWith(prefix) && inWorkspace(path.slice(prefix.length), members, excluded);
 	for (const [path, source] of Object.entries(files)) {
 		if (!re2(/(?:^|\/)package\.json$/).test(path) || !includes(parentDirectory(path))) continue;
-		if (staleRanges(object(JSON.parse(source)), changes.get(parentDirectory(path)), changes, includes)) {
+		if (staleRanges(object(parseJsonFile(source)), changes.get(parentDirectory(path)), changes, includes)) {
 			needsResolver?.();
 			return;
 		}

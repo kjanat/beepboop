@@ -28,6 +28,8 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
+import type { PackedCommit } from '@/release/domain/execution/types.ts';
+
 const autoMergeSchema = Schema.NullOr(mutableStruct({
 	enablePullRequestAutoMerge: Schema.NullOr(mutableStruct({
 		pullRequest: mutableStruct({ autoMergeRequest: Schema.NullOr(mutableStruct({ mergeMethod: Schema.String })) }),
@@ -92,8 +94,9 @@ export interface PullRequestDraft<R = never> {
 	readonly edits: Edit[];
 	readonly expectedHead?: string | undefined;
 	readonly createdAt?: number;
+	readonly packed?: PackedCommit | undefined;
 	readonly packedHead?: string | undefined;
-	readonly checkpoint?: ((head: string, packed?: boolean) => Effect.Effect<void, DomainError, R>) | undefined;
+	readonly checkpoint?: ((head: string, packed?: PackedCommit) => Effect.Effect<void, DomainError, R>) | undefined;
 	readonly coAuthored?: boolean;
 	readonly branchPolicy?: PullRequestBranchPolicy;
 }
@@ -131,9 +134,9 @@ export function pullRequest<R = never>(
 			return yield* precondition('Branch changed; preserve user edits and review the conflict');
 		}
 		if (existing) yield* branchPolicy.checkExistingBranchBeforeCommit(base, token);
-		const message = coAuthored
+		const message = draft.packed?.message ?? (coAuthored
 			? `${title}\n\n${coAuthorTrailer({ login: yield* gateway.ownerLogin(), id: gateway.ownerId })}`
-			: title;
+			: title);
 		const parent = branchPolicy.commitParent === 'snapshot' ? snapshot.sha : base;
 		const pack = branchPolicy.kind === 'version' && draft.createdAt !== undefined && edits.some(edit => edit.splice);
 		const inlineHead = pack ? undefined : yield* editCommit(gateway, name, token, parent, edits, message);
@@ -152,13 +155,17 @@ export function pullRequest<R = never>(
 			return yield* precondition('Cannot replay the checkpointed Git push under current branch rules');
 		}
 		if (pack && !signed && draft.createdAt !== undefined) {
-			const prepared = yield* gateway.preparePack(name, token, parent, edits, message, draft.createdAt);
+			const timestamp = Math.floor(draft.createdAt / 1000);
+			const author = draft.packed?.author ?? (yield* gateway.botIdentity.pipe(
+				Effect.map(bot => `${bot.login} <${bot.email}> ${timestamp} +0000`),
+			));
+			const prepared = yield* gateway.preparePack(name, token, parent, edits, message, author);
 			const { head } = prepared;
 			if (draft.packedHead && draft.packedHead !== head) {
 				return yield* precondition('Rebuilt commit differs from the preparation checkpoint');
 			}
 			yield* branchPolicy.checkBeforeBranchUpdate(base, token);
-			if (checkpoint) yield* checkpoint(head, true);
+			if (checkpoint) yield* checkpoint(head, { author, message });
 			// A lost receive-pack response may already have published this exact commit.
 			yield* prepared.push(`refs/heads/${branch}`, existing ? base : '0'.repeat(40)).pipe(
 				Effect.catch(error => Effect.gen(function*() {

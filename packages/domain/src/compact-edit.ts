@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Edit } from '@/domain/inventory.ts';
 
-export const maxVersionFileBytes = 4 * 1_048_576;
+export const inlineFileLimit = 1_048_576;
+export const maxVersionFileBytes = 4 * inlineFileLimit;
+export const maxLargeFileBytes = 8 * inlineFileLimit;
 export const inlineEditLimit = 32 * 1024;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
