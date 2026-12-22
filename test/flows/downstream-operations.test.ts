@@ -26,6 +26,7 @@ async function releaseExecution(enqueue = true, sharedPrerequisite = false, publ
 		...(sharedPrerequisite ? { build: { file: 'build.yml' }, unrelated: { file: 'lint.yml' } } : {}),
 		'github-release': { file: 'release.yml', needs: sharedPrerequisite ? ['npm', 'build'] : ['npm'] },
 	};
+	if (!published) config.streams.main.packages = undefined;
 	const repository = world.github.create('octo/continuations', {
 		'package.json': JSON.stringify({ name: 'widget', version: '1.0.0' }),
 		'.github/beepboop.json': JSON.stringify(config),
@@ -186,6 +187,14 @@ test('a pushed dependency update starts no second release while a failed depende
 	await world.wait(16_000);
 	const run = repository.runs.find(entry => entry.path.endsWith('npm.yml'));
 	expect(run?.inputs.beepboop_execution_id).toBe(npm.id);
+});
+
+test('a package added at the released version starts a new release that includes it', async () => {
+	const { push, releases } = await unfinishedRelease();
+	const added = await push({
+		'gadget/package.json': JSON.stringify({ name: 'gadget', version: '1.0.0' }),
+	});
+	expect((await releases()).map(run => run.sourceSha)).toContain(added.sha);
 });
 
 test('a pushed workflow change starts a new release when the failed dependent publication cannot retry', async () => {

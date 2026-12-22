@@ -25,7 +25,7 @@ import { releaseTagPrefix, releaseWorkflowTagPrefix } from '@/domain/start-refus
 import type { StreamName } from '@/domain/stream-name.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import { semVer } from '@/domain/version.ts';
-import { latestReleaseTag, versionsInFiles } from '@/domain/version-tags.ts';
+import { latestReleaseTag, tagPrefix, versionsInFiles } from '@/domain/version-tags.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
@@ -284,11 +284,16 @@ export class PushReleaseStarts {
 		name: StreamName,
 		stream: Stream,
 		version: string,
+		packages: Package[],
 	): Effect.Effect<boolean, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			if (!Object.values(stream.workflows).some(workflow => workflow.needs?.length && workflow.publications?.length)) {
-				return false;
-			}
+			const dependentPublications = Object.values(stream.workflows).flatMap(workflow =>
+				workflow.needs?.length ? workflow.publications ?? [] : []
+			);
+			const missing = packages.filter(pkg =>
+				tagPrefix(pkg.versionSource) === undefined && releasedVersion(pkg) !== version
+			);
+			if (!missing.every(pkg => dependentPublications.some(reference => matchesPackage(reference, pkg)))) return false;
 			const releases = yield* this.ports.releaseExecutions(repository.id, name, version);
 			const workflows = new Set([...releasePaths(repository.inventory.packages, stream)].filter(isWorkflowPath));
 			for (const release of releaseExecutionsThatMayHoldTheVersionCommit(releases, name, stream)) {
@@ -352,7 +357,7 @@ export class PushReleaseStarts {
 				// Once admitted, the release owns this version until publication settles.
 				// A later edit to a version file must not move it to the new HEAD.
 				if (held === 'publishing') continue;
-				if (yield* this.dependentPublicationsCanFinish(repository, name, stream, version)) continue;
+				if (yield* this.dependentPublicationsCanFinish(repository, name, stream, version, packages)) continue;
 				const plan = yield* planRelease(
 					snapshot,
 					repository.inventory,
