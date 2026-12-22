@@ -1,5 +1,6 @@
 import { expect, spyOn, test } from 'bun:test';
 import type { Repository } from '@root/test/support/github.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { editableConfiguration, publishWorkflow } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -15,13 +16,26 @@ eachWorld(created => {
 	world = created;
 });
 
-async function releaseExecution(enqueue = true, sharedPrerequisite = false) {
+async function releaseExecution(
+	enqueue = true,
+	sharedPrerequisite = false,
+	published = true,
+	files: Record<string, string> = {},
+	npmRef?: string,
+	npmNeeds?: string[],
+) {
 	const config = editableConfiguration();
 	config.streams.main.workflows = {
-		npm: { file: 'npm.yml', needs: sharedPrerequisite ? ['release', 'build'] : ['release'] },
+		npm: {
+			file: 'npm.yml',
+			needs: npmNeeds ?? (sharedPrerequisite ? ['release', 'build'] : ['release']),
+			...(published ? {} : { publications: ['pkg:npm/widget'] }),
+			...(npmRef ? { ref: npmRef } : {}),
+		},
 		...(sharedPrerequisite ? { build: { file: 'build.yml' }, unrelated: { file: 'lint.yml' } } : {}),
 		'github-release': { file: 'release.yml', needs: sharedPrerequisite ? ['npm', 'build'] : ['npm'] },
 	};
+	if (!published) config.streams.main.packages = undefined;
 	const repository = world.github.create('octo/continuations', {
 		'package.json': JSON.stringify({ name: 'widget', version: '1.0.0' }),
 		'.github/beepboop.json': JSON.stringify(config),
@@ -30,8 +44,9 @@ async function releaseExecution(enqueue = true, sharedPrerequisite = false) {
 		'.github/workflows/lint.yml': publishWorkflow,
 		'.github/workflows/npm.yml': publishWorkflow,
 		'.github/workflows/release.yml': publishWorkflow,
+		...files,
 	});
-	world.npm.publish('widget', '1.0.0');
+	if (published) world.npm.publish('widget', '1.0.0');
 	const app = await world.run(Automation);
 	const stored = await world.run(app.catalog.discover(repository.name, repository.id));
 	const ready = await world.run(requireReady(stored));
@@ -96,6 +111,203 @@ test('a completed release dispatches its dependent workflow', async () => {
 	expect(release?.dependencies).toEqual([child?.id]);
 	expect(release?.sourceSha).toBe(execution.sourceSha);
 	expect(release?.version).toBe(execution.version);
+});
+
+for (
+	const { change, version, dispatched, state } of [
+		{ change: 'dependency update', version: '1.0.0', dispatched: true, state: 'running' },
+		{ change: 'version bump', version: '1.0.1', dispatched: false, state: 'failed' },
+	]
+) {
+	test(`a ${change} after the release succeeded ${dispatched ? 'keeps' : 'stops'} its dependent workflow`, async () => {
+		const { repository, execution } = await releaseExecution();
+		world.github.push(repository, {
+			'package.json': JSON.stringify({ name: 'widget', version, dependencies: { 'left-pad': '1.3.0' } }),
+		}, `Apply a ${change}`);
+		await world.wait(40_000);
+		const npm = (await executions(repository)).find(run => run.operation === 'npm');
+		expect(repository.runs.some(run => run.path.endsWith('npm.yml'))).toBe(dispatched);
+		expect([npm?.sourceSha, npm?.state]).toEqual([execution.sourceSha, state]);
+	});
+}
+
+test('a dependency update keeps the dependent workflow of a release from a changelog correction branch', async () => {
+	const { repository, execution, coordinator } = await releaseExecution(false);
+	const base = execution.sourceSha, pullRequestBranch = 'release/main/changelog';
+	repository.refs.set(`heads/${pullRequestBranch}`, base);
+	const { sha: head } = world.github.push(
+		repository,
+		{ 'CHANGELOG.md': '# 1.0.0\n' },
+		'Correct the changelog',
+		pullRequestBranch,
+	);
+	await coordinator.enqueue({
+		...execution,
+		sourceSha: head,
+		changelogCorrection: { base, head, pullRequestBranch },
+	});
+	world.github.push(repository, {
+		'package.json': JSON.stringify({ name: 'widget', version: '1.0.0', dependencies: { 'left-pad': '1.3.0' } }),
+	}, 'Update dependencies');
+	await world.wait(40_000);
+	const npm = (await executions(repository)).find(run => run.operation === 'npm');
+	expect([npm?.sourceSha, npm?.state, npm?.reason]).toEqual([head, 'running', undefined]);
+});
+
+test('a workflow change after the release succeeded stops its dependent workflow', async () => {
+	const { repository } = await releaseExecution();
+	world.github.push(
+		repository,
+		{ '.github/workflows/npm.yml': `${publishWorkflow}# changed\n` },
+		'Change npm workflow',
+	);
+	await world.wait(40_000);
+	const npm = (await executions(repository)).find(run => run.operation === 'npm');
+	expect(npm?.state).toBe('failed');
+	expect(npm?.reason).toContain('trigger the operation again');
+});
+
+async function unfinishedRelease(files: Record<string, string> = {}, npmRef?: string) {
+	const release = await releaseExecution(true, false, false, files, npmRef);
+	const { repository, storage, execution, app } = release;
+	const npm = (await executions(repository)).find(run => run.operation === 'npm');
+	if (!npm) throw new Error('Expected npm execution');
+	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	await storage.put(`execution:${npm.id}`, { ...npm, state: 'failed' });
+	const push = async (files: Record<string, string>) => {
+		const pushed = world.github.push(repository, files, 'Move the branch');
+		expect((await world.push(repository)).status).toBe(202);
+		await world.wait(16_000);
+		expect((await world.run(app.store.repositories.get(repository.id)))?.sha).toBe(pushed.sha);
+		return pushed;
+	};
+	const releases = async () => (await executions(repository)).filter(run => run.operation === 'release');
+	const retry = () => release.coordinator.recover(npm.id, 'retry', { kind: 'admin', subject: 'admin' });
+	return { ...release, npm, push, releases, retry };
+}
+const dependencyUpdate = (dependency: string) => ({
+	'package.json': JSON.stringify({ name: 'widget', version: '1.0.0', dependencies: { [dependency]: '1.3.0' } }),
+});
+
+test('a pushed dependency update starts no second release while a failed dependent publication can retry', async () => {
+	const { execution, push, releases, retry, repository, npm } = await unfinishedRelease();
+	await push(dependencyUpdate('left-pad'));
+	expect((await releases()).map(run => run.id)).toEqual([execution.id]);
+	await retry();
+	await world.wait(16_000);
+	const run = repository.runs.find(entry => entry.path.endsWith('npm.yml'));
+	expect(run?.inputs.beepboop_execution_id).toBe(npm.id);
+});
+
+test('a push starts a new release when the dependent publication runs from another branch', async () => {
+	const { push, releases } = await unfinishedRelease({}, 'publishing');
+	const updated = await push(dependencyUpdate('left-pad'));
+	expect((await releases()).map(run => run.sourceSha)).toContain(updated.sha);
+});
+
+test('a publication outside the release graph does not prevent a replacement release', async () => {
+	const { repository, execution, storage } = await releaseExecution(true, true, false, {}, undefined, ['build']);
+	expect((await executions(repository)).some(run => run.operation === 'npm')).toBe(false);
+	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	const updated = world.github.push(repository, dependencyUpdate('left-pad'), 'Move the branch');
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	expect((await executions(repository)).filter(run => run.operation === 'release').map(run => run.sourceSha)).toContain(
+		updated.sha,
+	);
+});
+
+test('a failed GitHub comparison starts no second release and leaves the other streams alone', async () => {
+	const { execution, push, releases } = await unfinishedRelease();
+	world.network.serve(
+		'api.github.com',
+		request =>
+			new URL(request.url).pathname.includes(`/compare/${execution.sourceSha}...`)
+				? Response.json({ message: 'Not Found' }, { status: 404 })
+				: world.github.handle(request),
+	);
+	const logs = loggedErrors();
+	await push(dependencyUpdate('left-pad'));
+	expect((await releases()).map(run => run.id)).toEqual([execution.id]);
+	expect(logs.events()).toContainEqual(expect.objectContaining({ event: 'dependent-publications.failed' }));
+	const audited = await world.db.prepare("SELECT action FROM audit WHERE action = 'execution.push.failed'").all();
+	expect(audited.results).toEqual([]);
+});
+
+test('a released package that turns private at a new version stops the dependent publication', async () => {
+	const gadget = (fields: Record<string, unknown>) => ({
+		'gadget/package.json': JSON.stringify({ name: 'gadget', ...fields }),
+	});
+	const { push, retry } = await unfinishedRelease(gadget({ version: '1.0.0' }));
+	await push(gadget({ version: '1.0.1', private: true }));
+	await expect(retry()).rejects.toThrow('trigger the operation again');
+});
+
+test('a dependency update starts no second release while a changelog correction PR is open', async () => {
+	const { execution, push, releases, repository, storage } = await unfinishedRelease();
+	const base = execution.sourceSha, pullRequestBranch = 'release/main/changelog';
+	repository.refs.set(`heads/${pullRequestBranch}`, base);
+	const { sha: head } = world.github.push(
+		repository,
+		{ 'CHANGELOG.md': '# 1.0.0\n' },
+		'Correct the changelog',
+		pullRequestBranch,
+	);
+	await storage.put(`execution:${execution.id}`, {
+		...execution,
+		state: 'succeeded',
+		sourceSha: head,
+		changelogCorrection: { base, head, pullRequestBranch },
+	});
+	await push(dependencyUpdate('left-pad'));
+	expect((await releases()).map(run => run.id)).toEqual([execution.id]);
+});
+
+test('a restored workflow starts a new release when a newer release used another workflow', async () => {
+	const { execution, push, releases, storage } = await unfinishedRelease();
+	const changed = await push({ '.github/workflows/npm.yml': `${publishWorkflow}# changed\n` });
+	const newer = (await releases()).find(run => run.sourceSha === changed.sha);
+	if (!newer) throw new Error('Expected a release of the changed workflow');
+	await storage.put(`execution:${newer.id}`, {
+		...newer,
+		state: 'succeeded',
+		createdAt: execution.createdAt + 1000,
+	});
+	const restored = await push({ '.github/workflows/npm.yml': publishWorkflow, ...dependencyUpdate('left-pad') });
+	expect((await releases()).map(run => run.sourceSha)).toContain(restored.sha);
+});
+
+test('a package added at the released version starts a new release that includes it', async () => {
+	const { push, releases } = await unfinishedRelease();
+	const added = await push({
+		'gadget/package.json': JSON.stringify({ name: 'gadget', version: '1.0.0' }),
+	});
+	expect((await releases()).map(run => run.sourceSha)).toContain(added.sha);
+});
+
+test('a pushed workflow change starts a new release when the failed dependent publication cannot retry', async () => {
+	const { push, releases, retry } = await unfinishedRelease();
+	const changed = await push({ '.github/workflows/npm.yml': `${publishWorkflow}# changed\n` });
+	expect((await releases()).map(run => run.sourceSha)).toContain(changed.sha);
+	await expect(retry()).rejects.toThrow('trigger the operation again');
+});
+
+test('a dependent publication stays stopped after a newer release of its version', async () => {
+	const { execution, push, retry, app, repository, coordinator } = await unfinishedRelease();
+	const newer = await push(dependencyUpdate('left-pad'));
+	const ready = await world.run(requireReady(await world.run(app.catalog.discover(repository.name, repository.id))));
+	await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream: defaultStreamName,
+			operation: 'release',
+			trigger: { kind: 'release', version: '1.0.0', sourceSha: newer.sha },
+			sourceSha: newer.sha,
+			version: '1.0.0',
+		})),
+	);
+	await push(dependencyUpdate('is-even'));
+	expect(execution.sourceSha).not.toBe(newer.sha);
+	await expect(retry()).rejects.toThrow('trigger the operation again');
 });
 
 test('an old release creates its missing continuation only on targeted recovery', async () => {

@@ -1,7 +1,7 @@
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { call, cliTransport, discoveredWidget } from '@root/test/support/client.ts';
 import type { Repository, Run } from '@root/test/support/github.ts';
-import { dispatchedPublishWorkflow, passChecks } from '@root/test/support/repositories.ts';
+import { dispatchedPublishWorkflow, licenseText, npmManifest, passChecks } from '@root/test/support/repositories.ts';
 import type { WorkflowRecord } from '@root/test/support/workflows.ts';
 import type { World } from '@root/test/support/world.ts';
 import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow-launcher.ts';
@@ -17,18 +17,29 @@ const buildThenRelease: PlannedOperations = [
 	{ id: releaseOperation, group: 'widget', needs: ['build'] },
 ];
 
-export async function prepareReleaseSet(world: World, operations: PlannedOperations = buildThenRelease) {
+export async function prepareReleaseSet(
+	world: World,
+	operations: PlannedOperations = buildThenRelease,
+	companion?: { name: string; version: string },
+) {
 	const token = await world.cliSession();
 	const transport = cliTransport(world, token);
 	const repository = await discoveredWidget(world, token);
 	world.github.push(repository, {
+		...(companion
+			? {
+				[`${companion.name}/package.json`]: npmManifest(companion.name, companion.version),
+				[`${companion.name}/README.md`]: `# ${companion.name}\n`,
+				[`${companion.name}/LICENSE`]: licenseText,
+			}
+			: {}),
 		'.github/workflows/build.yml': dispatchedPublishWorkflow('Build', 'main', 'build', '      - run: make\n'),
 		'.github/beepboop.json': JSON.stringify({
 			managers: ['npm', 'workflow'],
 			streams: {
 				main: {
 					versionScope: 'per-package',
-					packages: ['pkg:npm/widget'],
+					packages: ['pkg:npm/widget', ...(companion ? [`pkg:npm/${companion.name}`] : [])],
 					mustPublish: ['pkg:npm/widget'],
 					prepare: { strategy: 'managed' },
 					release: {
@@ -58,8 +69,12 @@ export async function prepareReleaseSet(world: World, operations: PlannedOperati
 	return { repository, transport, preparation, pull };
 }
 
-export async function releaseSet(world: World, operations: PlannedOperations = buildThenRelease) {
-	const { repository, transport, preparation, pull } = await prepareReleaseSet(world, operations);
+export async function releaseSet(
+	world: World,
+	operations: PlannedOperations = buildThenRelease,
+	companion?: { name: string; version: string },
+) {
+	const { repository, transport, preparation, pull } = await prepareReleaseSet(world, operations, companion);
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
 	const started = await call(
