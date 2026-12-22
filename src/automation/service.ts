@@ -629,7 +629,7 @@ export class AutomationService {
 			if (!(yield* approvedFilesMatch(merged.files, 'at merge'))) return;
 			const retainedWorkflows = workflows.filter(path => !generatedPaths.includes(path));
 			const reviewed = phase === 'pull_request_merged' && merge.revision && retainedWorkflows.length
-				&& saved.head && saved.head !== pull.merge_commit_sha
+					&& saved.head && saved.head !== pull.merge_commit_sha
 				? yield* setupSnapshot(saved.head, retainedWorkflows)
 				: undefined;
 			const reviewedFiles = reviewed && {
@@ -741,10 +741,13 @@ export class AutomationService {
 							);
 							continue;
 						}
-						if (reviewedRequests && !reviewedRequests.some(request =>
-							request.operation === operation && request.file === file && request.alias === alias
-							&& request.environment === environment
-						)) {
+						if (
+							reviewedRequests
+							&& !reviewedRequests.some(request =>
+								request.operation === operation && request.file === file && request.alias === alias
+								&& request.environment === environment
+							)
+						) {
 							yield* reviewGrant(
 								stream.name,
 								operation,
