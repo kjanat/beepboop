@@ -5,7 +5,7 @@ import { GitHubReleases } from '@/automation/github-releases.ts';
 import { restatePreparation } from '@/automation/preparation-pull-requests.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
-import { ReleaseCommits } from '@/automation/release-commits.ts';
+import { ReleaseCommits, WorkflowRefMissing } from '@/automation/release-commits.ts';
 import { ReleaseSets, withWorkflowRecovery } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
@@ -75,7 +75,12 @@ import {
 	supersededBy,
 	withoutApprovalRequest,
 } from '@/release/domain/execution/transitions.ts';
-import type { Execution, PreparationOutcome, ReleaseStarted } from '@/release/domain/execution/types.ts';
+import type {
+	DependentPublications,
+	Execution,
+	PreparationOutcome,
+	ReleaseStarted,
+} from '@/release/domain/execution/types.ts';
 import { canResumeSuccessfulExecution } from '@/release/domain/execution-facts.ts';
 import { releaseEventId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
@@ -140,6 +145,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 		version: string,
 	) => Effect.Effect<PreparationOutcome[], DomainError>;
 	readonly releaseExecutions: (stream: StreamName, version: string) => Effect.Effect<Execution[], DomainError>;
+	readonly dependentPublications: (
+		stream: StreamName,
+		version: string,
+	) => Effect.Effect<DependentPublications, DomainError>;
 	readonly resumeDependentOperations: (stream: StreamName) => Effect.Effect<Execution[], DomainError>;
 	readonly reindex: (repositoryId: number) => Effect.Effect<number, DomainError>;
 	readonly exportJournal: Effect.Effect<{ key: string; value: unknown }[], DomainError>;
@@ -582,6 +591,32 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							)
 							.sort((left, right) => right.createdAt - left.createdAt)
 					)),
+				dependentPublications: Effect.fnUntraced(function*(stream: StreamName, version: string) {
+					const all = yield* executions.all;
+					const completed = all.filter(run =>
+						run.operation === releaseOperation && run.stream === stream && run.version === version
+						&& run.state === 'succeeded'
+					);
+					const dependents = all.filter(run =>
+						run.operation !== releaseOperation && run.stream === stream && run.version === version
+						&& run.workflow?.publications?.length && completed.some(release => sameReleaseEvent(run, release))
+					);
+					const publications: string[] = [];
+					for (const run of dependents) {
+						const moved = yield* Effect.result(
+							gateway.token(run.repository, run.repositoryId, { contents: 'read' }).pipe(
+								Effect.flatMap(token => commits.moved(run, token)),
+							),
+						);
+						if (moved._tag === 'Success') {
+							if (!moved.success) publications.push(...run.workflow?.publications ?? []);
+						} else if (!(moved.failure instanceof WorkflowRefMissing)) {
+							yield* logFailure('dependent-publications.failed', moved.failure, { executionId: run.id });
+							return { kind: 'unchecked' as const, reason: moved.failure.message };
+						}
+					}
+					return { kind: 'finishable' as const, publications };
+				}),
 				resumeDependentOperations: Effect.fnUntraced(function*(stream: StreamName) {
 					const all = yield* executions.all;
 					const streamReleases = all.filter(run =>

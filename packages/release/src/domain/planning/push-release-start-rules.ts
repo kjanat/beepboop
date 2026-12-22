@@ -49,6 +49,16 @@ export function releaseExecutionsThatMayHoldTheVersionCommit(
 	);
 }
 
+export function dependentPublicationsUncheckedDiagnostic(streamName: StreamName, reason: string): Diagnostic {
+	return {
+		code: 'dependents-unchecked',
+		severity: 'warning',
+		subject: { kind: 'stream', name: streamName },
+		message:
+			`Beepboop starts no release of stream ${streamName} until GitHub confirms whether the last one can finish: ${reason}`,
+	};
+}
+
 export function registriesHaveNotAnsweredDiagnostic(streamName: StreamName, packageIds: readonly string[]): Diagnostic {
 	return {
 		code: 'release-unchecked',

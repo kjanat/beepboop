@@ -7,6 +7,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
 import { roundName, untilSlotHeld } from '@/automation/release-set-workflow-driver.ts';
 import { routes } from '@/contract/routes.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { releaseSetWorkflowId } from '@/release/domain/release-set.ts';
 
 let world: World;
@@ -123,6 +124,56 @@ test('a dependency update keeps a dependent operation of a group whose version d
 	expect((await stored('release')).state).toBe('succeeded');
 	expect(lastRun(repository, 'build.yml').inputs.beepboop_execution_id).toBe(operation('build').id);
 });
+
+for (
+	const { packages, dispatched } of [
+		{ packages: 'pkg:npm/gadget', dispatched: true },
+		{ packages: 'pkg:npm/widget', dispatched: false },
+	]
+) {
+	test(`a newer release set of ${packages} ${dispatched ? 'keeps' : 'stops'} a dependent operation of widget`, async () => {
+		const { repository, preparation, idle, operation, stored, approve } = await releaseSet(world, [
+			{ id: 'release', group: 'widget' },
+			{ id: 'build', group: 'widget', needs: ['release'] },
+		], { name: 'gadget', version: '1.1.0' });
+		await world.wait(1_000);
+		await idle();
+		await approve('release');
+		await world.wait(1_000);
+		await idle();
+		world.npm.publish('widget', '1.1.0');
+		const run = await publish(world, repository, operation('release').id, { outcome: 'succeeded' });
+		const updated = world.github.push(repository, {
+			'package.json': npmManifest('widget', '1.1.0', { dependencies: { 'left-pad': '1.3.0' } }),
+		}, 'Update dependencies');
+		const storage = world.coordinators.instance(String(repository.id)).storage;
+		const prepared = await world.coordinator(repository).execution(preparation.id);
+		if (prepared?.preparation?.plan._tag !== 'ReleaseSet') throw new Error('Expected a release set preparation');
+		const preparationId = executionIdentifier.make('a'.repeat(64));
+		const release = await stored('release');
+		await storage.put(`execution:${preparationId}`, {
+			...prepared,
+			id: preparationId,
+			preparation: {
+				...prepared.preparation,
+				plan: { ...prepared.preparation.plan, groups: [{ id: 'other', packages: [packages], version: '1.1.0' }] },
+			},
+		});
+		const newerId = executionIdentifier.make('b'.repeat(64));
+		await storage.put(`execution:${newerId}`, {
+			...release,
+			id: newerId,
+			state: 'succeeded',
+			sourceSha: updated.sha,
+			createdAt: release.createdAt + 1,
+			releaseSet: { preparationId, group: 'other', mustPublish: [] },
+		});
+		await finish(world, repository, run, 'success');
+		await idle();
+		expect((await stored('release')).state).toBe('succeeded');
+		expect(repository.runs.some(entry => entry.path.endsWith('build.yml'))).toBe(dispatched);
+	});
+}
 
 test('a cancelled preparation cannot launch a release set when the version PR merges later', async () => {
 	const { repository, preparation, pull, transport } = await prepareReleaseSet(world);

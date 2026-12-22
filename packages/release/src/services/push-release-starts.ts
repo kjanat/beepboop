@@ -1,11 +1,11 @@
-import { Effect, Result } from 'effect';
+import { Effect } from 'effect';
 import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
-import { activeStates, retiredStates } from '@/domain/execution-state-groups.ts';
+import { activeStates } from '@/domain/execution-state-groups.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -26,23 +26,24 @@ import type { StreamName } from '@/domain/stream-name.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import { semVer } from '@/domain/version.ts';
 import { latestReleaseTag, tagPrefix, versionsInFiles } from '@/domain/version-tags.ts';
-import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { releaseCancelled } from '@/release/domain/cancellation.ts';
-import {
-	acceptsOwnerMerge,
-	createExecution,
-	reclaiming,
-	unapprovedRelease,
-} from '@/release/domain/execution/execution.ts';
-import type { Execution, PreparationOutcome, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
+import { acceptsOwnerMerge, createExecution, reclaiming } from '@/release/domain/execution/execution.ts';
+import type {
+	DependentPublications,
+	Execution,
+	PreparationOutcome,
+	ReleaseStarted,
+	Stream,
+} from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
-import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import {
+	dependentPublicationsUncheckedDiagnostic,
 	preparedCommitHasARetiredReleaseExecution,
 	registriesHaveNotAnsweredDiagnostic,
 	releaseExecutionApprovedByThePush,
@@ -95,6 +96,11 @@ export interface PushReleaseStartPorts {
 		stream: StreamName,
 		version: string,
 	) => Effect.Effect<Execution[], DomainError>;
+	readonly dependentPublications: (
+		repositoryId: number,
+		stream: StreamName,
+		version: string,
+	) => Effect.Effect<DependentPublications, DomainError>;
 	readonly resumeDependentOperations: (
 		repositoryId: number,
 		stream: StreamName,
@@ -237,7 +243,19 @@ export class PushReleaseStarts {
 				(stream.versionFiles ?? []).map(rule => rule.path),
 			);
 			if (commit === repository.sha) return snapshot;
-			const metadata = metadataProblems(discover(snapshot, repository.configuration.managers), packages);
+			const released = discover(snapshot, repository.configuration.managers);
+			const releasedPaths = releasePaths(publishablePackages(released.packages), stream);
+			if (
+				[...releasedPaths].some(path => !paths.has(path))
+				&& !(yield* this.ports.unchangedSince(
+					repository.name,
+					repository.id,
+					commit,
+					repository.sha,
+					releasedPaths,
+				))
+			) return undefined;
+			const metadata = metadataProblems(released, packages);
 			return metadata.join('\n') === metadataProblems(repository.inventory, packages).join('\n')
 				? snapshot
 				: undefined;
@@ -289,50 +307,22 @@ export class PushReleaseStarts {
 			return record;
 		});
 	}
-	private dependentPublicationsCanFinish(
+	private dependentPublications(
 		repository: ReadyRepository,
 		name: StreamName,
-		stream: Stream,
 		version: string,
 		packages: Package[],
-	): Effect.Effect<boolean, DomainError> {
+	): Effect.Effect<'finishable' | 'unfinishable' | Diagnostic, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const operations = downstreamOperations(stream);
-			if (Result.isFailure(operations)) return false;
-			const dependentPublications = operations.success.flatMap(operation => {
-				const workflow = stream.workflows[operation];
-				return workflow
-						&& matchesRef(workflow.ref ?? repository.defaultBranch, `refs/heads/${repository.defaultBranch}`)
-					? workflow.publications ?? []
-					: [];
-			});
+			const dependents = yield* this.ports.dependentPublications(repository.id, name, version);
+			if (dependents.kind === 'unchecked') return dependentPublicationsUncheckedDiagnostic(name, dependents.reason);
 			const missing = packages.filter(pkg =>
 				tagPrefix(pkg.versionSource) === undefined && releasedVersion(pkg) !== version
 			);
-			if (!missing.every(pkg => dependentPublications.some(reference => matchesPackage(reference, pkg)))) return false;
-			const releases = yield* this.ports.releaseExecutions(repository.id, name, version);
-			const workflows = new Set([...releasePaths(repository.inventory.packages, stream)].filter(isWorkflowPath));
-			const newest = releases.filter(release => !retiredStates.includes(release.state) && !unapprovedRelease(release))
-				.sort((left, right) => right.createdAt - left.createdAt)[0];
-			if (
-				newest?.state !== 'succeeded'
-				|| !releaseExecutionsThatMayHoldTheVersionCommit([newest], name, stream).length
-			) return false;
-			return yield* this.ports.unchangedSince(
-				repository.name,
-				repository.id,
-				newest.changelogCorrection?.base ?? newest.sourceSha,
-				repository.sha,
-				workflows,
-			).pipe(
-				recover(error =>
-					logFailure('dependent-publications.failed', error, {
-						repository: repository.name,
-						stream: name,
-						releaseExecution: newest.id,
-					}).pipe(Effect.as(true))
-				),
-			);
+			return missing.length
+					&& missing.every(pkg => dependents.publications.some(reference => matchesPackage(reference, pkg)))
+				? 'finishable'
+				: 'unfinishable';
 		});
 	}
 	private enqueueRelease(repository: ReadyRepository, execution: Execution) {
@@ -387,7 +377,12 @@ export class PushReleaseStarts {
 				// Once admitted, the release owns this version until publication settles.
 				// A later edit to a version file must not move it to the new HEAD.
 				if (held === 'publishing') continue;
-				if (yield* this.dependentPublicationsCanFinish(repository, name, stream, version, packages)) continue;
+				const dependents = yield* this.dependentPublications(repository, name, version, packages);
+				if (dependents === 'finishable') continue;
+				if (dependents !== 'unfinishable') {
+					tagged.push(dependents);
+					continue;
+				}
 				const plan = yield* planRelease(
 					snapshot,
 					repository.inventory,

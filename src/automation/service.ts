@@ -354,6 +354,8 @@ export class AutomationService {
 			preparationVersions: (repositoryId, stream) => this.coordinators.preparationVersions(repositoryId, stream),
 			releaseExecutions: (repositoryId, stream, version) =>
 				this.coordinators.releaseExecutions(repositoryId, stream, version),
+			dependentPublications: (repositoryId, stream, version) =>
+				this.coordinators.dependentPublications(repositoryId, stream, version),
 			resumeDependentOperations: (repositoryId, stream) =>
 				this.coordinators.resumeDependentOperations(repositoryId, stream),
 			reclaimable: (repositoryId, stream, version, primary, conflicts) =>
@@ -508,6 +510,8 @@ export class AutomationService {
 			if (event.kind === 'push' || event.kind === 'version-committed') {
 				if (event.kind === 'push' && event.ref !== `refs/heads/${repository.defaultBranch}`) return;
 				const refreshed = yield* this.catalog.refresh(repository.name, repository.id);
+				const undecided = refreshed.diagnostics.find(entry => entry.code === 'dependents-unchecked');
+				if (undecided) return yield* upstream('github', undecided.message);
 				if (event.kind === 'version-committed') {
 					// Discovery records registry outages as warnings. Keep this commit in
 					// the inbox retry schedule until the stream's registries answer.

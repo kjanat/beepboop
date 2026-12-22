@@ -68,7 +68,13 @@ import { Keys } from '@/release/adapters/do/keys.ts';
 import { migrateReleaseEventHolds } from '@/release/adapters/do/release-event-holds.ts';
 import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
-import type { Artifact, AutomationEvent, Execution, PreparationOutcome } from '@/release/domain/execution/types.ts';
+import type {
+	Artifact,
+	AutomationEvent,
+	DependentPublications,
+	Execution,
+	PreparationOutcome,
+} from '@/release/domain/execution/types.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
 import type { ReleaseSetMember } from '@/release/domain/release-set.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
@@ -305,6 +311,13 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		return this.run(
 			ExecutionControl.use(control => control.releaseExecutions(stream, version)),
 			'coordinator.releaseExecutions',
+			{},
+		);
+	}
+	dependentPublications(stream: StreamName, version: string): Promise<DependentPublications> {
+		return this.run(
+			ExecutionControl.use(control => control.dependentPublications(stream, version)),
+			'coordinator.dependentPublications',
 			{},
 		);
 	}
