@@ -291,12 +291,13 @@ test('a saved inline submission with an unchanged lockfile can be replayed after
 	expect(JSON.stringify(changed.body)).toContain('Submitted preparation changed');
 });
 
-test.each(['oversized', 'BOM'])('resume a stored %s lockfile checkpoint', async scenario => {
-	const bom = scenario === 'BOM' ? '\uFEFF' : '';
+test.each(['oversized', 'BOM', 'unchanged BOM'])('resume a stored %s lockfile checkpoint', async scenario => {
+	const bom = scenario === 'oversized' ? '' : '\uFEFF';
 	const { repository, executionId, prepare, head, edits } = await beginVersionCommit('regenerate', bom);
 	const lock = 'package-lock.json';
 	const before = defined(world.github.file(repository, lock, head.sha)).slice(bom.length);
-	const after = bom ? before.replaceAll('1.0.0', '0.7.0') : 'x'.repeat(530_000);
+	const changed = bom ? before.replaceAll('1.0.0', '0.7.0') : 'x'.repeat(530_000);
+	const after = scenario === 'unchanged BOM' ? bom + before : changed;
 	const submit = (content: string) => prepare('/api/workflow/prepared', {
 		executionId,
 		files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), { path: lock, content }],

@@ -60,7 +60,7 @@ import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 
 function orderedSubmission(edits: readonly Edit[]) {
-	return edits.filter(isSubmissionEdit).map(compactEdit).sort((a, b) => a.path.localeCompare(b.path));
+	return edits.map(compactEdit).sort((a, b) => a.path.localeCompare(b.path));
 }
 
 function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[]): boolean {
@@ -348,7 +348,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					// at the selected commit, while only changes go to the Git writer.
 					const edited = preparation.edits
 						? preparation
-						: { ...preparation, edits: yield* freezeEdits(edits, preparation.plan.largeFiles) };
+						: { ...preparation, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
 					const submitting: Execution = { ...execution, preparation: edited };
 					if (!preparation.edits) yield* executions.put(submitting);
 					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;
@@ -361,7 +361,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						edits: ordered,
+						edits: ordered.filter(isSubmissionEdit),
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;
