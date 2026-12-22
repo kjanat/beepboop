@@ -101,6 +101,7 @@ export interface CoordinatorRpc {
 		repositoryId: number,
 		stream: StreamName,
 		ids: readonly ExecutionId[],
+		duplicateIds: readonly ExecutionId[],
 	): Promise<unknown>;
 	reclaimable(
 		repositoryId: number,
@@ -135,6 +136,7 @@ const executionState = Schema.Literals(executionStates);
 const executions = mutableArray(executionSchema);
 const resumableDependentOperationsSchema = mutableStruct({
 	resumable: mutableArray(executionIdentifier),
+	duplicates: mutableArray(executionIdentifier),
 	unchecked: Schema.optional(Schema.String),
 });
 const dependentPublicationsSchema = Schema.Union([
@@ -291,6 +293,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		repositoryId: number,
 		stream: StreamName,
 		ids: readonly ExecutionId[],
+		duplicateIds: readonly ExecutionId[],
 	) => Effect.Effect<Execution[], DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -424,8 +427,12 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(dependentPublicationsSchema, repositoryId, rpc => rpc.dependentPublications(stream, version)),
 			resumableDependentOperations: (repositoryId, stream) =>
 				call(resumableDependentOperationsSchema, repositoryId, rpc => rpc.resumableDependentOperations(stream)),
-			resumeDependentOperations: (repositoryId, stream, ids) =>
-				call(executions, repositoryId, rpc => rpc.resumeDependentOperations(repositoryId, stream, ids)),
+			resumeDependentOperations: (repositoryId, stream, ids, duplicateIds) =>
+				call(
+					executions,
+					repositoryId,
+					rpc => rpc.resumeDependentOperations(repositoryId, stream, ids, duplicateIds),
+				),
 			reclaimable: (repositoryId, stream, version, primary, conflicts, restartId) =>
 				call(
 					refStatesSchema,

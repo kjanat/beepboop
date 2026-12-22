@@ -138,6 +138,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				execution: Execution,
 				sha: string,
 				required: 'unchanged-release-files' | 'released-version' = 'unchanged-release-files',
+				operation: Execution = execution,
 			) {
 				const stream = execution.configuration.streams[execution.stream];
 				const record = yield* store.repositories.get(execution.repositoryId);
@@ -149,9 +150,9 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					const set = execution.releaseSet;
 					if (!set) return every;
 					const groupWorkflows = new Set(
-						all.flatMap(member =>
-							member.workflow && member.releaseSet?.preparationId === set.preparationId
-								&& member.releaseSet.group === set.group
+						[operation, ...all].flatMap(member =>
+							member.workflow && (member === operation
+									|| (member.releaseSet?.preparationId === set.preparationId && member.releaseSet.group === set.group))
 								? [workflowPath(member.workflow.file)]
 								: []
 						),
@@ -222,10 +223,10 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					const required = execution.operation !== releaseOperation && releaseExecution.state === 'succeeded'
 						? 'released-version'
 						: 'unchanged-release-files';
-					if (yield* versionKept(releaseExecution, sha, required)) return true;
+					if (yield* versionKept(releaseExecution, sha, required, execution)) return true;
 					return Boolean(
 						correction?.pullRequestBranch && correction.head === releaseExecution.sourceSha
-							&& (yield* versionKept({ ...releaseExecution, sourceSha: correction.base }, sha, required)),
+							&& (yield* versionKept({ ...releaseExecution, sourceSha: correction.base }, sha, required, execution)),
 					);
 				}
 				const comparison = yield* compareCommits(gateway, execution.repository, execution.sourceSha, sha, token);

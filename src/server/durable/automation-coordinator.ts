@@ -333,9 +333,10 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		repositoryId: number,
 		stream: StreamName,
 		ids: readonly ExecutionId[],
+		duplicateIds: readonly ExecutionId[],
 	): Promise<Execution[]> {
 		return this.serial(
-			ExecutionControl.use(control => control.resumeDependentOperations(stream, ids)),
+			ExecutionControl.use(control => control.resumeDependentOperations(stream, ids, duplicateIds)),
 			'coordinator.resumeDependentOperations',
 			{ repositoryId },
 		);

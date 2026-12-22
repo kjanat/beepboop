@@ -111,6 +111,7 @@ export interface PushReleaseStartPorts {
 		repositoryId: number,
 		stream: StreamName,
 		ids: readonly ExecutionId[],
+		duplicateIds: readonly ExecutionId[],
 	) => Effect.Effect<Execution[], DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -319,8 +320,13 @@ export class PushReleaseStarts {
 		stream: StreamName,
 	): Effect.Effect<string | undefined, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const { resumable, unchecked } = yield* this.ports.resumableDependentOperations(repository.id, stream);
-			if (resumable.length) yield* this.ports.resumeDependentOperations(repository.id, stream, resumable);
+			const { resumable, duplicates, unchecked } = yield* this.ports.resumableDependentOperations(
+				repository.id,
+				stream,
+			);
+			if (resumable.length) {
+				yield* this.ports.resumeDependentOperations(repository.id, stream, resumable, duplicates);
+			}
 			return unchecked;
 		}).pipe(
 			recover(error =>

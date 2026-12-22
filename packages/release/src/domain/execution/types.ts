@@ -119,6 +119,7 @@ export interface ReleaseStarted {
 }
 export interface ResumableDependentOperations {
 	resumable: ExecutionId[];
+	duplicates: ExecutionId[];
 	unchecked?: string;
 }
 export type DependentPublications =

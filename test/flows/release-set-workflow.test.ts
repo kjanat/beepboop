@@ -215,6 +215,35 @@ test('a succeeded release of one group vouches for no operation of another group
 	);
 });
 
+test('an operation that depends on the release of another group stops when its own workflow changes', async () => {
+	const { repository, preparation, stored } = await releaseSet(world, buildThenRelease, {
+		name: 'gadget',
+		version: '1.1.0',
+	});
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const release = await stored('release');
+	const build = await stored('build');
+	await storage.put(`execution:${release.id}`, { ...release, state: 'succeeded' });
+	const other = executionIdentifier.make('e'.repeat(64));
+	await storage.put(`execution:${other}`, {
+		...build,
+		id: other,
+		state: 'failed',
+		dependencies: [release.id],
+		workflow: { ...build.workflow, file: 'audit.yml' },
+		releaseSet: { preparationId: preparation.id, group: 'other', mustPublish: [] },
+	});
+	const retry = () => world.coordinator(repository).recover(other, 'retry', { kind: 'admin', subject: 'admin' });
+	const audit = (command: string) =>
+		world.github.push(repository, {
+			'.github/workflows/audit.yml': dispatchedPublishWorkflow('Audit', 'main', 'audit', `      - run: ${command}\n`),
+		}, 'Change the audit workflow');
+	audit('make audit');
+	await expect(retry()).rejects.toThrow('prepare the release again');
+	audit('make');
+	expect((await retry()).state).toBe('ready');
+});
+
 test('a cancelled preparation cannot launch a release set when the version PR merges later', async () => {
 	const { repository, preparation, pull, transport } = await prepareReleaseSet(world);
 	await call(routes.executionsCancel, { id: preparation.id, scope: 'release' }, transport);

@@ -157,6 +157,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 	readonly resumeDependentOperations: (
 		stream: StreamName,
 		ids: readonly ExecutionId[],
+		duplicateIds: readonly ExecutionId[],
 	) => Effect.Effect<Execution[], DomainError>;
 	readonly reindex: (repositoryId: number) => Effect.Effect<number, DomainError>;
 	readonly exportJournal: Effect.Effect<{ key: string; value: unknown }[], DomainError>;
@@ -565,7 +566,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						&& run.state === 'failed' && run.runId === undefined && neverDispatched(run)
 						&& sameReleaseEvent(run, latest)
 					);
-				return { all, releases, latest, stalled };
+				const duplicates = releases.filter(run => run.version === latest?.version && unapprovedRelease(run));
+				return { all, latest, stalled, duplicates };
 			});
 
 			return ExecutionControl.of({
@@ -648,8 +650,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					return { kind: 'finishable' as const, publications };
 				}),
 				resumableDependentOperations: Effect.fnUntraced(function*(stream: StreamName) {
-					const { latest, stalled } = yield* stalledDependentOperations(stream);
-					if (!latest || !stalled.length) return { resumable: [] };
+					const { latest, stalled, duplicates } = yield* stalledDependentOperations(stream);
+					if (!latest || !stalled.length) return { resumable: [], duplicates: [] };
 					const token = yield* gateway.token(latest.repository, latest.repositoryId, { contents: 'read' });
 					const resumable: ExecutionId[] = [];
 					let unchecked: string | undefined;
@@ -660,13 +662,21 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							if (!(moved.failure instanceof WorkflowRefMissing)) unchecked ??= moved.failure.message;
 						} else if (!moved.success) resumable.push(run.id);
 					}
-					return { resumable, ...(unchecked === undefined ? {} : { unchecked }) };
+					return {
+						resumable,
+						duplicates: duplicates.map(run => run.id),
+						...(unchecked === undefined ? {} : { unchecked }),
+					};
 				}),
-				resumeDependentOperations: Effect.fnUntraced(function*(stream: StreamName, ids: readonly ExecutionId[]) {
-					const { all, latest, stalled, releases: streamReleases } = yield* stalledDependentOperations(stream);
+				resumeDependentOperations: Effect.fnUntraced(function*(
+					stream: StreamName,
+					ids: readonly ExecutionId[],
+					duplicateIds: readonly ExecutionId[],
+				) {
+					const { all, latest, stalled, duplicates: unapproved } = yield* stalledDependentOperations(stream);
 					const resumed = stalled.filter(run => ids.includes(run.id)).map(run => withoutReason(inState(run, 'ready')));
 					if (!latest || !resumed.length) return [];
-					const duplicates = streamReleases.filter(run => run.version === latest.version && unapprovedRelease(run));
+					const duplicates = unapproved.filter(run => duplicateIds.includes(run.id));
 					const superseded = all.filter(run =>
 						duplicates.some(duplicate =>
 							run.id === duplicate.id

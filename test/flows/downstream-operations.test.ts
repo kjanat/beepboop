@@ -5,6 +5,7 @@ import { editableConfiguration, publishWorkflow } from '@root/test/support/repos
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Automation } from '@/automation/service.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
@@ -379,6 +380,10 @@ test('an interrupted resume leaves the duplicate release and the stalled publica
 	const states = async () =>
 		(await executions(repository)).filter(run => run.sourceSha === newer.sha || run.id === npm.id)
 			.map(run => `${run.operation} ${run.state}`).sort();
+	expect(await coordinator.resumableDependentOperations(defaultStreamName)).toEqual({
+		resumable: [npm.id],
+		duplicates: [duplicate.id],
+	});
 	const before = await states();
 	const put = storage.put.bind(storage);
 	const failure = spyOn(storage, 'put').mockImplementation(async (key, value) => {
@@ -386,11 +391,33 @@ test('an interrupted resume leaves the duplicate release and the stalled publica
 		if (keys.includes(`execution:${npm.id}`)) throw new Error('Interrupted resume write');
 		return typeof key === 'string' ? put(key, value) : put(key);
 	});
-	await expect(coordinator.resumeDependentOperations(repository.id, defaultStreamName, [npm.id])).rejects.toThrow();
+	await expect(coordinator.resumeDependentOperations(repository.id, defaultStreamName, [npm.id], [duplicate.id]))
+		.rejects.toThrow();
 	failure.mockRestore();
 	expect(await states()).toEqual(before);
-	await coordinator.resumeDependentOperations(repository.id, defaultStreamName, [npm.id]);
+	await coordinator.resumeDependentOperations(repository.id, defaultStreamName, [npm.id], [duplicate.id]);
 	expect(await states()).toEqual(['github-release cancelled', 'npm cancelled', 'npm ready', 'release cancelled']);
+});
+
+test('a resume keeps a release that appeared after the GitHub check', async () => {
+	const { repository, npm, coordinator, storage, execution } = await unfinishedRelease();
+	await storage.put(`execution:${npm.id}`, { ...npm, state: 'failed', attempts: 0 });
+	const { resumable, duplicates } = await coordinator.resumableDependentOperations(defaultStreamName);
+	const id = executionIdentifier.make('d'.repeat(64));
+	await storage.put(`execution:${id}`, {
+		...execution,
+		id,
+		state: 'awaiting-approval',
+		runId: undefined,
+		runAttempt: undefined,
+		createdAt: execution.createdAt + 1,
+	});
+	await coordinator.resumeDependentOperations(repository.id, defaultStreamName, resumable, duplicates);
+	const runs = await executions(repository);
+	expect([npm.id, id].map(expected => runs.find(run => run.id === expected)?.state)).toEqual([
+		'ready',
+		'awaiting-approval',
+	]);
 });
 
 test('a push leaves a dependent publication alone when its workflow run failed', async () => {
