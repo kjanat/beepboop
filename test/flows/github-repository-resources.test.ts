@@ -186,9 +186,10 @@ test('raw object reads enforce the declared byte count, UTF-8 and Git identity',
 	expect((await failure(3)).message).toContain('advertised size');
 	body = 'no';
 	expect((await failure(2)).message).toContain('expected OID');
-	body = new Uint8Array([0xff, 0xfe]);
+	const invalidBytes = new Uint8Array([0xff, 0xfe]);
+	body = invalidBytes;
 	expect(isUnsupportedFile(await failure(2))).toBe(false);
-	const invalid = await Effect.runPromise(Effect.flip(read('token', 'octo/widget', blobOid(body), 2)));
+	const invalid = await Effect.runPromise(Effect.flip(read('token', 'octo/widget', blobOid(invalidBytes), 2)));
 	expect(isUnsupportedFile(invalid)).toBe(true);
 	expect(invalid.message).toContain('valid UTF-8');
 	let chunks = 0;
