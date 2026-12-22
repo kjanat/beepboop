@@ -21,7 +21,7 @@ eachWorld(created => {
 const parserPath = 'src/parser.c';
 
 async function beginVersionCommit(
-	source: 'tags' | 'manifest' | 'regenerate' | 'parser',
+	source: 'tags' | 'manifest' | 'regenerate' | 'parser' | 'legacy',
 	lockPadding = '',
 	changelogPadding = '',
 ) {
@@ -36,6 +36,7 @@ async function beginVersionCommit(
 		versionSource: manifest ? undefined : { kind: 'tags', prefix: 'v' },
 		versionFiles: [
 			{ path: 'CHANGELOG.md', format: 'keep-a-changelog' },
+			...(source === 'legacy' ? [{ path: 'VERSION', format: 'text', prefix: 'version="', suffix: '"' }] : []),
 			...(source === 'parser'
 				? [{
 					path: parserPath,
@@ -57,6 +58,7 @@ async function beginVersionCommit(
 	const head = world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify({ managers, streams: { main: stream } }),
 		'.github/workflows/prepare.yml': prepareWorkflow,
+		...(source === 'legacy' ? { VERSION: '\uFEFFversion="0.6.1"\n' } : {}),
 		...(source === 'parser' ? { [parserPath]: '/* parser */\n'.repeat(90_000) + '  .minor_version = 6,\n' } : {}),
 		...(regenerate
 			? {
@@ -246,6 +248,40 @@ test('a regenerated lockfile splice must reproduce its claimed output from the f
 	expect(world.github.head(repository)).toBe(head.sha);
 	expect((await submit(splice.insert)).status).toBe(200);
 	expect(world.github.file(repository, path, world.github.head(repository)) === after).toBe(true);
+});
+
+test('a legacy planned source keeps its verified BOM across checkpoint and result retries', async () => {
+	const { repository, executionId, prepare, edits } = await beginVersionCommit('legacy');
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = `execution:${executionId}`;
+	const execution = decodeExecutionV1(await storage.get(key));
+	const preparation = execution.preparation;
+	if (preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	const legacy = edits.map(edit =>
+		edit.path === 'VERSION' ? { ...edit, before: edit.before.slice(1), after: edit.after.slice(1) } : edit
+	);
+	const plan = { ...preparation.plan, edits: legacy };
+	const old = { ...preparation, plan };
+	delete old.byteExact;
+	await storage.put(key, { ...execution, preparation: old });
+	const submit = () => prepare('/api/workflow/prepared', {
+		executionId,
+		files: legacy.map(edit => ({ path: edit.path, content: edit.after })),
+	});
+	const first = await submit();
+	expect(first.status).toBe(200);
+	const saved = decodeExecutionV1(await storage.get(key));
+	if (saved.preparation?._tag !== 'Delegated') throw new Error('Expected a saved preparation');
+	const version = defined(saved.preparation.edits?.find(edit => edit.path === 'VERSION'));
+	expect(version.before).toBe('\uFEFFversion="0.6.1"\n');
+	expect(version.after).toBe('version="0.7.0"\n');
+	const count = repository.commits.size;
+	expect((await submit()).body).toEqual(first.body);
+	const pending = { ...saved.preparation };
+	delete pending.result;
+	await storage.put(key, { ...saved, preparation: pending });
+	expect((await submit()).body).toEqual(first.body);
+	expect(repository.commits.size).toBe(count);
 });
 
 test('a saved inline submission with an unchanged lockfile can be replayed after compaction', async () => {

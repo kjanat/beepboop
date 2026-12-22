@@ -84,6 +84,31 @@ test('CLI discovery fails if a listed file disappears while the shared source st
 	expect(error.message).toContain(`README.md at ${sha}`);
 });
 
+test('a same-size public response with the wrong blob ID falls back to Contents', async () => {
+	const revision = 'a'.repeat(40);
+	const entry = { path: 'VERSION', mode: '100644', type: 'blob', sha: digestText('1.0'), size: 3 };
+	let publicReads = 0;
+	const github = githubRequests(async input => {
+		const url = new URL(String(input));
+		if (url.hostname !== 'api.github.com') {
+			publicReads++;
+			return new Response('2.0');
+		}
+		if (url.pathname === '/repos/octo/widget') return Response.json({ ...repository, private: false });
+		if (url.pathname.endsWith('/commits/' + revision)) {
+			return Response.json({ sha: revision, commit: { verification: { verified: true } } });
+		}
+		if (url.pathname.endsWith('/git/trees/' + revision)) return Response.json({ truncated: false, tree: [entry] });
+		if (url.pathname.endsWith('/contents/VERSION')) {
+			return Response.json({ encoding: 'base64', size: 3, content: btoa('1.0') });
+		}
+		return new Response(null, { status: 404 });
+	});
+	const source = await Effect.runPromise(snapshotSource(github, { name: repository.full_name, revision }, 'token'));
+	expect(await Effect.runPromise(source.read(entry.path))).toBe('1.0');
+	expect(publicReads).toBeGreaterThan(0);
+});
+
 test('a tag directory prefix excludes neighboring directories', async () => {
 	const sha = 'a'.repeat(40);
 	const transport: Fetcher = async input => {

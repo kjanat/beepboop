@@ -156,9 +156,12 @@ function commitReader(
 				onSome: (text: string) => {
 					// The CDN decoder can consume a leading UTF-8 BOM. Recover it
 					// only when the pinned blob proves the exact original bytes.
-					if (entry?.size === Buffer.byteLength(text)) return Effect.succeed(text);
+					if (!entry?.sha) return api();
+					if (entry.size === Buffer.byteLength(text)) {
+						return entry.sha === digestText(text) ? Effect.succeed(text) : api();
+					}
 					const original = `\uFEFF${text}`;
-					return entry?.sha === digestText(original) ? Effect.succeed(original) : api();
+					return entry.sha === digestText(original) ? Effect.succeed(original) : api();
 				},
 			})),
 		);

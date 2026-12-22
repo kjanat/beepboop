@@ -401,7 +401,8 @@ export const workflowEndpoints = {
 				plan,
 				input.files.map(file => 'content' in file ? { path: file.path, after: file.content } : file),
 				plan.lockfiles ? paths : Object.keys((yield* buildSnapshot(source, plan.edits.map(edit => edit.path))).files),
-				preparation.byteExact || preparation.head || preparation.result
+				// Reconstruct the same proven input on initial submit, checkpoint retry and result replay.
+				preparation.byteExact
 					? undefined
 					: new Map(source.entries.map(item => [item.path, item.sha])),
 			);

@@ -25,15 +25,22 @@ commit. Its apply and submit steps expect whole files and cannot process splices
 
 ### Roll back a deployment
 
-1. Stop new preparations. Back up the full execution records for pending managed
-   and delegated preparations before changing coordinators. Finish or permanently
-   retire every pending preparation that uses compact edits, including plans with
-   no push checkpoint yet. Check submitted lockfiles as well as planned edits.
-2. While preparations are paused, pin each consuming workflow's Beepboop Actions
+1. Stop new preparations. Back up the full execution records for pending and
+   completed managed and delegated preparations before changing coordinators.
+   Check submitted lockfiles as well as planned edits for splices, including
+   plans with no push checkpoint yet.
+2. Keep the compatible coordinator running until every compact preparation is
+   permanently retired or its release has started. Include completed release-set
+   preparations awaiting their first start, even if the version PR already merged.
+   Release start still reads the stored edits to verify the selected commit.
+   An older coordinator interprets the empty inline placeholder as the expected
+   contents and cannot verify the result blob ID. If any of these records must
+   remain usable, backport the compact reader before downgrading.
+3. While preparations are paused, pin each consuming workflow's Beepboop Actions
    to the last compatible distribution commit for the older Worker. A newer
    `prepare` can submit a lockfile splice even for a whole-file plan. Verify the
    pinned Action sends whole files before resuming on the older Worker.
-3. If rollback already happened, stop the older coordinator and restore the
+4. If rollback already happened, stop the older coordinator and restore the
    compatible one. Check the records against their backups. The older writer can
    discard `splice` data and the `packed` author and message before GitHub receives
    the commit. Restore affected records from the backup before retrying. Without
