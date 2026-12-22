@@ -22,12 +22,13 @@ async function releaseExecution(
 	published = true,
 	files: Record<string, string> = {},
 	npmRef?: string,
+	npmNeeds?: string[],
 ) {
 	const config = editableConfiguration();
 	config.streams.main.workflows = {
 		npm: {
 			file: 'npm.yml',
-			needs: sharedPrerequisite ? ['release', 'build'] : ['release'],
+			needs: npmNeeds ?? (sharedPrerequisite ? ['release', 'build'] : ['release']),
 			...(published ? {} : { publications: ['pkg:npm/widget'] }),
 			...(npmRef ? { ref: npmRef } : {}),
 		},
@@ -202,6 +203,18 @@ test('a push starts a new release when the dependent publication runs from anoth
 	const { push, releases } = await unfinishedRelease({}, 'publishing');
 	const updated = await push(dependencyUpdate('left-pad'));
 	expect((await releases()).map(run => run.sourceSha)).toContain(updated.sha);
+});
+
+test('a publication outside the release graph does not prevent a replacement release', async () => {
+	const { repository, execution, storage } = await releaseExecution(true, true, false, {}, undefined, ['build']);
+	expect((await executions(repository)).some(run => run.operation === 'npm')).toBe(false);
+	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	const updated = world.github.push(repository, dependencyUpdate('left-pad'), 'Move the branch');
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	expect((await executions(repository)).filter(run => run.operation === 'release').map(run => run.sourceSha)).toContain(
+		updated.sha,
+	);
 });
 
 test('a failed GitHub comparison starts no second release and leaves the other streams alone', async () => {

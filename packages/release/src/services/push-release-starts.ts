@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { Effect, Result } from 'effect';
 import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
@@ -34,6 +34,7 @@ import { releaseCancelled } from '@/release/domain/cancellation.ts';
 import { acceptsOwnerMerge, createExecution, reclaiming } from '@/release/domain/execution/execution.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
+import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import {
@@ -287,12 +288,15 @@ export class PushReleaseStarts {
 		packages: Package[],
 	): Effect.Effect<boolean, DomainError> {
 		return Effect.gen({ self: this }, function*() {
-			const dependentPublications = Object.values(stream.workflows).flatMap(workflow =>
-				workflow.needs?.length
+			const operations = downstreamOperations(stream);
+			if (Result.isFailure(operations)) return false;
+			const dependentPublications = operations.success.flatMap(operation => {
+				const workflow = stream.workflows[operation];
+				return workflow?.needs?.length
 					&& matchesRef(workflow.ref ?? repository.defaultBranch, `refs/heads/${repository.defaultBranch}`)
 					? workflow.publications ?? []
-					: []
-			);
+					: [];
+			});
 			const missing = packages.filter(pkg =>
 				tagPrefix(pkg.versionSource) === undefined && releasedVersion(pkg) !== version
 			);
