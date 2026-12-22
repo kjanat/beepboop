@@ -84,7 +84,8 @@ Stream fields:
 - `versionSource: { "kind": "tags", "prefix": "v" }` reads the version from Git
   tags. Without a version file, a tag-only stream needs a preparation workflow.
 - `versionFiles` lists extra version carriers. Each entry has `path`, an
-  optional `group`, a `template` (default `{version}`) and a `format`. `json`,
+  optional `group`, a `template` (default `{version}`) and a `format`. Use
+  `{major}`, `{minor}` and `{patch}` for individual SemVer components. `json`,
   `yaml` and `toml` take `key` as a path array of property names and numeric
   array indexes. `text` takes `prefix` and `suffix` around the
   version.

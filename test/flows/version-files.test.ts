@@ -454,6 +454,53 @@ test('TOML versions can select a quoted key inside an array of tables', async ()
 	expect(plan.edits).toEqual([{ path, before, after: before.replace('1.0.0', '1.1.0') }]);
 });
 
+test('version templates write SemVer components independently in parser metadata', async () => {
+	const path = 'src/parser.c';
+	const before = `\
+    .abi_version = 15,
+    .metadata = {
+      .major_version = 1,
+      .minor_version = 9,
+      .patch_version = 12,
+    },
+`;
+	const rules = ['major', 'minor', 'patch'].map(component =>
+		decodeSync(versionFileSchema, {
+			path,
+			format: 'text',
+			pattern: `^ *\\.${component}_version = (?<version>[0-9]+),`,
+			template: `{${component}}`,
+		})
+	);
+	const after = before.replace('.major_version = 1', '.major_version = 2')
+		.replace('.minor_version = 9', '.minor_version = 10')
+		.replace('.patch_version = 12', '.patch_version = 3');
+	const plan = await Effect.runPromise(planVersionFiles(snapshotOf({ [path]: before }), '2.10.3-rc.1+build.2', rules));
+	expect(plan.edits).toEqual([{ path, before, after }]);
+	const prepared = await Effect.runPromise(planVersionFiles(snapshotOf({ [path]: after }), '2.10.3-rc.1+build.2', rules));
+	expect(prepared.edits).toEqual([]);
+});
+
+test('version templates share component expansion across structured and literal text rules', async () => {
+	const files = {
+		'version.json': '{"version":"old"}',
+		'version.yaml': 'version: "old"\n',
+		'version.toml': 'version = "old"\n',
+		'VERSION': 'version="old"\n',
+	};
+	const template = 'v{major}.{minor}.{patch}:{version}';
+	const rules = [
+		...(['json', 'yaml', 'toml'] as const).map(format =>
+			decodeSync(versionFileSchema, { path: `version.${format}`, format, key: ['version'], template })
+		),
+		decodeSync(versionFileSchema, { ...literal, path: 'VERSION', template }),
+	];
+	const plan = await Effect.runPromise(planVersionFiles(snapshotOf(files), '0.12.0-rc.1+build.2', rules));
+	expect(Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after]))).toEqual(
+		Object.fromEntries(Object.entries(files).map(([path, value]) => [path, value.replace('old', 'v0.12.0:0.12.0-rc.1+build.2')])),
+	);
+});
+
 test('one literal text rule updates every selected version and preserves surrounding text', async () => {
 	const original = `\
 Current version="1.0.0".\r

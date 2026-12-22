@@ -7,6 +7,7 @@ import { validYaml, yamlData, yamlDocument } from '@/domain/parsing/yaml.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { bareSemverPattern } from '@/domain/semver.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { textVersionPattern } from '@/domain/version-files.ts';
 
@@ -64,9 +65,8 @@ function textMatches(source: string, rule: Extract<VersionFile, { format: 'text'
 
 type StructuredVersionFile = Exclude<VersionFile, { format: 'text' | 'keep-a-changelog' }>;
 
-function edit(source: string, rule: StructuredVersionFile, version: string): Effect.Effect<string, DomainError> {
+function edit(source: string, rule: StructuredVersionFile, value: string): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
-		const value = rule.template.replaceAll('{version}', version);
 		if (rule.format === 'toml') return yield* editTomlVersion(source, rule.key, value);
 		if (rule.format === 'json') yield* fromSync((): unknown => JSON.parse(source));
 		const document = yield* Effect.fromResult(validYaml(source, 'Invalid version document'));
@@ -129,7 +129,14 @@ export const applyVersionFiles = Effect.fn('applyVersionFiles')(function*(
 			files[rule.path] = updated;
 			continue;
 		}
-		const target = rule.template.replaceAll('{version}', version);
+		const parts = bareSemverPattern.exec(version);
+		if (!parts?.[1] || !parts[2] || !parts[3]) {
+			return yield* precondition(`Invalid semantic version for version file: ${rule.path}`);
+		}
+		const target = rule.template.replaceAll('{version}', version)
+			.replaceAll('{major}', parts[1])
+			.replaceAll('{minor}', parts[2])
+			.replaceAll('{patch}', parts[3]);
 		if (rule.format === 'text') {
 			const prior = yield* Effect.fromResult(textMatches(original, rule));
 			const existing = original === current ? prior : yield* Effect.fromResult(textMatches(current, rule));
@@ -147,7 +154,7 @@ export const applyVersionFiles = Effect.fn('applyVersionFiles')(function*(
 			files[rule.path] = result + current.slice(cursor);
 			continue;
 		}
-		const edited = yield* edit(original, rule, version);
+		const edited = yield* edit(original, rule, target);
 		if (current === original) {
 			files[rule.path] = edited;
 			continue;
@@ -156,6 +163,6 @@ export const applyVersionFiles = Effect.fn('applyVersionFiles')(function*(
 		if (prior !== existing && existing !== target) {
 			return yield* precondition(`Conflicting version edit: ${rule.path}`);
 		}
-		files[rule.path] = yield* edit(current, rule, version);
+		files[rule.path] = yield* edit(current, rule, target);
 	}
 });
