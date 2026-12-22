@@ -12,6 +12,7 @@ import {
 	ReleaseCommits,
 } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
+import { isLockfile } from '@/domain/catalog.ts';
 import { compactEdit } from '@/domain/compact-edit.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -61,6 +62,22 @@ import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 
 function orderedSubmission(edits: readonly Edit[]) {
 	return edits.filter(isSubmissionEdit).map(compactEdit).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[]): boolean {
+	const previous = orderedSubmission(stored);
+	if (structurallyEqual(previous, incoming)) return true;
+	// Older Contents reads stripped a BOM from regenerated lockfile sources.
+	// Only the coordinator's pinned input may differ. The submitted output
+	// must still match exactly, including its BOM and any compact splice.
+	const repaired = stored.map(edit => {
+		if (edit.splice || !isLockfile(edit.path)) return edit;
+		const retry = incoming.find(file => file.path === edit.path);
+		if (!retry) return edit;
+		const candidate = compactEdit({ ...edit, before: `\uFEFF${edit.before}` });
+		return structurallyEqual(candidate, retry) ? candidate : edit;
+	});
+	return structurallyEqual(orderedSubmission(repaired), incoming);
 }
 
 function awaitingParentRun(parent: Execution): boolean {
@@ -322,7 +339,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Preparation run identity mismatch');
 					}
 					const ordered = orderedSubmission(edits);
-					if (preparation.edits && !structurallyEqual(orderedSubmission(preparation.edits), ordered)) {
+					if (preparation.edits && !matchesSubmission(preparation.edits, ordered)) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
 					if (preparation.result) return preparation.result;

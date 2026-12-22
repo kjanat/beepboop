@@ -285,21 +285,44 @@ test('a saved inline submission with an unchanged lockfile can be replayed after
 	const changed = await submit(before + '\n');
 	expect(changed.status).toBe(422);
 	expect(JSON.stringify(changed.body)).toContain('Submitted preparation changed');
+});
 
-	const oldEdits = [...inline, { path: lock, before, after: oversized }];
-	await storage.put(key, { ...saved, preparation: { ...saved.preparation, plan, edits: oldEdits } });
-	const acknowledged = await submit(oversized);
+test.each(['oversized', 'BOM'])('resume a stored %s lockfile checkpoint', async scenario => {
+	const bom = scenario === 'BOM' ? '\uFEFF' : '';
+	const { repository, executionId, prepare, head, edits } = await beginVersionCommit('regenerate', bom);
+	const lock = 'package-lock.json';
+	const before = defined(world.github.file(repository, lock, head.sha)).slice(bom.length);
+	const after = bom ? before.replaceAll('1.0.0', '0.7.0') : 'x'.repeat(530_000);
+	const submit = (content: string) => prepare('/api/workflow/prepared', {
+		executionId,
+		files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), { path: lock, content }],
+	});
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = `execution:${executionId}`;
+	const saved = decodeExecutionV1(await storage.get(key));
+	const preparation = saved.preparation;
+	if (preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	const oldEdits = [...edits, { path: lock, before, after }];
+	const files = Object.fromEntries(oldEdits.map(edit => [edit.path, edit.after]));
+	const commit = world.github.push(repository, files, 'Historical preparation');
+	const checkpoint = commit.sha;
+	expect(commit.parents).toEqual([head.sha]);
+	expect(world.github.file(repository, lock, checkpoint) === after).toBe(true);
+	const url = `https://github.com/${repository.name}/commit/${checkpoint}`;
+	const result = { kind: 'commit', head: checkpoint, url };
+	const pending = { ...preparation, edits: oldEdits, head: checkpoint };
+	await storage.put(key, { ...saved, preparation: { ...pending, result } });
+	const acknowledged = await submit(after);
 	expect(acknowledged.status).toBe(200);
-	expect(acknowledged.body).toEqual(submitted.body);
-	expect((await submit(oversized + 'y')).status).toBe(422);
+	expect(acknowledged.body).toEqual(result);
+	expect((await submit(after + 'y')).status).toBe(422);
 
-	const checkpoint = world.github.head(repository);
 	const commits = repository.commits.size;
-	await storage.put(key, { ...saved, preparation: { ...preparation, plan, edits: oldEdits, head: checkpoint } });
-	expect((await submit(oversized + 'y')).status).toBe(422);
-	const resumed = await submit(oversized);
+	await storage.put(key, { ...saved, preparation: pending });
+	expect((await submit(after + 'y')).status).toBe(422);
+	const resumed = await submit(after);
 	expect(resumed.status).toBe(200);
-	expect(resumed.body).toEqual(submitted.body);
+	expect(resumed.body).toEqual(result);
 	expect(repository.commits.size).toBe(commits);
 	expect(world.github.head(repository)).toBe(checkpoint);
 });

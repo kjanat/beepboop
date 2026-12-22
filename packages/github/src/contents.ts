@@ -1,7 +1,8 @@
+import { Buffer } from 'node:buffer';
 import type { GitRepository } from '@kjanat/effect-octokit/refs';
 import { listRefs, publicFileAtCommit, resolve } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Schema } from 'effect';
-import { inlineFileLimit, maxLargeFileBytes, maxVersionFileBytes } from '@/domain/compact-edit.ts';
+import { digestText, inlineFileLimit, maxLargeFileBytes, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
@@ -122,22 +123,26 @@ function commitReader(
 	remote?: GitRepository,
 ): SnapshotSource['read'] {
 	const budget: ReadBudget = { paths: new Set(), remaining: maxLargeFileBytes };
-	const large = new Map(
-		entries.filter(entry => entry.type === 'blob' && (entry.size ?? 0) > inlineFileLimit).map(
-			entry => [entry.path, entry],
-		),
-	);
+	const blobs = new Map(entries.filter(entry => entry.type === 'blob').map(entry => [entry.path, entry]));
 	return path => {
-		const entry = large.get(path);
-		if (entry?.sha && entry.size) {
+		const entry = blobs.get(path);
+		if (entry?.sha && entry.size !== undefined && entry.size > inlineFileLimit) {
 			return readBlob(github, name, path, token, entry.sha, entry.size, budget);
 		}
 		const api = () => readFile(github, name, path, commitSha, token, budget);
-		return remote
-			? publicFileAtCommit(remote, commitSha, path).pipe(
-				Effect.flatMap(Option.match({ onNone: api, onSome: Effect.succeed })),
-			)
-			: api();
+		if (!remote) return api();
+		return publicFileAtCommit(remote, commitSha, path).pipe(
+			Effect.flatMap(Option.match({
+				onNone: api,
+				onSome: (text: string) => {
+					// The CDN decoder can consume a leading UTF-8 BOM. Recover it
+					// only when the pinned blob proves the exact original bytes.
+					if (entry?.size === Buffer.byteLength(text)) return Effect.succeed(text);
+					const original = `\uFEFF${text}`;
+					return entry?.sha === digestText(original) ? Effect.succeed(original) : api();
+				},
+			})),
+		);
 	};
 }
 

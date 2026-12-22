@@ -4,12 +4,14 @@ import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
-import { pullRequest, restoreManagedSources } from '@/automation/preparation-pull-requests.ts';
+import { commitVersion, pullRequest, restoreManagedSources } from '@/automation/preparation-pull-requests.ts';
 import { compactEdit } from '@/domain/compact-edit.ts';
 import { upstream } from '@/domain/problems/domain-error.ts';
+import { versionFileSchema } from '@/domain/version-files.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
-
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import type { ManagedPreparation, PackedCommit } from '@/release/domain/execution/types.ts';
+import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 
 let world: World;
 eachWorld(created => {
@@ -171,6 +173,25 @@ test('retry leaves a published unsigned checkpoint intact until a maintainer rec
 	const { head } = await retry();
 	expect(repository.commits.get(head)?.verified).toBe(true);
 	expect(repository.refs.get(branch)).toBe(head);
+});
+
+test('public version files preserve their BOM from the CDN through a direct commit', async () => {
+	const { repository, gateway } = fixture(1);
+	repository.private = false;
+	const path = 'VERSION';
+	const before = '\uFEFFversion="1.0.0"\n';
+	const { sha } = world.github.push(repository, { [path]: before }, 'Public BOM source');
+	const source = await Effect.runPromise(gateway.snapshotSource(repository.name, repository.id, sha));
+	const text = await Effect.runPromise(source.read(path));
+	if (text !== before) throw new Error('Public reader lost source bytes');
+	const snapshot = { repository: source.repository, sha, files: { [path]: text }, paths: [path] };
+	const rule = decodeSync(versionFileSchema, { path, format: 'text', prefix: 'version="', suffix: '"' });
+	const plan = await Effect.runPromise(planVersionFiles(snapshot, '1.0.1', [rule]));
+	expect(plan.edits[0]?.before).toBe(before);
+	const { head } = await Effect.runPromise(
+		commitVersion(gateway, snapshot, 'Version', plan.edits, undefined, () => Effect.void),
+	);
+	expect(filesAt(repository, head)[path]).toBe('\uFEFFversion="1.0.1"\n');
 });
 
 test('only legacy managed plans restore a BOM proven by the pinned source blob', async () => {
