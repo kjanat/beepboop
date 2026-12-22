@@ -401,11 +401,14 @@ export const workflowEndpoints = {
 				plan,
 				input.files.map(file => 'content' in file ? { path: file.path, after: file.content } : file),
 				plan.lockfiles ? paths : Object.keys((yield* buildSnapshot(source, plan.edits.map(edit => edit.path))).files),
+				preparation.byteExact || preparation.head || preparation.result
+					? undefined
+					: new Map(source.entries.map(item => [item.path, item.sha])),
 			);
 			const edits: Edit[] = [];
 			for (const file of prepared) {
 				if ('before' in file) {
-					if (isSubmissionEdit(file)) edits.push(file);
+					edits.push(file);
 					continue;
 				}
 				const before = yield* source.read(file.path);
@@ -417,10 +420,10 @@ export const workflowEndpoints = {
 						catch: error => precondition(String(error)),
 					})
 					: file.after;
-				if (before !== after) edits.push(compactEdit({ path: file.path, before, after }));
+				edits.push(compactEdit({ path: file.path, before, after }));
 			}
 			// An empty retry must still match a previous submission and return its saved result.
-			if (!edits.length && !preparation.result && !preparation.edits?.some(isSubmissionEdit)) {
+			if (!edits.some(isSubmissionEdit) && !preparation.result && !preparation.edits?.some(isSubmissionEdit)) {
 				return { unchanged: true };
 			}
 			const result = yield* context.service.coordinators.prepared(

@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
-import { digestText, maxVersionFileBytes } from '@/domain/compact-edit.ts';
-import { readFile, revisionFiles, snapshotSource } from '@/github/contents.ts';
+import { blobOid, digestText, maxVersionFileBytes } from '@/domain/compact-edit.ts';
+import { precondition } from '@/domain/problems/domain-error.ts';
+import { isUnsupportedFile, readFile, revisionFiles, snapshotSource } from '@/github/contents.ts';
 import { githubRequests, restBlob } from '@/github/transport.ts';
 import { dispatchWorkflowRun } from '@/github/workflow-run-resources.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -186,7 +187,10 @@ test('raw object reads enforce the declared byte count, UTF-8 and Git identity',
 	body = 'no';
 	expect((await failure(2)).message).toContain('expected OID');
 	body = new Uint8Array([0xff, 0xfe]);
-	expect((await failure(2)).message).toContain('valid UTF-8');
+	expect(isUnsupportedFile(await failure(2))).toBe(false);
+	const invalid = await Effect.runPromise(Effect.flip(read('token', 'octo/widget', blobOid(body), 2)));
+	expect(isUnsupportedFile(invalid)).toBe(true);
+	expect(invalid.message).toContain('valid UTF-8');
 	let chunks = 0;
 	body = new ReadableStream({
 		pull(controller) {
@@ -212,4 +216,29 @@ test('revision reads reserve the large-file budget once per path before requesti
 	for (const path of ['a.c', 'a.c', 'b.c']) expect(await Effect.runPromise(files.read(path))).toBe('ok');
 	expect((await Effect.runPromise(Effect.flip(files.read('c.c')))).message).toContain('8 MiB');
 	expect(reads).toBe(3);
+});
+
+test('failed large reads refund only reservations without a successful reader', async () => {
+	const sha = 'a'.repeat(40);
+	const paths = ['a.c', 'b.c', 'c.c', 'd.c'];
+	const tree = paths.map(path => ({ path, mode: '100644', type: 'blob', sha, size: maxVersionFileBytes }));
+	const requests = githubRequests(async () => Response.json({ truncated: false, tree }));
+	let reads = 0;
+	requests.rawBlob = () => {
+		const attempt = ++reads;
+		return Effect.promise(() => Promise.resolve()).pipe(
+			Effect.flatMap(() => attempt <= 2 ? Effect.fail(precondition('Unavailable')) : Effect.succeed('ok')),
+		);
+	};
+	const files = await Effect.runPromise(revisionFiles(requests, repository.full_name, sha, 'token'));
+	expect((await Effect.runPromise(Effect.flip(files.read('a.c')))).message).toBe('Unavailable');
+	const pair = await Effect.runPromise(Effect.all([
+		Effect.flip(files.read('b.c')),
+		files.read('b.c'),
+	], { concurrency: 'unbounded' }));
+	expect(pair[0].message).toBe('Unavailable');
+	expect(pair[1]).toBe('ok');
+	expect(await Effect.runPromise(files.read('c.c'))).toBe('ok');
+	expect((await Effect.runPromise(Effect.flip(files.read('d.c')))).message).toContain('8 MiB');
+	expect(reads).toBe(4);
 });

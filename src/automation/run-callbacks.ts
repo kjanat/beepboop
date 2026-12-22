@@ -12,7 +12,6 @@ import {
 	ReleaseCommits,
 } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
-import { isLockfile } from '@/domain/catalog.ts';
 import { compactEdit } from '@/domain/compact-edit.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -67,11 +66,11 @@ function orderedSubmission(edits: readonly Edit[]) {
 function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[]): boolean {
 	const previous = orderedSubmission(stored);
 	if (structurallyEqual(previous, incoming)) return true;
-	// Older Contents reads stripped a BOM from regenerated lockfile sources.
+	// Older Contents reads stripped a BOM from inline sources.
 	// Only the coordinator's pinned input may differ. The submitted output
 	// must still match exactly, including its BOM and any compact splice.
 	const repaired = stored.map(edit => {
-		if (edit.splice || !isLockfile(edit.path)) return edit;
+		if (edit.splice) return edit;
 		const retry = incoming.find(file => file.path === edit.path);
 		if (!retry) return edit;
 		const candidate = compactEdit({ ...edit, before: `\uFEFF${edit.before}` });
@@ -345,9 +344,11 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (preparation.result) return preparation.result;
 					// The storage budget applies when first accepting edits. A matching
 					// historical submission can still need to reconcile a saved Git head.
+					// Journal unchanged locks too. Release start verifies their contents
+					// at the selected commit, while only changes go to the Git writer.
 					const edited = preparation.edits
 						? preparation
-						: { ...preparation, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
+						: { ...preparation, edits: yield* freezeEdits(edits, preparation.plan.largeFiles) };
 					const submitting: Execution = { ...execution, preparation: edited };
 					if (!preparation.edits) yield* executions.put(submitting);
 					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;

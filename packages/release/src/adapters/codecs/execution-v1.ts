@@ -180,6 +180,7 @@ export const preparationOutcomeSchema: Schema.Codec<PreparationOutcome, unknown>
 	started: Schema.optional(releaseStarted),
 });
 const preparationProgress = {
+	byteExact: Schema.optional(Schema.Literal(true)),
 	packed: Schema.optional(Schema.Struct({ author: Schema.String, message: Schema.String })),
 	head: Schema.optional(Schema.String),
 	result: Schema.optional(preparationResultSchema),
@@ -187,7 +188,6 @@ const preparationProgress = {
 const preparationSchema: Schema.Codec<Preparation, unknown> = Schema.Union([
 	mutableStruct({
 		_tag: Schema.Literal('Managed'),
-		byteExact: Schema.optional(Schema.Literal(true)),
 		plan,
 		branch: Schema.String,
 		title: Schema.String,

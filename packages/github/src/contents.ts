@@ -22,7 +22,7 @@ import {
 	treeSchema,
 } from '@/github/resources.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
-import { readEndpoint, restRepository } from '@/github/transport.ts';
+import { readEndpoint, restRepository, unsupportedFile } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { shaPattern } from '@/kernel/schema/ids.ts';
@@ -48,11 +48,10 @@ export interface SnapshotSource {
 type FileReader = Pick<GitHubRequests, 'endpoint' | 'rawBlob'>;
 
 interface ReadBudget {
-	paths: Set<string>;
+	paths: Map<string, { pending: number; read: boolean }>;
 	remaining: number;
 }
 
-const unsupportedFile = 'Unsupported file';
 export const isUnsupportedFile = (error: DomainError): boolean =>
 	error.problem.code === 'precondition'
 	&& (error.message === unsupportedFile || error.message.startsWith(`${unsupportedFile}:`));
@@ -71,14 +70,34 @@ function readBlob(
 		if (size > maxVersionFileBytes) {
 			return Effect.fail(precondition(`${unsupportedFile}: ${path} exceeds ${maxVersionFileBytes} bytes`));
 		}
-		if (budget && !budget.paths.has(path)) {
-			if (budget.remaining < size) {
-				return Effect.fail(precondition(`${unsupportedFile}: large repository files exceed 8 MiB in total`));
-			}
-			budget.remaining -= size;
-			budget.paths.add(path);
-		}
-		return github.rawBlob(token, name, oid, size);
+		const read = github.rawBlob.bind(github);
+		if (!budget) return read(token, name, oid, size);
+		// Concurrent readers of one immutable path share a single reservation.
+		// Keep it after any success. Refund only when the last reader fails.
+		return Effect.acquireUseRelease(
+			Effect.gen(function*() {
+				let reservation = budget.paths.get(path);
+				if (!reservation) {
+					if (budget.remaining < size) {
+						return yield* precondition(`${unsupportedFile}: large repository files exceed 8 MiB in total`);
+					}
+					budget.remaining -= size;
+					reservation = { pending: 0, read: false };
+					budget.paths.set(path, reservation);
+				}
+				reservation.pending++;
+				return reservation;
+			}),
+			() => read(token, name, oid, size),
+			(reservation, exit) => Effect.sync(() => {
+				reservation.pending--;
+				if (exit._tag === 'Success') reservation.read = true;
+				if (!reservation.pending && !reservation.read) {
+					budget.paths.delete(path);
+					budget.remaining += size;
+				}
+			}),
+		);
 	});
 }
 
@@ -122,7 +141,7 @@ function commitReader(
 	entries: readonly TreeEntry[],
 	remote?: GitRepository,
 ): SnapshotSource['read'] {
-	const budget: ReadBudget = { paths: new Set(), remaining: maxLargeFileBytes };
+	const budget: ReadBudget = { paths: new Map(), remaining: maxLargeFileBytes };
 	const blobs = new Map(entries.filter(entry => entry.type === 'blob').map(entry => [entry.path, entry]));
 	return path => {
 		const entry = blobs.get(path);

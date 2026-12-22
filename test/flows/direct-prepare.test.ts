@@ -9,7 +9,7 @@ import { passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { workflowBeginView } from '@/contract/views.ts';
-import { compactEdit, digestText, expandEdit } from '@/domain/compact-edit.ts';
+import { compactEdit, digestText, expandEdit, matchesOutput } from '@/domain/compact-edit.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 
@@ -277,6 +277,10 @@ test('a saved inline submission with an unchanged lockfile can be replayed after
 	const submitted = await submit(before);
 	expect(submitted.status).toBe(200);
 	const saved = decodeExecutionV1(await storage.get(key));
+	if (saved.preparation?._tag !== 'Delegated') throw new Error('Expected a submitted preparation');
+	const unchanged = defined(saved.preparation.edits?.find(edit => edit.path === lock));
+	expect(matchesOutput(unchanged, before)).toBe(true);
+	expect(matchesOutput(unchanged, before + '\n')).toBe(false);
 	const historical = [...inline, { path: lock, before, after: before }];
 	await storage.put(key, { ...saved, preparation: { ...saved.preparation, plan, edits: historical } });
 	const retry = await submit(before);

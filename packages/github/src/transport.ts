@@ -65,6 +65,8 @@ export function githubEndpoint<R extends Route>(
 	return restEndpoint(transport)(token, route, ...args);
 }
 
+export const unsupportedFile = 'Unsupported file';
+
 // Contents JSON omits the body above 1 MiB. Keep retries, auth and GHES routing
 // on the same client, but enforce the exact Git size while consuming raw media.
 export function restBlob(transport: Fetcher, baseUrl = githubApiOrigin): NonNullable<GitHubRequests['rawBlob']> {
@@ -88,12 +90,11 @@ export function restBlob(transport: Fetcher, baseUrl = githubApiOrigin): NonNull
 				return Effect.void;
 			}));
 			if (offset !== size) return yield* mismatch();
-			const text = yield* Effect.try({
-				try: () => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes),
-				catch: () => precondition(`Git blob ${oid} is not valid UTF-8`),
-			});
 			if (blobOid(bytes) !== oid) return yield* precondition(`Git blob does not match expected OID ${oid}`);
-			return text;
+			return yield* Effect.try({
+				try: () => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes),
+				catch: () => precondition(`${unsupportedFile}: Git blob ${oid} is not valid UTF-8`),
+			});
 		}), { baseUrl });
 	};
 }

@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { isLockfile } from '@/domain/catalog.ts';
-import { compactEdit } from '@/domain/compact-edit.ts';
+import { compactEdit, digestText } from '@/domain/compact-edit.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -46,7 +46,7 @@ export interface PreparedFile {
 
 type LockSplice = { path: string; splice: NonNullable<Edit['splice']> };
 
-// Stored submissions predating compact edits also included unchanged lockfiles.
+// Release start verifies all submitted outputs. Only changes belong in Git.
 export function isSubmissionEdit(edit: Edit): boolean {
 	return !isLockfile(edit.path)
 		|| (edit.splice ? edit.splice.beforeOid !== edit.splice.afterOid : edit.before !== edit.after);
@@ -56,6 +56,7 @@ export function preparedFilesMatchingPlan(
 	plan: { readonly edits: readonly Edit[]; readonly lockfiles?: readonly string[] },
 	proposed: readonly (PreparedFile | LockSplice | { path: string; oid: string })[],
 	sourcePaths: readonly string[],
+	legacySources?: ReadonlyMap<string, string | undefined>,
 ): Effect.Effect<(Edit | PreparedFile | LockSplice)[], DomainError> {
 	return Effect.gen(function*() {
 		if (new Set(proposed.map(file => file.path)).size !== proposed.length) {
@@ -86,6 +87,15 @@ export function preparedFilesMatchingPlan(
 				? compact.splice && file.oid === compact.splice.afterOid
 				: !planned.splice && 'after' in file && file.after === planned.after;
 			if (!matches) return yield* precondition('Prepared manifest differs from the reviewed plan');
+			// A legacy plan could lose a BOM while decoding the source. Restore
+			// only the proven input bytes, keeping the reviewed output intact.
+			if (legacySources && !planned.splice) {
+				const before = `\uFEFF${planned.before}`;
+				if (digestText(before) === legacySources.get(planned.path)) {
+					prepared.push(compactEdit({ ...planned, before }));
+					continue;
+				}
+			}
 			prepared.push(compact);
 		}
 		if (plan.edits.some(edit => !proposed.some(file => file.path === edit.path))) {

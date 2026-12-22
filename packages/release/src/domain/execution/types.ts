@@ -99,14 +99,14 @@ export interface PackedCommit {
 	readonly message: string;
 }
 interface PreparationProgress {
+	/** Older Contents readers stripped one leading UTF-8 BOM from inline sources. */
+	byteExact?: true;
 	packed?: PackedCommit;
 	head?: string;
 	result?: PreparationResult;
 }
 export type ManagedPreparation = PreparationProgress & {
 	_tag: 'Managed';
-	/** Older Contents readers stripped one leading UTF-8 BOM from inline sources. */
-	byteExact?: true;
 	plan: PreparationPlan;
 	branch: string;
 	title: string;

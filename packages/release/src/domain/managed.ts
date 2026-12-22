@@ -43,7 +43,7 @@ export function createReleasePreparation(
 			sourceSha: repository.sha,
 			version: plan._tag === 'Release' ? plan.version : undefined,
 		});
-		execution.preparation = { _tag: 'Delegated', plan: structuredClone(plan) };
+		execution.preparation = { _tag: 'Delegated', byteExact: true, plan: structuredClone(plan) };
 		if (started) execution.started = started;
 		return execution;
 	});

@@ -364,6 +364,20 @@ test('prepared files must match the reviewed plan and carry every lockfile', asy
 	expect(await Effect.runPromise(preparedFilesMatchingPlan(plan(), [], ['Cargo.toml']))).toEqual([]);
 });
 
+test('legacy delegated edits restore a proven BOM only on the source side', async () => {
+	const path = 'VERSION';
+	const edit = { path, before: '1.0.0', after: '1.0.1' };
+	const reviewed = plan({ edits: [edit] });
+	const before = '\uFEFF1.0.0';
+	const sources = new Map([[path, digestText(before)]]);
+	const proposal = [{ path, after: edit.after }];
+	expect(await Effect.runPromise(preparedFilesMatchingPlan(reviewed, proposal, [path], sources)))
+		.toEqual([{ ...edit, before }]);
+	expect(await Effect.runPromise(preparedFilesMatchingPlan(reviewed, proposal, [path]))).toEqual([edit]);
+	expect(await failure(preparedFilesMatchingPlan(reviewed, [{ path, after: 'other' }], [path], sources)))
+		.toBe('Prepared manifest differs from the reviewed plan');
+});
+
 test('a prepared blob id can only confirm a reviewed compact edit', async () => {
 	const path = 'src/parser.c';
 	const before = '1.0.0\n' + 'x'.repeat(1_100_000);
