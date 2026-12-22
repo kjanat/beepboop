@@ -451,6 +451,20 @@ describe('release cancellation and recovery', () => {
 			[{ ...child, moduleTags: undefined }, duplicateChild],
 			[child, { ...duplicateChild, moduleTags: undefined }],
 		];
+		const policy = defined(defined(child.workflow).refs);
+		const distro = (run: Execution, files: string[]): Execution => ({
+			...run,
+			workflow: {
+				...defined(run.workflow),
+				refs: { ...policy, immutable: true, distribution: { files, ancestry: 'ours' } },
+			},
+		});
+		const distribution = distro(child, ['dist/cli']);
+		changedTargets.push(
+			[child, distro(duplicateChild, ['dist/cli'])],
+			[distribution, distro(duplicateChild, ['dist/cli', 'dist/checksums'])],
+			[distribution, duplicateChild],
+		);
 		for (const [earlier, later] of changedTargets) {
 			const rows = [finished, earlier, duplicate, later];
 			const release = defined(overview(overviewData(rows)).releases[0]);

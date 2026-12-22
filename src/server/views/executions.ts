@@ -12,6 +12,7 @@ import { startOriginLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { githubWebUrl } from '@/github/origins.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
@@ -64,10 +65,7 @@ function dormantDuplicate(run: Execution, completed: readonly Execution[]): bool
 	const target = attemptTarget(run);
 	const refs = run.workflow?.refs;
 	const verified = completed.filter(previous => attemptTarget(previous) === target).flatMap(previous => {
-		const previousRefs = previous.workflow?.refs;
-		const sameRefs = refs && previousRefs && refs.phase === previousRefs.phase && refs.prefix === previousRefs.prefix
-			&& refs.aliases.length === previousRefs.aliases.length
-			&& refs.aliases.every(alias => previousRefs.aliases.includes(alias))
+		const sameRefs = refs && structurallyEqual(refs, previous.workflow?.refs)
 			&& (refs.phase !== 'version' || sameModuleTagTargets(run, previous, refs.prefix));
 		return previous.publications.filter(p => p.outcome === 'succeeded' && (!p.id.startsWith('refs:') || sameRefs));
 	});
