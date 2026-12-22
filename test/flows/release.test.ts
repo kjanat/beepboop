@@ -390,7 +390,7 @@ describe('release cancellation and recovery', () => {
 		}
 	});
 
-	test('undispatched duplicate release chains become history after publication', async () => {
+	test('only dormant duplicates whose operations are covered become history', async () => {
 		const { finished, releaseExecution } = await finishedRelease('pending', true);
 		const published = runFrom(finished, finished.updatedAt);
 		const tag = `v${widgetVersion}`;
@@ -421,13 +421,18 @@ describe('release cancellation and recovery', () => {
 		});
 		const duplicateChild = runFrom(child, finished.updatedAt)('duplicate-release-notes', 3, {
 			sourceSha: sha,
-			state: 'ready',
+			state: 'cancelled',
 			attempts: 0,
 			runId: undefined,
 			publications: [],
 		});
-		for (const attempt of [duplicate, inAnyState(duplicate, 'cancelled')]) {
-			const rows = [finished, child, attempt, duplicateChild];
+		const split = { ...child, id: executionIdOf('release-ref'), publications: [ref] };
+		const notesOnly: Execution = { ...child, publications: [notes] };
+		for (const [attempt, evidence] of [
+			[duplicate, [child]],
+			[inAnyState(duplicate, 'cancelled'), [notesOnly, split]],
+		] as const) {
+			const rows = [finished, ...evidence, attempt, duplicateChild];
 			const release = defined(overview(overviewData(rows)).releases[0]);
 			const { commit, attention, cancellable } = release;
 			expect({ commit, attention, cancellable }).toEqual({ commit: finished.sourceSha, attention: false, cancellable: false });
@@ -437,8 +442,29 @@ describe('release cancellation and recovery', () => {
 			expect(page.all('form[data-action]')).toHaveLength(0);
 		}
 
+		const automatic = structuredClone(duplicate.configuration);
+		defined(automatic.streams[duplicate.stream]).release.publishWhen = 'version-commit-pushed';
+		for (const active of [
+			inAnyState(duplicateChild, 'pending'),
+			inAnyState(duplicateChild, 'ready'),
+			{ ...duplicate, configuration: automatic },
+		]) {
+			const rows = [finished, child, duplicate, active];
+			const release = defined(overview(overviewData(rows)).releases[0]);
+			expect(release.executions.some(run => run.id === active.id)).toBe(true);
+			await using page = await runsPage(rows);
+			expect(page.document.getElementById(active.id)?.querySelector('form[data-action="cancel"]')).toBeTruthy();
+		}
+
+		const workflow = defined(child.workflow);
+		const differentRef = {
+			...duplicateChild,
+			workflow: { ...workflow, publications: [], refs: { ...defined(workflow.refs), prefix: 'release-' } },
+		};
 		for (const rows of [
 			[finished, duplicate, duplicateChild],
+			[finished, { ...child, publications: [notes] }, { ...split, sourceSha: 'c'.repeat(40) }, duplicate, duplicateChild],
+			[finished, child, duplicate, differentRef],
 			[finished, { ...child, publications: [notes] }, duplicate, duplicateChild],
 			[finished, { ...child, publications: [{ ...notes, version: 'v1.0.0' }, ref] }, duplicate, duplicateChild],
 			[{ ...finished, publications: [] }, child, duplicate, duplicateChild],

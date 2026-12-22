@@ -46,19 +46,22 @@ import {
 	shownReason,
 } from '@/server/views/tone.ts';
 
-// A duplicate that never dispatched can be filed away only if the
-// completed chain already fulfilled that operation's publication contract.
+// Keep operator controls for runs the coordinator can still dispatch.
 function dormantDuplicate(run: Execution, completed: readonly Execution[]): boolean {
 	if (
 		run.trigger.kind !== 'release' || run.attempts || run.runId !== undefined || run.publications.length
-		|| (run.state !== 'awaiting-approval' && run.state !== 'cancelled' && !statesWaitingForDispatch.includes(run.state))
+		|| (run.state !== 'cancelled' && (run.state !== 'awaiting-approval' || publishesAutomatically(run)))
 	) return false;
 	const target = attemptTarget(run);
-	return completed.some(previous => {
-		if (attemptTarget(previous) !== target) return false;
-		const verified = previous.publications.filter(p => p.outcome === 'succeeded');
-		return verified.length > 0 && publicationsCoveredBy(run, verified);
+	const refs = run.workflow?.refs;
+	const verified = completed.filter(previous => attemptTarget(previous) === target).flatMap(previous => {
+		const previousRefs = previous.workflow?.refs;
+		const sameRefs = refs && previousRefs && refs.phase === previousRefs.phase && refs.prefix === previousRefs.prefix
+			&& refs.aliases.length === previousRefs.aliases.length
+			&& refs.aliases.every(alias => previousRefs.aliases.includes(alias));
+		return previous.publications.filter(p => p.outcome === 'succeeded' && (!p.id.startsWith('refs:') || sameRefs));
 	});
+	return verified.length > 0 && publicationsCoveredBy(run, verified);
 }
 
 export function dashboard(
