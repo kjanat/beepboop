@@ -7,13 +7,18 @@ import { only, prepareRelease, releaseExecutions } from '@root/test/support/rele
 import { passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
+import { workflowBeginView } from '@/contract/views.ts';
+import { compactEdit, digestText } from '@/domain/compact-edit.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 
 let world: World;
 eachWorld(created => {
 	world = created;
 });
 
-async function submitVersionCommit(source: 'tags' | 'manifest' | 'regenerate' = 'tags') {
+const parserPath = 'src/parser.c';
+
+async function beginVersionCommit(source: 'tags' | 'manifest' | 'regenerate' | 'parser', lockPadding = '') {
 	const regenerate = source === 'regenerate';
 	const manifest = source === 'manifest';
 	const repository = widget(world.github, { configured: false, version: manifest ? '0.6.1' : '1.0.0' });
@@ -25,6 +30,14 @@ async function submitVersionCommit(source: 'tags' | 'manifest' | 'regenerate' = 
 		versionSource: manifest ? undefined : { kind: 'tags', prefix: 'v' },
 		versionFiles: [
 			{ path: 'CHANGELOG.md', format: 'keep-a-changelog' },
+			...(source === 'parser'
+				? [{
+					path: parserPath,
+					format: 'text',
+					pattern: '^ *\\.minor_version = (?<version>[0-9]+),',
+					template: '{minor}',
+				}]
+				: []),
 			...(regenerate ? [{ path: 'package.json', format: 'json', key: ['version'] }] : []),
 		],
 		startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
@@ -38,8 +51,12 @@ async function submitVersionCommit(source: 'tags' | 'manifest' | 'regenerate' = 
 	const head = world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify({ managers, streams: { main: stream } }),
 		'.github/workflows/prepare.yml': prepareWorkflow,
+		...(source === 'parser' ? { [parserPath]: '/* parser */\n'.repeat(90_000) + '  .minor_version = 6,\n' } : {}),
 		...(regenerate
-			? { 'package-lock.json': '{"version":"1.0.0","lockfileVersion":3,"packages":{"":{"version":"1.0.0"}}}' }
+			? {
+				'package-lock.json': lockPadding
+					+ '{"version":"1.0.0","lockfileVersion":3,"packages":{"":{"version":"1.0.0"}}}',
+			}
 			: {}),
 		'CHANGELOG.md': `\
 ## [Unreleased]
@@ -64,10 +81,16 @@ async function submitVersionCommit(source: 'tags' | 'manifest' | 'regenerate' = 
 	const run = one(repository.runs, 'prepare run');
 	run.status = 'in_progress';
 	const prepare = bearer(world, await world.runToken(runIdentity(repository, run, 'prepare.yml')));
-	expect((await prepare('/api/workflow/begin', { executionId })).status).toBe(200);
-	const edits = (await only(api, 'prepare')).preparation?.plan.edits ?? [];
+	const begun = await prepare('/api/workflow/begin', { executionId });
+	expect(begun.status).toBe(200);
+	const edits = decodeSync(workflowBeginView, begun.body).plan?.edits ?? [];
+	return { repository, api, executionId, prepare, head, run, edits, bytes: begun.bytes };
+}
+
+async function submitVersionCommit(source: 'tags' | 'manifest' | 'regenerate' = 'tags') {
+	const { repository, api, executionId, prepare, head, run, edits } = await beginVersionCommit(source);
 	const files = edits.map(edit => ({ path: edit.path, content: edit.after }));
-	if (regenerate) {
+	if (source === 'regenerate') {
 		expect(edits.map(edit => edit.path)).not.toContain('package-lock.json');
 		files.push({
 			path: 'package-lock.json',
@@ -162,4 +185,59 @@ test.each(['tags', 'manifest'] as const)(
 test('a configured workflow can regenerate a lock even when a managed edit is possible', async () => {
 	const { repository, sha } = await submitVersionCommit('regenerate');
 	expect(world.github.file(repository, 'package-lock.json', sha)).toContain('"version": "0.7.0"');
+});
+
+test('a delegated parser edit stays compact and commits only the verified result', async () => {
+	const { repository, executionId, prepare, head, edits, bytes } = await beginVersionCommit('parser');
+	const parser = edits.find(edit => edit.path === parserPath);
+	const before = world.github.file(repository, parserPath, head.sha);
+	if (!before) throw new Error('Expected the parser source');
+	const expected = before.replace('= 6,', '= 7,');
+	expect(bytes).toBeLessThan(16_384);
+	expect(parser).toMatchObject({
+		before: '',
+		after: '',
+		splice: { beforeOid: digestText(before), afterOid: digestText(expected) },
+	});
+	const submit = (oid: string) => prepare('/api/workflow/prepared', {
+		executionId,
+		files: edits.map(({ path, after }) => path === parserPath ? { path, oid } : { path, content: after }),
+	});
+	const rejected = await submit(digestText(before));
+	expect(rejected.status).toBe(422);
+	expect(JSON.stringify(rejected.body)).toContain('Prepared manifest differs from the reviewed plan');
+	expect(world.github.head(repository)).toBe(head.sha);
+
+	const accepted = await submit(digestText(expected));
+	expect(accepted.status).toBe(200);
+	const sha = world.github.head(repository);
+	expect(accepted.body).toMatchObject({ kind: 'commit', head: sha });
+	expect(repository.commits.get(sha)?.verified).toBe(true);
+	expect(world.github.file(repository, parserPath, sha)).toBe(expected);
+	expect(world.github.file(repository, 'CHANGELOG.md', sha)).toContain('## [0.7.0]');
+});
+
+test('a regenerated lockfile splice must reproduce its claimed output from the frozen source', async () => {
+	const { repository, executionId, prepare, head, edits } = await beginVersionCommit(
+		'regenerate',
+		' '.repeat(1_100_000),
+	);
+	const path = 'package-lock.json';
+	const before = world.github.file(repository, path, head.sha);
+	if (!before) throw new Error('Missing source lock');
+	const after = before.replaceAll('1.0.0', '0.7.0');
+	const { splice } = compactEdit({ path, before, after });
+	if (!splice) throw new Error('Missing lock splice');
+	const submit = (insert: string) =>
+		prepare('/api/workflow/prepared', {
+			executionId,
+			files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), {
+				path,
+				splice: { ...splice, insert },
+			}],
+		});
+	expect((await submit('wrong')).status).toBe(422);
+	expect(world.github.head(repository)).toBe(head.sha);
+	expect((await submit(splice.insert)).status).toBe(200);
+	expect(world.github.file(repository, path, world.github.head(repository)) === after).toBe(true);
 });

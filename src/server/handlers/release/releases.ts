@@ -6,8 +6,9 @@ import { hookUpdateBranch, hookUpdateManager, planHookUpdates } from '@/discover
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { releaseAutomationEvent } from '@/domain/automation-events.ts';
+import { reviewEdit } from '@/domain/compact-edit.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
-import type { Snapshot } from '@/domain/inventory.ts';
+import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, notFound, precondition } from '@/domain/problems/domain-error.ts';
@@ -60,8 +61,8 @@ function ready(service: AutomationService, repositoryId: number): Effect.Effect<
 	return readyRepository(service, repositoryId, 'Repository not configured');
 }
 
-function reviewed<P extends object>({ plan, planId }: { plan: P; planId: string }): P & { planId: string } {
-	return { ...plan, planId };
+function reviewed<P extends { edits: Edit[] }>({ plan, planId }: { plan: P; planId: string }): P & { planId: string } {
+	return { ...plan, edits: plan.edits.map(reviewEdit), planId };
 }
 
 function configured(

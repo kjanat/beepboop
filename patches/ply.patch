@@ -1,0 +1,81 @@
+diff --git a/package.json b/package.json
+index 114001d231494f6a579d155dea1963fe55db8ab9..735ebb5d1b26cb8561b705e3107c992a58341d7a 100644
+--- a/package.json
++++ b/package.json
+@@ -7,8 +7,8 @@
+   "types": "dist/index.d.ts",
+   "exports": {
+     ".": {
+-      "types": "./dist/index.d.ts",
+-      "default": "./dist/index.js"
++      "types": "./src/index.ts",
++      "default": "./src/index.ts"
+     },
+     "./edit": {
+       "types": "./dist/edit.d.ts",
+diff --git a/src/packwrite.ts b/src/packwrite.ts
+--- a/src/packwrite.ts
++++ b/src/packwrite.ts
+@@ -199,7 +199,7 @@
+         started = true; c.enqueue(prefix); return;
+       }
+       for (;;) {
+-        let r: ReadableStreamReadResult<Uint8Array>;
++        let r: Awaited<ReturnType<typeof reader.read>>;
+         // oxlint-disable-next-line no-await-in-loop -- one chunk at a time, at the request's pace
+         try { r = await reader.read(); } catch (e) { open = false; await refuse(c, plyError('internal', 'pushPack: the pack stream failed; it was not sent whole', { what: 'push pack', got: read, cause: e })); return; }
+         if (r.done) {
+diff --git a/src/packrangeresolve.ts b/src/packrangeresolve.ts
+--- a/src/packrangeresolve.ts
++++ b/src/packrangeresolve.ts
+@@ -238,7 +238,7 @@
+         s.stats.inflated += o;
+         return ok(out);
+       }
+-      let r: ReadableStreamReadResult<Uint8Array>;
++      let r: Awaited<ReturnType<typeof reader.read>>;
+       try {
+         // oxlint-disable-next-line no-await-in-loop -- one member, read in order
+         const got = await s.halt.race(reader.read(), drop);
+diff --git a/src/packcache.ts b/src/packcache.ts
+--- a/src/packcache.ts
++++ b/src/packcache.ts
+@@ -155,7 +155,7 @@
+     // A stream that fails part way (the origin dropped, a cache read broke) is a refusal, never a rejection: the store
+     // runs unawaited beside the client's own branch.
+     // oxlint-disable-next-line no-await-in-loop -- one stream, read in order
+-    const step = await reader.read().then((r): Result<ReadableStreamReadResult<Uint8Array>, PlyError> => ok(r), (e: unknown): Result<ReadableStreamReadResult<Uint8Array>, PlyError> => fail('protocol', `answer: the body failed while it was read: ${thrownText(e).slice(0, 200)}`));
++    const step = await reader.read().then((r): Result<Awaited<ReturnType<typeof reader.read>>, PlyError> => ok(r), (e: unknown): Result<Awaited<ReturnType<typeof reader.read>>, PlyError> => fail('protocol', `answer: the body failed while it was read: ${thrownText(e).slice(0, 200)}`));
+     if (!step.ok) return step;
+     const { value, done } = step.value;
+     if (done) return ok(concat(parts));
+@@ -354,7 +354,7 @@
+   const cache = new ReadableStream<Uint8Array>({
+     start(ctl) { held.ctl = ctl; },
+     cancel() { finish({ kind: 'unread' }); },
+-  }, { highWaterMark: CACHE_LAG_BYTES, size: chunk => chunk.length });
++  }, { highWaterMark: CACHE_LAG_BYTES, size: chunk => chunk!.length });
+   const stop = (f: Fate, message: string): void => {
+     if (settled) return;
+     finish(f);
+@@ -383,7 +383,7 @@
+   };
+   const client = new ReadableStream<Uint8Array>({
+     async pull(ctl) {
+-      const read = await reader.read().then((r): Option<ReadableStreamReadResult<Uint8Array>> => ({ tag: 'some', value: r }), (e: unknown): Option<ReadableStreamReadResult<Uint8Array>> => {
++      const read = await reader.read().then((r): Option<Awaited<ReturnType<typeof reader.read>>> => ({ tag: 'some', value: r }), (e: unknown): Option<Awaited<ReturnType<typeof reader.read>>> => {
+         refuse(fail('protocol', `answer: the body failed while it was read: ${thrownText(e).slice(0, 200)}`).error);
+         // the client sees the origin's own failure
+         ctl.error(e);
+diff --git a/src/read.ts b/src/read.ts
+--- a/src/read.ts
++++ b/src/read.ts
+@@ -675,7 +675,7 @@
+   const inner = ds.readable.pipeThrough(verify).getReader();
+   const stream = new ReadableStream<Uint8Array>({
+     async pull(c) {
+-      let r: ReadableStreamReadResult<Uint8Array>;
++      let r: Awaited<ReturnType<typeof inner.read>>;
+       try { r = await inner.read(); } catch (e) { throw readFailure(e); }
+       if (r.done) c.close(); else c.enqueue(r.value);
+     },

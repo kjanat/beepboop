@@ -9,6 +9,7 @@ import type { StreamName } from '@/domain/stream-name.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, PreparationPlan, ReleaseStarted } from '@/release/domain/execution/types.ts';
+import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 import { executionId, planIdentity } from '@/release/domain/identity-keys.ts';
 
 export function preparationBody(execution: Pick<Execution, 'configuration' | 'stream' | 'started'>): string {
@@ -25,10 +26,11 @@ export function preparationBody(execution: Pick<Execution, 'configuration' | 'st
 export function createReleasePreparation(
 	repository: ReadyRepository,
 	stream: StreamName,
-	plan: PreparationPlan,
+	input: PreparationPlan,
 	started?: ReleaseStarted,
 ): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
+		const plan = { ...input, edits: yield* freezeEdits(input.edits) };
 		if (!repository.configuration.streams[stream]?.prepare.workflow) {
 			return yield* createManagedPreparation(repository, stream, plan, started);
 		}

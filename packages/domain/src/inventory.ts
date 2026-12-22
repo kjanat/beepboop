@@ -7,6 +7,7 @@ import type {
 	RegistryOutcome,
 	RegistryState,
 } from '@/domain/destinations.ts';
+import type { spliceSchema } from '@/domain/edit-splice.ts';
 import type { PackagePublication } from '@/domain/package-publication.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
@@ -76,6 +77,7 @@ export interface Inventory {
 	publicationOrder: string[];
 }
 export interface Edit {
+	splice?: typeof spliceSchema.Type;
 	path: string;
 	before: string;
 	after: string;

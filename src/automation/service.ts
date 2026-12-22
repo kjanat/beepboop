@@ -92,6 +92,7 @@ import { releaseRecordDecodersV1 } from '@/release/adapters/codecs/release-recor
 import type { InboxEntry, InboxOutcome } from '@/release/adapters/do/keys.ts';
 import { delegatedPreparation, deriveExecution } from '@/release/domain/execution/execution.ts';
 import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
+import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import { PushReleaseStarts } from '@/release/services/push-release-starts.ts';
 import type { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
@@ -262,7 +263,7 @@ export class AutomationService {
 				undefined,
 				stream?.versionFiles,
 			);
-			return delegatedPreparation(execution, plan);
+			return delegatedPreparation(execution, { ...plan, edits: yield* freezeEdits(plan.edits) });
 		});
 	}
 	winget() {

@@ -122,5 +122,8 @@
 		"@kprint/kprint",
 		"esbuild",
 		"workerd"
-	]
+	],
+	"patchedDependencies": {
+		"ply@https://codeload.github.com/ivarvong/ply/tar.gz/19912563f540228593df0c489082e5e2508e21e4": "patches/ply.patch"
+	}
 }

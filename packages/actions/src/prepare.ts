@@ -14,22 +14,19 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { Effect, Result } from 'effect';
 import type { ActionFailure, Invalid } from '@/actions/protocol.ts';
 import { attempt, refuse, required } from '@/actions/protocol.ts';
-import { array, record, sha, string, strings, text } from '@/domain/parsing/schema-result.ts';
+import { compactEdit, expandEdit, inlineEditLimit, maxVersionFileBytes } from '@/domain/compact-edit.ts';
+import type { Edit } from '@/domain/inventory.ts';
+import { array, decode, record, sha, strings, text } from '@/domain/parsing/schema-result.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
-import { checkoutAt } from '@/host/git.ts';
+import { workflowBeginPlannedEditView } from '@/domain/workflow-begin-views.ts';
+import { checkoutAt, git } from '@/host/git.ts';
 import { runMain } from '@/host/main.ts';
 import { hasPathSegment } from '@/kernel/path/relative-path.ts';
-
-interface PlannedEdit {
-	path: string;
-	before: string;
-	after: string;
-}
 
 interface Preparation {
 	id: string;
 	sourceSha: string;
-	edits: PlannedEdit[];
+	edits: Edit[];
 	lockfiles: string[];
 }
 
@@ -39,13 +36,6 @@ type PreparationMode = (typeof preparationModes)[number];
 export function preparationMode(value: string | undefined): Result.Result<PreparationMode, ActionFailure> {
 	const mode = preparationModes.find(candidate => candidate === value);
 	return mode ? Result.succeed(mode) : refuse('Preparation mode must be apply, submit or combined');
-}
-
-function plannedEdit(value: unknown): Result.Result<PlannedEdit, Invalid> {
-	return Result.gen(function*() {
-		const edit = yield* record(value);
-		return { path: yield* text(edit.path), before: yield* string(edit.before), after: yield* string(edit.after) };
-	});
 }
 
 function preparation(source: string): Result.Result<Preparation, Invalid> {
@@ -62,7 +52,7 @@ function preparation(source: string): Result.Result<Preparation, Invalid> {
 		return {
 			id: yield* text(context.id),
 			sourceSha: yield* sha(context.sourceSha),
-			edits: yield* Result.all((yield* array(plan.edits)).map(plannedEdit)),
+			edits: yield* Result.all((yield* array(plan.edits)).map(edit => decode(workflowBeginPlannedEditView, edit))),
 			lockfiles: plan.lockfiles === undefined ? [] : yield* strings(plan.lockfiles),
 		};
 	});
@@ -87,6 +77,13 @@ function safe(root: string, path: string): Result.Result<string, ActionFailure> 
 	);
 }
 
+function readText(target: string): Result.Result<string, ActionFailure> {
+	return attempt(() => {
+		if (lstatSync(target).size > maxVersionFileBytes) throw new Error(`Preparation file exceeds 4 MiB: ${target}`);
+		return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(target));
+	});
+}
+
 function overwrite(target: string, content: string): Result.Result<void, ActionFailure> {
 	return attempt(() => {
 		const descriptor = openSync(target, constants.O_WRONLY | constants.O_TRUNC | constants.O_NOFOLLOW);
@@ -106,27 +103,58 @@ function prepare(environment: NodeJS.ProcessEnv): Result.Result<void, Invalid> {
 		const root = yield* attempt(() => realpathSync(workspace));
 		if (!checkoutAt(root, sourceSha)) return yield* refuse('Checkout must match the planned source commit');
 		if (mode !== 'submit') {
+			const writes: { path: string; after: string }[] = [];
 			for (const edit of edits) {
-				const target = yield* safe(root, edit.path);
-				if ((yield* attempt(() => readFileSync(target, 'utf8'))) !== edit.before) {
-					return yield* refuse(`${edit.path} changed since planning`);
-				}
+				const source = yield* readText(yield* safe(root, edit.path));
+				const { after } = yield* attempt(() => expandEdit(edit, source));
+				writes.push({ path: edit.path, after });
 			}
-			for (const edit of edits) yield* overwrite(yield* safe(root, edit.path), edit.after);
+			for (const edit of writes) yield* overwrite(yield* safe(root, edit.path), edit.after);
 			console.log(`Applied ${edits.length} planned edits.`);
 		}
 		if (mode !== 'apply') {
 			const result = spawnSync('git', ['diff', '--name-only', '-z', 'HEAD'], { cwd: root, encoding: 'utf8' });
 			if (result.status !== 0) return yield* refuse('Cannot inspect prepared changes');
+			const planned = new Map(edits.map(edit => [edit.path, edit]));
 			const paths = new Set([
-				...edits.map(edit => edit.path),
+				...planned.keys(),
 				...lockfiles,
 				...result.stdout.split('\0').filter(Boolean),
 			]);
-			const files: { path: string; content: string }[] = [];
+			const files: ({ path: string; content: string } | { path: string; oid: string } | {
+				path: string;
+				splice: NonNullable<Edit['splice']>;
+			})[] = [];
 			for (const path of paths) {
 				const target = yield* safe(root, path);
-				files.push({ path, content: yield* attempt(() => readFileSync(target, 'utf8')) });
+				const splice = planned.get(path)?.splice;
+				if (splice) {
+					// Hash the actual checkout bytes without running filters or loading the file into JS again.
+					const hash = git(['hash-object', '--no-filters', '--', target], { cwd: root });
+					if (!hash.ok) return yield* refuse(`Cannot hash ${path}: ${hash.error ?? hash.stderr}`);
+					if (hash.stdout !== splice.afterOid) return yield* refuse(`${path} differs from the reviewed plan`);
+					files.push({ path, oid: hash.stdout });
+				} else {
+					const content = yield* readText(target);
+					if (!planned.has(path) && lockfiles.includes(path) && Buffer.byteLength(content) >= inlineEditLimit) {
+						const original = spawnSync('git', ['cat-file', 'blob', `HEAD:${path}`], {
+							cwd: root,
+							maxBuffer: maxVersionFileBytes,
+						});
+						if (original.status !== 0) {
+							return yield* refuse(`Cannot read lockfile ${path}: ${original.error ?? original.stderr}`);
+						}
+						const before = yield* attempt(() =>
+							new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(original.stdout)
+						);
+						const lock = compactEdit({ path, before, after: content });
+						if (lock.splice) {
+							files.push({ path, splice: lock.splice });
+							continue;
+						}
+					}
+					files.push({ path, content });
+				}
 			}
 			const target = join(yield* required(environment, 'RUNNER_TEMP'), `prepared-files-${id}.json`);
 			const variables = yield* required(environment, 'GITHUB_ENV');

@@ -11,7 +11,7 @@ export interface PreparationDraft {
 interface Target {
 	readonly execution: Execution;
 	readonly preparation: Preparation;
-	readonly snapshot: Snapshot;
+	readonly snapshot: Pick<Snapshot, 'repository' | 'sha'>;
 }
 
 export type PreparationRequest =
@@ -48,7 +48,7 @@ export function versionMessage(execution: Execution): string {
 export function preparationRequest(
 	execution: Execution,
 	preparation: Preparation,
-	snapshot: Snapshot,
+	snapshot: Pick<Snapshot, 'repository' | 'sha'>,
 	draft: PreparationDraft,
 ): PreparationRequest {
 	const target = { execution, preparation, snapshot };
@@ -61,7 +61,7 @@ export function preparationRequest(
 			head: preparation.head,
 		};
 	}
-	if (preparation.head) {
+	if (preparation.head && !preparation.packed) {
 		return {
 			...target,
 			_tag: 'ResumePullRequest',

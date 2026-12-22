@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
-import { snapshotSource } from '@/github/contents.ts';
-import { githubRequests } from '@/github/transport.ts';
+import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
+import { digestText, maxVersionFileBytes } from '@/domain/compact-edit.ts';
+import { readFile, revisionFiles, snapshotSource } from '@/github/contents.ts';
+import { githubRequests, restBlob } from '@/github/transport.ts';
 import { dispatchWorkflowRun } from '@/github/workflow-run-resources.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { discoverGitHub } from '@/tooling/discover.ts';
@@ -121,4 +123,93 @@ test('dispatch resolves the default branch only when the workflow omits its ref'
 		[dispatch, { ref: 'trunk', inputs }],
 		[dispatch, { ref: 'stable', inputs }],
 	]);
+});
+
+test.each([true, false])('large ordinary version files use raw tree blobs (private=%s)', async hidden => {
+	const revision = 'a'.repeat(40);
+	const path = 'grammars/tree-sitter-svg/src/parser.c';
+	const source = '\uFEFF/* π */\n' + ' '.repeat(1_048_576) + '.minor_version = 7,\n.patch_version = 1,\n';
+	const sha = digestText(source);
+	const size = Buffer.byteLength(source);
+	const calls: string[] = [];
+	const github = githubRequests(async (input, init) => {
+		const url = new URL(String(input));
+		calls.push(url.pathname);
+		if (url.pathname === '/repos/octo/widget') return Response.json({ ...repository, private: hidden });
+		if (url.pathname.endsWith('/commits/' + revision)) {
+			return Response.json({ sha: revision, commit: { verification: { verified: true } } });
+		}
+		if (url.pathname.endsWith('/git/trees/' + revision)) {
+			return Response.json({ truncated: false, tree: [{ path, mode: '100755', type: 'blob', sha, size }] });
+		}
+		if (url.pathname.endsWith('/git/blobs/' + sha)) {
+			const headers = new Headers(init?.headers);
+			expect(headers.get('accept')).toBe('application/vnd.github.raw+json');
+			expect(headers.get('authorization')).toBe('Bearer token');
+			return new Response(source);
+		}
+		if (url.pathname.includes('/contents/')) return Response.json({ encoding: 'none', size, sha, content: '' });
+		return new Response(null, { status: 404 });
+	});
+	const name = repository.full_name;
+	const snapshot = await Effect.runPromise(snapshotSource(github, { name, revision }, 'token'));
+	const files = await Effect.runPromise(buildSnapshot({ ...snapshot, tags: () => Effect.succeed([]) }, [path]));
+	expect(files.files[path]).toBe(source);
+	const committed = await Effect.runPromise(revisionFiles(github, name, revision, 'token'));
+	expect(committed.entries.get(path)).toBe('100755 ' + sha);
+	expect(await Effect.runPromise(committed.read(path))).toBe(source);
+	expect(calls).toEqual(
+		[
+			'',
+			'/commits/' + revision,
+			'/git/trees/' + revision,
+			'/git/blobs/' + sha,
+			'/git/trees/' + revision,
+			'/git/blobs/' + sha,
+		].map(p => '/repos/octo/widget' + p),
+	);
+	expect(await Effect.runPromise(readFile(github, name, path, revision, 'token'))).toBe(source);
+});
+
+test('raw object reads enforce the declared byte count, UTF-8 and Git identity', async () => {
+	const oid = digestText('ok');
+	let requested = 0;
+	let body: BodyInit = 'ok';
+	const read = restBlob(async () => {
+		requested++;
+		return new Response(body);
+	});
+	const failure = (size: number) => Effect.runPromise(Effect.flip(read('token', 'octo/widget', oid, size)));
+	expect((await failure(maxVersionFileBytes + 1)).message).toContain(String(maxVersionFileBytes));
+	expect(requested).toBe(0);
+	expect((await failure(3)).message).toContain('advertised size');
+	body = 'no';
+	expect((await failure(2)).message).toContain('expected OID');
+	body = new Uint8Array([0xff, 0xfe]);
+	expect((await failure(2)).message).toContain('valid UTF-8');
+	let chunks = 0;
+	body = new ReadableStream({
+		pull(controller) {
+			if (++chunks > 64) return controller.close();
+			controller.enqueue(new Uint8Array(65_536));
+		},
+	});
+	expect((await failure(1_048_577)).message).toContain('advertised size');
+	expect(chunks).toBeLessThan(32);
+});
+
+test('revision reads reserve the large-file budget once per path before requesting the object', async () => {
+	const sha = 'a'.repeat(40);
+	const paths = ['a.c', 'b.c', 'c.c'];
+	const tree = paths.map(path => ({ path, mode: '100644', type: 'blob', sha, size: maxVersionFileBytes }));
+	const requests = githubRequests(async () => Response.json({ truncated: false, tree }));
+	let reads = 0;
+	requests.rawBlob = () => Effect.sync(() => {
+		reads++;
+		return 'ok';
+	});
+	const files = await Effect.runPromise(revisionFiles(requests, repository.full_name, sha, 'token'));
+	for (const path of ['a.c', 'a.c', 'b.c']) expect(await Effect.runPromise(files.read(path))).toBe('ok');
+	expect((await Effect.runPromise(Effect.flip(files.read('c.c')))).message).toContain('8 MiB');
+	expect(reads).toBe(3);
 });

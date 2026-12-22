@@ -1,11 +1,11 @@
 import { Context, Effect, Layer } from 'effect';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { Automation } from '@/automation/service.ts';
-import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { readDefaultBranch } from '@/github/repositories.ts';
 import { inState, preparationFinished, withoutReason } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { landsByCommit, preparationRequest } from '@/release/domain/preparation-request.ts';
@@ -35,13 +35,12 @@ export class ManagedPreparationRunner extends Context.Service<ManagedPreparation
 						if (preparation.plan.requiresPreparation || preparation.plan.sourceSha !== execution.sourceSha) {
 							return yield* precondition('Managed preparation plan is not executable');
 						}
-						const snapshot = yield* repositorySnapshot(
-							gateway,
-							execution.repository,
-							execution.repositoryId,
-							execution.sourceSha,
-							preparation.plan.edits.map(edit => edit.path),
-						);
+						// The reviewed edits already identify their sources. Only repository
+						// and commit metadata are needed to open or resume preparation.
+						const { repository: name, repositoryId: id, sourceSha: sha } = execution;
+						const token = yield* gateway.token(name, id, { contents: 'read' });
+						const defaultBranch = yield* readDefaultBranch(gateway, name, token);
+						const snapshot = { repository: { name, id, defaultBranch }, sha };
 						current = inState({ ...execution, attempts: execution.attempts + 1 }, 'running');
 						yield* executions.put(current);
 						const submitted = yield* writer.submit(

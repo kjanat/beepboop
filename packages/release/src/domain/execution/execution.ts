@@ -337,8 +337,10 @@ export function approvedByMerge(execution: Execution): Execution {
 export function withPublications(execution: Execution, publications: Publication[]): Execution {
 	return { ...execution, publications };
 }
-export function preparationCheckpoint(execution: Execution, head: string): Execution {
-	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, head } } : execution;
+export function preparationCheckpoint(execution: Execution, head: string, packed = false): Execution {
+	return execution.preparation
+		? { ...execution, preparation: { ...execution.preparation, head, ...(packed ? { packed: true as const } : {}) } }
+		: execution;
 }
 export function preparationFinished(execution: Execution, result: PreparationResult): Execution {
 	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, result } } : execution;

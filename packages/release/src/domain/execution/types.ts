@@ -94,6 +94,7 @@ export interface PreparationOutcome {
 }
 export type PreparationPlan = ReleasePlan | ReleaseSetPlan;
 interface PreparationProgress {
+	packed?: true;
 	head?: string;
 	result?: PreparationResult;
 }

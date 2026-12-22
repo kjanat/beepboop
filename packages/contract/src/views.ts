@@ -167,7 +167,6 @@ export const workflowBeginView = mutableStruct({
 	force: Schema.Boolean,
 });
 
-
 export const hookUpdateReply = Schema.Union([
 	mutableStruct({
 		kind: Schema.Literal('preview'),
@@ -207,7 +206,7 @@ export const planReview = looseStruct({
 	sourceSha: Schema.String,
 	planId: Schema.String,
 	version: Schema.optional(Schema.String),
-	edits: mutableArray(mutableStruct({ path: Schema.String, before: Schema.String, after: Schema.String })),
+	edits: mutableArray(workflowBeginPlannedEditView),
 	groups: Schema.optional(mutableArray(plannedGroup)),
 	diagnostics: Schema.optional(mutableArray(Schema.String)),
 	requiresPreparation: Schema.Boolean,

@@ -5,16 +5,21 @@ import { TestClock } from 'effect/testing';
 import { discover } from '@/discovery/domain/discover.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
+import { compactEdit, expandEdit, matchesOutput, reviewEdit } from '@/domain/compact-edit.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { re2Pattern, versionFileSchema } from '@/domain/version-files.ts';
-import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
+import { decodeSync, encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
+import { decodeExecutionV1, executionSchema } from '@/release/adapters/codecs/execution-v1.ts';
+import { preparationCheckpoint } from '@/release/domain/execution/execution.ts';
+import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 import { planIdentity } from '@/release/domain/identity-keys.ts';
 import { createReleasePreparation } from '@/release/domain/managed.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
+import { preparationRequest } from '@/release/domain/preparation-request.ts';
 
 const literal = { path: 'README.md', format: 'text', prefix: 'version="', suffix: '"' };
 const pattern = { path: 'README.md', format: 'text', pattern: 'version="(?<version>[^"\\n]+)"' };
@@ -44,10 +49,13 @@ const changelog = `\
 `;
 
 const rotatedChangelog = changelog
-	.replace('## [Unreleased]', `\
+	.replace(
+		'## [Unreleased]',
+		`\
 ## [Unreleased]\r
 \r
-## [1.1.0] - 2026-06-14`)
+## [1.1.0] - 2026-06-14`,
+	)
 	.replace(
 		`[Unreleased]: ${comparison}tool-v1.0.0...HEAD`,
 		`\
@@ -294,8 +302,7 @@ function pnpmVersionPreparation(options: {
 	const sha = 'a'.repeat(40);
 	const files = {
 		'package.json': '{"version":"1.0.0","dependencies":{"tool":"1.0.0"}}\n',
-		'pnpm-lock.yaml':
-			`\
+		'pnpm-lock.yaml': `\
 lockfileVersion: '9.0'
 importers:
   .: { dependencies: { tool: { specifier: 1.0.0, version: 1.0.0 } } }
@@ -477,7 +484,9 @@ test('version templates write SemVer components independently in parser metadata
 		.replace('.patch_version = 12', '.patch_version = 3');
 	const plan = await Effect.runPromise(planVersionFiles(snapshotOf({ [path]: before }), '2.10.3-rc.1+build.2', rules));
 	expect(plan.edits).toEqual([{ path, before, after }]);
-	const prepared = await Effect.runPromise(planVersionFiles(snapshotOf({ [path]: after }), '2.10.3-rc.1+build.2', rules));
+	const prepared = await Effect.runPromise(
+		planVersionFiles(snapshotOf({ [path]: after }), '2.10.3-rc.1+build.2', rules),
+	);
 	expect(prepared.edits).toEqual([]);
 });
 
@@ -497,7 +506,9 @@ test('version templates share component expansion across structured and literal 
 	];
 	const plan = await Effect.runPromise(planVersionFiles(snapshotOf(files), '0.12.0-rc.1+build.2', rules));
 	expect(Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after]))).toEqual(
-		Object.fromEntries(Object.entries(files).map(([path, value]) => [path, value.replace('old', 'v0.12.0:0.12.0-rc.1+build.2')])),
+		Object.fromEntries(
+			Object.entries(files).map(([path, value]) => [path, value.replace('old', 'v0.12.0:0.12.0-rc.1+build.2')]),
+		),
 	);
 });
 
@@ -769,8 +780,7 @@ helper = "1"
 name = "helper"
 version = "1.0.0"
 `,
-			'Cargo.lock':
-				`\
+			'Cargo.lock': `\
 version = 4
 [[package]]
 name = "app"
@@ -793,3 +803,67 @@ version = "1.0.0"
 		expect(delegated.edits.map(edit => edit.path)).toEqual(['vendor/helper/Cargo.toml']);
 	},
 );
+
+test('a large version file survives managed preview, storage, and a pending Git push', async () => {
+	const path = 'src/parser.c';
+	const before = '\uFEFF/* 🐝 */\n'.repeat(100_000) + '  .minor_version = 9,\n';
+	const after = before.replace('9,', '10,');
+	const root = snapshotOf({ [path]: before });
+	const rules = [
+		decodeSync(versionFileSchema, {
+			path,
+			format: 'text',
+			pattern: '^ *\\.minor_version = (?<version>[0-9]+),',
+			template: '{minor}',
+		}),
+	];
+	const ready = await Effect.runPromise(
+		requireReady({
+			...root.repository,
+			sha: root.sha,
+			configuration: decodeSync(configurationSchema, { streams: { main: { versionFiles: rules } } }),
+			inventory: discover(root, ['workflow']),
+			access: { kind: 'active' },
+			presetShas: {},
+			diagnostics: [],
+			updatedAt: 0,
+		}),
+	);
+	const plan = await Effect.runPromise(planVersionFiles(root, '1.10.0', rules));
+	const preview = plan.edits.map(reviewEdit);
+	expect(preview[0]?.before).toContain('.minor_version = 9');
+	expect(preview[0]?.after).toContain('.minor_version = 10');
+	expect(JSON.stringify(preview).length).toBeLessThan(1024);
+	const execution = await Effect.runPromise(createReleasePreparation(ready, defaultStreamName, plan));
+	const checkpoint = preparationCheckpoint(execution, 'c'.repeat(40), true);
+	const stored = JSON.stringify(encodeSync(executionSchema, checkpoint));
+	expect(stored.length).toBeLessThan(8192);
+	const recovered = decodeExecutionV1(JSON.parse(stored));
+	const prep = recovered.preparation;
+	if (prep?._tag !== 'Managed') throw new Error('Expected managed preparation');
+	expect(prep.packed).toBe(true);
+	expect(preparationRequest(recovered, prep, root, { ...prep, edits: prep.plan.edits })._tag).toBe('OpenPullRequest');
+	expect(await Effect.runPromise(planIdentity(prep.plan, ready))).toBe(
+		await Effect.runPromise(planIdentity(plan, ready)),
+	);
+	const [edit] = prep.plan.edits;
+	if (!edit?.splice) throw new Error('Missing splice');
+	expect(expandEdit(edit, before).after === after).toBe(true);
+	expect(matchesOutput(edit, after)).toBe(true);
+	expect(matchesOutput(edit, before)).toBe(false);
+	expect(() => expandEdit(edit, before + ' ')).toThrow('changed since planning');
+	const splice = edit.splice;
+	expect(() => expandEdit({ ...edit, splice: { ...splice, insert: '11' } }, before)).toThrow('output mismatch');
+});
+
+test('compact edits retain complete UTF-8 characters and bound widely separated changes', async () => {
+	const prefix = 'x'.repeat(32768);
+	const before = prefix + 'é界', after = prefix + 'ê界';
+	const edit = compactEdit({ path: 'VERSION', before, after });
+	expect(edit.splice?.insert).toBe('ê');
+	expect(expandEdit(edit, before).after).toBe(after);
+	const middle = 'a'.repeat(524288);
+	await expect(
+		Effect.runPromise(freezeEdits([{ path: 'VERSION', before: 'a' + middle + 'a', after: 'b' + middle + 'b' }])),
+	).rejects.toThrow('512 KiB');
+});

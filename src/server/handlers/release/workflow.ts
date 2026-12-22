@@ -4,9 +4,10 @@ import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-t
 import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
-import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
+import { compactEdit, expandEdit } from '@/domain/compact-edit.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -323,6 +324,7 @@ export const workflowEndpoints = {
 				deadline,
 				context.startedAt + timing.observationMs,
 			);
+			const plan = registered.preparation?.plan;
 			if (registered.operation === releaseOperation) yield* context.service.prepareJsr(registered);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			const annotations = warnings.map(entry => ({
@@ -337,7 +339,7 @@ export const workflowEndpoints = {
 				...plannedPublicationUrls(registered),
 				configurationWarnings: [...new Set(annotations.map(entry => entry.message))],
 				configurationWarningAnnotations: annotations,
-				plan: registered.preparation?.plan,
+				plan: plan && { ...plan, edits: plan.edits.map(compactEdit) },
 				resolvedInputs: registered.resolvedInputs,
 				package: registered.package,
 				draftRelease: registered.draftRelease,
@@ -385,25 +387,38 @@ export const workflowEndpoints = {
 			if (execution.operation !== prepareOperation || !plan) {
 				return yield* precondition('Execution has no preparation plan');
 			}
-			const source = yield* repositorySnapshot(
-				gateway,
-				execution.repository,
-				execution.repositoryId,
-				execution.sourceSha,
-				plan.edits.map(edit => edit.path),
+			const source = yield* gateway.snapshotSource(execution.repository, execution.repositoryId, execution.sourceSha);
+			const paths = source.entries.filter(entry => entry.type === 'blob' && entry.mode !== '120000').map(entry =>
+				entry.path
 			);
+			if (plan.edits.some(edit => !paths.includes(edit.path))) {
+				return yield* precondition('Version file missing or not a regular file');
+			}
+			// Plans predating frozen lockfiles need discovery to determine which lockfiles were in scope.
 			const prepared = yield* preparedFilesMatchingPlan(
 				plan,
-				input.files.map(file => ({ path: file.path, after: file.content })),
-				Object.keys(source.files),
+				input.files.map(file => 'content' in file ? { path: file.path, after: file.content } : file),
+				plan.lockfiles ? paths : Object.keys((yield* buildSnapshot(source, plan.edits.map(edit => edit.path))).files),
 			);
 			if (!prepared.length) return { unchanged: true };
-			const token = yield* gateway.token(execution.repository, execution.repositoryId);
 			const edits: Edit[] = [];
 			for (const file of prepared) {
-				const before = (yield* gateway.file(execution.repository, file.path, execution.sourceSha, token)) ?? '';
-				edits.push({ path: file.path, before, after: file.after });
+				if ('before' in file) {
+					edits.push(file);
+					continue;
+				}
+				const before = yield* source.read(file.path);
+				if (before === null) return yield* precondition('Planned lockfile is missing from the source revision');
+				// Only a lockfile the plan left for the runner can supply its own replacement.
+				const after = 'splice' in file
+					? yield* Effect.try({
+						try: () => expandEdit({ ...file, before: '', after: '' }, before).after,
+						catch: error => precondition(String(error)),
+					})
+					: file.after;
+				if (before !== after) edits.push(compactEdit({ path: file.path, before, after }));
 			}
+			if (!edits.length) return { unchanged: true };
 			const result = yield* context.service.coordinators.prepared(
 				execution.repositoryId,
 				execution.id,

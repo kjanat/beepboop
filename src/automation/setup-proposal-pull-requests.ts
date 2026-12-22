@@ -41,7 +41,7 @@ export interface SetupProposalRewrite {
 
 function setupProposalBranchPolicy(
 	gateway: RepositoryGateway,
-	snapshot: Snapshot,
+	snapshot: Pick<Snapshot, 'repository' | 'sha'>,
 	branch: string,
 	rewrite: SetupProposalRewrite | undefined,
 	stage?: StageSetup,

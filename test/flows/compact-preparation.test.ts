@@ -1,0 +1,86 @@
+import { expect, spyOn, test } from 'bun:test';
+import { filesAt } from '@root/test/support/github.ts';
+import { widget } from '@root/test/support/repositories.ts';
+import type { World } from '@root/test/support/world.ts';
+import { eachWorld } from '@root/test/support/world.ts';
+import { Effect } from 'effect';
+import { pullRequest } from '@/automation/preparation-pull-requests.ts';
+import { compactEdit } from '@/domain/compact-edit.ts';
+import { upstream } from '@/domain/problems/domain-error.ts';
+import { RepositoryGateway } from '@/github/repository-gateway.ts';
+
+let world: World;
+eachWorld(created => {
+	world = created;
+});
+
+function fixture() {
+	const repository = widget(world.github);
+	const gateway = new RepositoryGateway(world.env, Number(world.env.OWNER_ID));
+	const path = 'src/parser.c';
+	const before = '/* text */\n'.repeat(100_000) + 'patch = 8\n';
+	const after = before.replace('patch = 8', 'patch = 10');
+	const source = world.github.push(repository, { [path]: before }, 'Release input');
+	const snapshot = {
+		repository: { name: repository.name, id: repository.id, defaultBranch: repository.defaultBranch },
+		sha: source.sha,
+	};
+	const draft = {
+		snapshot,
+		createdAt: 1797940604000,
+		edits: [compactEdit({ path, before, after })],
+		branch: 'release/main/test',
+		title: 'Version',
+		body: 'Reviewed edits',
+	};
+	return { repository, gateway, path, after, draft };
+}
+
+test('replay checks the recorded head, reconciles a lost push reply and protects user edits', async () => {
+	const { repository, gateway, path, after, draft } = fixture();
+	const branch = 'heads/' + draft.branch;
+	repository.refs.set(branch, draft.snapshot.sha);
+	const { sha: head } = world.github.push(repository, { [path]: after }, draft.title, draft.branch);
+	repository.refs.delete(branch);
+	const events: string[] = [];
+	let dropBefore = true;
+	const pack = spyOn(gateway, 'preparePack').mockImplementation(() => Effect.succeed({
+		head,
+		push: (ref, old) => Effect.gen(function*() {
+			expect(ref).toBe('refs/' + branch);
+			expect(old).toBe('0'.repeat(40));
+			events.push('push');
+			if (!dropBefore) repository.refs.set(branch, head);
+			return yield* upstream('github', 'lost connection');
+		}),
+	}));
+	const checkpoint = (oid: string, packed?: boolean) => Effect.sync(() => {
+		expect(packed).toBe(true);
+		expect(oid).toBe(head);
+		events.push('checkpoint');
+	});
+	const open = (packedHead?: string) => Effect.runPromise(pullRequest(gateway, { ...draft, checkpoint, packedHead }));
+	await expect(open()).rejects.toThrow('lost connection');
+	expect(events).toEqual(['checkpoint', 'push']);
+	await expect(open('c'.repeat(40))).rejects.toThrow('differs from the preparation checkpoint');
+	expect(repository.pulls.length).toBe(0);
+	dropBefore = false;
+	const created = await open(head);
+	expect(created.head).toBe(head);
+	expect(await open(head)).toEqual(created);
+	expect(repository.pulls.length).toBe(1);
+	world.github.push(repository, { 'NOTES': 'user change' }, 'update', draft.branch);
+	await expect(open(head)).rejects.toThrow('preserve user edits');
+	expect(events).toEqual(['checkpoint', 'push', 'checkpoint', 'push']);
+	expect(pack).toHaveBeenCalledTimes(3);
+});
+
+test('signature-protected version branches use a verified GitHub commit for a compact edit', async () => {
+	const { repository, gateway, path, after, draft } = fixture();
+	repository.signatures = true;
+	const pack = spyOn(gateway, 'preparePack');
+	const { head } = await Effect.runPromise(pullRequest(gateway, draft));
+	expect(pack).not.toHaveBeenCalled();
+	expect(repository.commits.get(head)?.verified).toBe(true);
+	expect(filesAt(repository, head)[path] === after).toBe(true);
+});

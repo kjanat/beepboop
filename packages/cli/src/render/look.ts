@@ -113,17 +113,18 @@ export function notice(out: Out, state: 'attention' | 'failed', text: string): v
 
 export function changes(
 	out: Out,
-	edits: readonly { path: string; before: string; after: string }[],
+	edits: readonly { path: string; before: string; after: string; splice?: { offset: number; remove: number } }[],
 	mode: 'summary' | 'compact' | 'diff',
 ): void {
 	if (!edits.length) return;
 	section(out, 'Changes');
-	for (const { path, before, after } of edits) {
+	for (const { path, before, after, splice } of edits) {
 		if (mode === 'summary') {
 			const mark = before ? out.color.yellow('~') : out.color.green('+');
 			line(out, `${mark} ${path}`);
 			continue;
 		}
+		if (splice) line(out, `${path} — excerpt at byte ${splice.offset}, replacing ${splice.remove} bytes`);
 		const patch = Bun.diff.createPatch(before, after, {
 			oldFileName: before ? `a/${path}` : '/dev/null',
 			newFileName: `b/${path}`,

@@ -52,19 +52,22 @@ export const createdTagSchema = mutableStruct({
 	sha: shaSchema,
 	verification: mutableStruct({ verified: Schema.Boolean, reason: Schema.optional(Schema.String) }),
 });
+const fileSize = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const treeEntry = { path: textSchema, type: textSchema, mode: textSchema, size: Schema.optional(fileSize) };
 export const treeSchema = mutableStruct({
 	truncated: Schema.Boolean,
-	tree: mutableArray(mutableStruct({ path: textSchema, type: textSchema, mode: textSchema })),
+	tree: mutableArray(mutableStruct({ ...treeEntry, sha: Schema.optional(textSchema) })),
 });
 export const blobTreeSchema = mutableStruct({
 	truncated: Schema.Boolean,
-	tree: mutableArray(mutableStruct({ path: textSchema, type: textSchema, mode: textSchema, sha: textSchema })),
+	tree: mutableArray(mutableStruct({ ...treeEntry, sha: textSchema })),
 });
 export const githubContentEncodings = ['base64', 'none'] as const;
 export const contentSchema = mutableStruct({
 	encoding: Schema.Literals(githubContentEncodings),
 	content: Schema.String,
-	size: Schema.Finite,
+	sha: Schema.optional(textSchema),
+	size: fileSize,
 });
 export const namedSchema = mutableStruct({ name: textSchema });
 export const matchingRefSchema = mutableStruct({ ref: textSchema });

@@ -1,14 +1,16 @@
 import { Schema } from 'effect';
 import { managerNames } from '@/domain/catalog.ts';
+import { spliceSchema } from '@/domain/edit-splice.ts';
 import { inputSchema, outputSchema } from '@/domain/outputs.ts';
-import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
+import { stringsSchema as strings, textSchema } from '@/domain/parsing/schema-result.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
 export const workflowBeginPlannedEditView = mutableStruct({
-	path: Schema.String,
+	path: textSchema,
 	before: Schema.String,
 	after: Schema.String,
+	splice: Schema.optional(spliceSchema),
 });
 const workflowBeginPlannedPackageView = looseStruct({
 	manager: Schema.Literals(managerNames),

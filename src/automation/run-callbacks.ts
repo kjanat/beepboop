@@ -12,7 +12,6 @@ import {
 	ReleaseCommits,
 } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
-import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
@@ -23,6 +22,7 @@ import { domainError, precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
+import { readDefaultBranch } from '@/github/repositories.ts';
 import { classifyRun } from '@/github/run-state.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
@@ -41,6 +41,7 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
+import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 import {
 	executionId,
 	managedReleaseForObservedTag,
@@ -314,7 +315,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.operation !== prepareOperation || preparation?._tag !== 'Delegated') {
 						return yield* precondition('Preparation run identity mismatch');
 					}
-					const ordered = [...edits].sort((a, b) => a.path.localeCompare(b.path));
+					const ordered = (yield* freezeEdits(edits)).sort((a, b) => a.path.localeCompare(b.path));
 					if (preparation.edits && !structurallyEqual(preparation.edits, ordered)) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
@@ -322,15 +323,10 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					const edited = { ...preparation, edits: ordered };
 					const submitting: Execution = { ...execution, preparation: edited };
 					yield* executions.put(submitting);
-					const source = yield* repositorySnapshot(
-						gateway,
-						execution.repository,
-						execution.repositoryId,
-						execution.sourceSha,
-						// Submitted locks were checked against this tree and read before submission.
-						// Their contents need not consume the discovery budget again.
-						preparation.plan.edits.map(edit => edit.path),
-					);
+					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;
+					const token = yield* gateway.token(name, repoId, { contents: 'read' });
+					const defaultBranch = yield* readDefaultBranch(gateway, name, token);
+					const source = { repository: { name, id: repoId, defaultBranch }, sha };
 					const submitted = yield* writer.submit(preparationRequest(submitting, edited, source, {
 						branch: `release/${execution.stream}/${execution.id}`,
 						title: `chore(release): prepare ${execution.version ?? 'release set'}`,

@@ -246,6 +246,51 @@ cover every selected occurrence, including changes to the number of matches.
 Rules become part of the immutable preparation plan. Version-only edits use the same lockfile planning as package releases.
 A change that needs new dependency resolutions requires a preparation workflow.
 
+### Large version files
+
+Use the same rules for large UTF-8 files. For example, a parser can store
+its minor version as an integer.
+
+```json
+{
+  "path": "src/parser.c",
+  "format": "text",
+  "pattern": "^ +\\.minor_version = (?<version>[0-9]+),$",
+  "template": "{minor}"
+}
+```
+
+Beepboop reads files over 1 MiB by immutable Git blob ID and verifies their
+size, UTF-8 encoding and contents. Each source and result can be up to 4 MiB.
+A snapshot can read up to 8 MiB of files larger than 1 MiB in total.
+
+For sources of at least 32 KiB, the plan records a UTF-8 byte offset, removal
+length, replacement text, original size and both Git blob IDs. The source commit
+pins the original tree and modes. The CLI shows an excerpt around the replacement.
+The planner still reads the source to apply version rules. It keeps one contiguous
+replacement per file, so widely separated changes can include unchanged text.
+Each serialized edit list must fit in 512 KiB, leaving room for the original
+plan, submitted lockfile edits and other execution state in a single row.
+
+With `prepare.strategy` set to `managed`, an optional workflow can use
+`actions/prepare` in `apply` mode, refresh lockfiles, then run `submit`. Apply
+verifies the checked-out source and reconstructed output. Submit hashes the
+actual file with Git and reports its ID. Beepboop writes only the reviewed edit.
+Only lockfiles selected for regeneration may supply a new replacement, which
+Beepboop verifies against the pinned source. The 1 MiB request limit still applies.
+
+Version PRs with compact edits use [Ply](https://github.com/ivarvong/ply/tree/19912563f540228593df0c489082e5e2508e21e4)
+to send a thin pack with blob and tree deltas. Bun pins the MIT-licensed source
+archive by commit and integrity hash. `patches/ply.patch` selects its TypeScript
+entry point and reconciles stream types with the Worker declarations. No dependency
+build script is required. GitHub API calls still handle rules and pull requests.
+
+The push uses the expected ref and a checkpointed commit ID. A retry checks the
+remote ref first, rebuilds an absent commit deterministically and refuses a
+different branch head. Smart HTTP commits are unsigned. Direct version commits
+and PR branches requiring signatures use GitHub's commit API instead, which
+requires materializing the replacement content.
+
 ## Durable release coordination
 
 Starting a new release set creates one Cloudflare Workflow instance, identified

@@ -41,6 +41,7 @@ import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionTriggerKey, sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, ReleasePlan } from '@/release/domain/execution/types.ts';
+import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 import { alreadyPrepared } from '@/release/domain/planning/editors.ts';
 import type { PlannedOperation, ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
@@ -259,6 +260,12 @@ function identifiedPlanDiagnostics(plan: ReleasePlan | ReleaseSetPlan): string[]
 	});
 }
 
+// Stored codecs can reorder object fields. Keep historical inline identities,
+// and canonicalize plans using the new compact edit format across a restart.
+function orderedFields(_key: string, value: unknown): unknown {
+	return isRecord(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value;
+}
+
 export function planIdentity(
 	plan: ReleasePlan | ReleaseSetPlan,
 	provenance?: Pick<RepositoryRecord, 'configuration' | 'presetShas'>,
@@ -275,13 +282,13 @@ export function planIdentity(
 			diagnostics,
 		}
 		: { ...fields, operations: identifiedReleaseSetOperations(fields.operations, operations), diagnostics };
-	return fromPromise(() =>
+	return freezeEdits(plan.edits).pipe(Effect.flatMap(edits => fromPromise(() =>
 		sha256Hex(JSON.stringify({
-			plan: identifiedPlan,
+			plan: { ...identifiedPlan, edits },
 			configuration: configuration && identifiedConfigurationEncoding(configuration),
 			presetShas: provenance?.presetShas && presetRevisionTexts(provenance.presetShas),
-		}))
-	);
+		}, edits.some(edit => edit.splice) ? orderedFields : undefined))
+	)));
 }
 
 function identifiedConfigurationEncoding(configuration: Configuration): unknown {

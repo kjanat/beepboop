@@ -79,8 +79,8 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 			const write = (request: PreparationRequest): Effect.Effect<PreparationSubmission, DomainError> =>
 				Effect.gen(function*() {
 					const latest = yield* Ref.make(request.execution);
-					const checkpoint = (head: string) =>
-						Ref.updateAndGet(latest, execution => preparationCheckpoint(execution, head)).pipe(
+					const checkpoint = (head: string, packed = false) =>
+						Ref.updateAndGet(latest, execution => preparationCheckpoint(execution, head, packed)).pipe(
 							Effect.flatMap(executions.put),
 						);
 					const result = yield* Match.valueTags(request, {
@@ -89,7 +89,17 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 						ResumePullRequest: ({ snapshot, branch, title, body, head }) =>
 							resumePreparation(gateway, snapshot, branch, title, body, head).pipe(Effect.map(opened)),
 						OpenPullRequest: ({ snapshot, branch, title, body, edits, coAuthored }) =>
-							pullRequest(gateway, { snapshot, branch, title, body, edits, checkpoint, coAuthored }).pipe(
+							pullRequest(gateway, {
+								snapshot,
+								branch,
+								title,
+								body,
+								edits,
+								checkpoint,
+								coAuthored,
+								createdAt: request.execution.createdAt,
+								packedHead: request.preparation.head,
+							}).pipe(
 								Effect.map(opened),
 							),
 					});

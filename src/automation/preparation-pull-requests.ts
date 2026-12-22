@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { GraphQL } from 'effect/graphql';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { digestText, expandEdit } from '@/domain/compact-edit.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { sha } from '@/domain/parsing/schema-result.ts';
 import type { AutoMerge, PreparationMerge, PreparationResult } from '@/domain/preparation-result.ts';
@@ -20,6 +21,7 @@ import {
 	namedSchema,
 	pullSchema,
 	ruleSchema,
+	treeSchema,
 } from '@/github/resources.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -83,13 +85,15 @@ export const versionPullRequestBranchPolicy: PullRequestBranchPolicy = {
 	kind: 'version',
 };
 export interface PullRequestDraft<R = never> {
-	readonly snapshot: Snapshot;
+	readonly snapshot: Pick<Snapshot, 'repository' | 'sha'>;
 	readonly branch: string;
 	readonly title: string;
 	readonly body: string;
 	readonly edits: Edit[];
 	readonly expectedHead?: string | undefined;
-	readonly checkpoint?: ((head: string) => Effect.Effect<void, DomainError, R>) | undefined;
+	readonly createdAt?: number;
+	readonly packedHead?: string | undefined;
+	readonly checkpoint?: ((head: string, packed?: boolean) => Effect.Effect<void, DomainError, R>) | undefined;
 	readonly coAuthored?: boolean;
 	readonly branchPolicy?: PullRequestBranchPolicy;
 }
@@ -120,20 +124,19 @@ export function pullRequest<R = never>(
 		});
 		const existing = yield* readGitRef(gateway, name, 'heads', branch, token);
 		const base = existing ? existing.object.sha : snapshot.sha;
+		if (existing && draft.packedHead === base) {
+			return yield* resumePreparation(gateway, snapshot, branch, title, body, base);
+		}
 		if (existing && (!expectedHead || expectedHead !== base)) {
 			return yield* precondition('Branch changed; preserve user edits and review the conflict');
 		}
 		if (existing) yield* branchPolicy.checkExistingBranchBeforeCommit(base, token);
-		const head = yield* editCommit(
-			gateway,
-			name,
-			token,
-			branchPolicy.commitParent === 'snapshot' ? snapshot.sha : base,
-			edits,
-			coAuthored
-				? `${title}\n\n${coAuthorTrailer({ login: yield* gateway.ownerLogin(), id: gateway.ownerId })}`
-				: title,
-		);
+		const message = coAuthored
+			? `${title}\n\n${coAuthorTrailer({ login: yield* gateway.ownerLogin(), id: gateway.ownerId })}`
+			: title;
+		const parent = branchPolicy.commitParent === 'snapshot' ? snapshot.sha : base;
+		const pack = branchPolicy.kind === 'version' && draft.createdAt !== undefined && edits.some(edit => edit.splice);
+		const inlineHead = pack ? undefined : yield* editCommit(gateway, name, token, parent, edits, message);
 		const rules = yield* readEndpoint(
 			gateway,
 			Schema.NullOr(mutableArray(ruleSchema)),
@@ -144,7 +147,29 @@ export function pullRequest<R = never>(
 		if (rules === null) {
 			return yield* precondition('Branch rules unavailable; publication of the preparation branch stopped');
 		}
-		if (rules.some((rule) => rule.type === 'required_signatures')) {
+		const signed = rules.some(rule => rule.type === 'required_signatures');
+		if (draft.packedHead && (!pack || signed)) {
+			return yield* precondition('Cannot replay the checkpointed Git push under current branch rules');
+		}
+		if (pack && !signed && draft.createdAt !== undefined) {
+			const prepared = yield* gateway.preparePack(name, token, parent, edits, message, draft.createdAt);
+			const { head } = prepared;
+			if (draft.packedHead && draft.packedHead !== head) {
+				return yield* precondition('Rebuilt commit differs from the preparation checkpoint');
+			}
+			yield* branchPolicy.checkBeforeBranchUpdate(base, token);
+			if (checkpoint) yield* checkpoint(head, true);
+			// A lost receive-pack response may already have published this exact commit.
+			yield* prepared.push(`refs/heads/${branch}`, existing ? base : '0'.repeat(40)).pipe(
+				Effect.catch(error => Effect.gen(function*() {
+					const actual = yield* readGitRef(gateway, name, 'heads', branch, token);
+					if (actual?.object.sha !== head) return yield* error;
+				})),
+			);
+			return yield* finishPullRequest(gateway, snapshot, branch, title, body, head, token, branchPolicy);
+		}
+		const head = inlineHead ?? (yield* editCommit(gateway, name, token, parent, edits, message));
+		if (signed) {
 			const { verification } = yield* readEndpoint(
 				gateway,
 				gitCommitSchema,
@@ -192,27 +217,52 @@ function editCommit(
 			'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
 			{ ...restRepository(name), commit_sha: base },
 		);
+		// Direct commits and signature-protected branches need GitHub's signed commit API.
+		const entries = edits.some(edit => edit.splice)
+			? yield* readEndpoint(gateway, treeSchema, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', {
+				...restRepository(name),
+				tree_sha: commit.tree.sha,
+				recursive: '1',
+			})
+			: undefined;
+		if (entries?.truncated) return yield* precondition('Cannot validate edits against a truncated Git tree');
+		const files = [];
 		for (const edit of edits) {
-			const current = yield* gateway.file(name, edit.path, base, token);
-			if ((current ?? '') !== edit.before) return yield* precondition(`File changed: ${edit.path}`);
-			if (
-				edit.path.startsWith('/')
-				|| edit.path.split('/').some((p) => p === '..' || p === '.git')
-			) {
+			if (edit.path.startsWith('/') || edit.path.split('/').some(p => !p || p === '..' || p === '.' || p === '.git')) {
 				return yield* precondition('Unsafe edit path');
 			}
+			const entry = entries?.tree.find(item => item.path === edit.path);
+			if (entry && (entry.type !== 'blob' || (entry.mode !== '100644' && entry.mode !== '100755'))) {
+				return yield* precondition(`Unsupported Git mode for ${edit.path}`);
+			}
+			let content = edit.after;
+			if (entries) {
+				const expected = edit.splice?.beforeOid ?? digestText(edit.before);
+				if (entry ? entry.sha !== expected : edit.splice || edit.before) {
+					return yield* precondition(`File changed: ${edit.path}`);
+				}
+				if (edit.splice) {
+					const source = yield* gateway.rawBlob(token, name, edit.splice.beforeOid, edit.splice.size);
+					content = yield* Effect.try({
+						try: () => expandEdit(edit, source).after,
+						catch: error => precondition(String(error)),
+					});
+				}
+			} else {
+				const current = yield* gateway.file(name, edit.path, base, token);
+				if ((current ?? '') !== edit.before) return yield* precondition(`File changed: ${edit.path}`);
+			}
+			files.push({
+				path: edit.path,
+				mode: entry?.mode === '100755' ? '100755' as const : '100644' as const,
+				type: 'blob' as const,
+				content,
+			});
 		}
 		const tree = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/trees', {
 			...restRepository(name),
-			...({
-				base_tree: commit.tree.sha,
-				tree: edits.map((edit) => ({
-					path: edit.path,
-					mode: '100644',
-					type: 'blob',
-					content: edit.after,
-				})),
-			}),
+			base_tree: commit.tree.sha,
+			tree: files,
 		});
 		const { sha: head } = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/commits', {
 			...restRepository(name),
@@ -505,7 +555,7 @@ export function resumePreparation(
 /** Refresh the pull request text without creating an empty commit or overwriting branch edits. */
 export function refreshPullRequest(
 	gateway: RepositoryGateway,
-	snapshot: Snapshot,
+	snapshot: Pick<Snapshot, 'repository' | 'sha'>,
 	branch: string,
 	title: string,
 	body: string,

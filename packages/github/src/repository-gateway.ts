@@ -5,9 +5,10 @@ import { Effect, Exit } from 'effect';
 import type { GraphQL } from 'effect/graphql';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
+import type { Edit } from '@/domain/inventory.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { upstream } from '@/domain/problems/domain-error.ts';
+import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
@@ -26,6 +27,7 @@ import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
 import { repositorySchema } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
+import { prepareThinPack } from '@/github/thin-pack.ts';
 import type { GitHubAuth, GitHubRead } from '@/github/transport.ts';
 import {
 	GitHubRejection,
@@ -33,6 +35,7 @@ import {
 	githubRequests,
 	gitRepository,
 	readEndpoint,
+	restBlob,
 	restRepository,
 } from '@/github/transport.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
@@ -40,6 +43,18 @@ import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { re2 } from '@/kernel/text/re2.ts';
+
+function packFailure(error: unknown, token: string) {
+	const code = error instanceof Error && 'code' in error ? String(error.code) : 'validation';
+	const detail = (error instanceof Error ? error.message : String(error)).replaceAll(token, '[redacted]').replaceAll(
+		btoa(`x-access-token:${token}`),
+		'[redacted]',
+	);
+	const message = `Git preparation (${code}): ${detail}`;
+	return ['validation', 'cas_conflict', 'push_rejected', 'bad_request', 'limit_exceeded'].includes(code)
+		? precondition(message)
+		: upstream('github', message);
+}
 
 export class RepositoryGateway {
 	constructor(
@@ -52,6 +67,42 @@ export class RepositoryGateway {
 	) {}
 	gitRemote(repository: string, token: string) {
 		return gitRepository(this.transport, repository, token);
+	}
+	preparePack(
+		name: string,
+		token: string,
+		base: string,
+		edits: Edit[],
+		message: string,
+		createdAt: number,
+	): Effect.Effect<
+		{ head: string; push: (ref: string, oldOid: string) => Effect.Effect<void, DomainError> },
+		DomainError
+	> {
+		const fetchImpl = this.transport;
+		return this.botIdentity.pipe(Effect.flatMap(bot => {
+			const author = `${bot.login} <${bot.email}> ${Math.floor(createdAt / 1000)} +0000`;
+			return Effect.tryPromise({
+				try: signal =>
+					prepareThinPack({
+						url: `https://github.com/${name}.git`,
+						token,
+						base,
+						edits,
+						message,
+						author,
+						signal,
+						fetchImpl,
+					}),
+				catch: error => packFailure(error, token),
+			}).pipe(Effect.map(pack => ({
+				head: pack.head,
+				push: (ref: string, oldOid: string) => Effect.tryPromise({
+					try: signal => pack.push(ref, oldOid, signal),
+					catch: error => packFailure(error, token),
+				}),
+			})));
+		}));
 	}
 	readonly supportsBootstrap = (revision: string) => publishedBootstrapSupport(this.transport, revision);
 	readonly resolveAction = (repository: string) => latestActionRef(this.transport, repository);
@@ -68,6 +119,10 @@ export class RepositoryGateway {
 					: Effect.void
 			),
 		);
+	}
+	rawBlob(token: string, name: string, oid: string, size: number): Effect.Effect<string, DomainError> {
+		const read = this.api.rawBlob ?? restBlob(this.transport);
+		return this.authenticated(token, read(token, name, oid, size));
 	}
 	endpoint<R extends Route>(token: GitHubAuth, route: R, ...args: ArgumentsOf<R>) {
 		return this.authenticated(token, this.api.endpoint(token, route, ...args));

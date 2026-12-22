@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { widgetConfiguration } from '@root/test/support/repositories.ts';
 import { Effect } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
+import { compactEdit, digestText } from '@/domain/compact-edit.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import type { RefState } from '@/domain/refs.ts';
@@ -104,7 +105,11 @@ test('a changelog correction keeps the declared artifact producer and its origin
 		expiresAt: '2026-02-01T00:00:00Z',
 	};
 	const producer = stopped({
-		id: 'builder', operation: 'build', state: 'succeeded', runId: artifact.runId, artifacts: [artifact],
+		id: 'builder',
+		operation: 'build',
+		state: 'succeeded',
+		runId: artifact.runId,
+		artifacts: [artifact],
 		workflow: { ...workflow, outputs: [{ id: artifact.name, kind: 'binary' }] },
 	});
 	const corrected = 'c'.repeat(40);
@@ -341,7 +346,7 @@ test('prepared files must match the reviewed plan and carry every lockfile', asy
 	const manifest = { path: 'Cargo.toml', after: 'new' };
 	const lock = { path: 'Cargo.lock', after: 'lock' };
 	expect(await Effect.runPromise(preparedFilesMatchingPlan(reviewed, [manifest, lock], ['Cargo.toml', 'Cargo.lock'])))
-		.toEqual([manifest, lock]);
+		.toEqual([...reviewed.edits, lock]);
 	expect(await failure(preparedFilesMatchingPlan(reviewed, [manifest, manifest], ['Cargo.toml']))).toBe(
 		'Duplicate prepared path',
 	);
@@ -357,4 +362,25 @@ test('prepared files must match the reviewed plan and carry every lockfile', asy
 		'Prepared release is missing a planned edit',
 	);
 	expect(await Effect.runPromise(preparedFilesMatchingPlan(plan(), [], ['Cargo.toml']))).toEqual([]);
+});
+
+test('a prepared blob id can only confirm a reviewed compact edit', async () => {
+	const path = 'src/parser.c';
+	const before = '1.0.0\n' + 'x'.repeat(1_100_000);
+	const after = before.replace('1.0.0', '1.1.0');
+	const edit = { path, before, after };
+	const compact = compactEdit(edit);
+	const proposal = { path, oid: digestText(after) };
+	for (const reviewed of [plan({ edits: [edit] }), plan({ edits: [compact] })]) {
+		expect(await Effect.runPromise(preparedFilesMatchingPlan(reviewed, [proposal], [path]))).toEqual([compact]);
+		for (const invalid of [{ path, after: '' }, { path, oid: digestText(before) }]) {
+			expect(await failure(preparedFilesMatchingPlan(reviewed, [invalid], [path]))).toBe(
+				'Prepared manifest differs from the reviewed plan',
+			);
+		}
+	}
+	const lock = { path: 'Cargo.lock', oid: proposal.oid };
+	expect(await failure(preparedFilesMatchingPlan(plan(), [lock], [lock.path]))).toBe(
+		'Prepared lockfile requires content',
+	);
 });

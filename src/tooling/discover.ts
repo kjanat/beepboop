@@ -4,7 +4,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { validRepository } from '@/domain/repository-name.ts';
 import { snapshotSource } from '@/github/contents.ts';
 import type { GitHubRead } from '@/github/transport.ts';
-import { githubRequests, restEndpoint } from '@/github/transport.ts';
+import { githubRequests, restBlob, restEndpoint } from '@/github/transport.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { capture, refuse } from '@/tooling/runtime.ts';
@@ -26,9 +26,10 @@ export const discoverGitHub = Effect.fn('discoverGitHub')(function*(
 		: env.GH_ENTERPRISE_TOKEN || env.GITHUB_ENTERPRISE_TOKEN;
 	const token = configured || (yield* capture(['gh', 'auth', 'token', '--hostname', host])).trim();
 	// Git and raw content helpers target github.com. Enterprise reads must all use its REST API.
+	const baseUrl = cloud ? `https://api.${host}` : `https://${host}/api/v3`;
 	const api = host === 'github.com'
 		? githubRequests(transport)
-		: { endpoint: restEndpoint(transport, cloud ? `https://api.${host}` : `https://${host}/api/v3`) };
+		: { endpoint: restEndpoint(transport, baseUrl), rawBlob: restBlob(transport, baseUrl) };
 	const source = yield* snapshotSource(api, { name, revision }, token);
 	const snapshot = yield* buildSnapshot({
 		...source,

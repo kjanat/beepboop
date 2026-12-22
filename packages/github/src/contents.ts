@@ -1,5 +1,7 @@
+import type { GitRepository } from '@kjanat/effect-octokit/refs';
 import { listRefs, publicFileAtCommit, resolve } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Schema } from 'effect';
+import { maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
@@ -30,6 +32,8 @@ export interface TreeEntry {
 	path: string;
 	type: string;
 	mode: string;
+	sha?: string | undefined;
+	size?: number | undefined;
 }
 
 export interface SnapshotSource {
@@ -40,16 +44,51 @@ export interface SnapshotSource {
 	tags(prefixes: readonly string[]): Effect.Effect<string[], DomainError>;
 }
 
+const inlineFileLimit = 1_048_576;
+type FileReader = Pick<GitHubRequests, 'endpoint' | 'rawBlob'>;
+
+interface ReadBudget {
+	paths: Set<string>;
+	remaining: number;
+}
+
 const unsupportedFile = 'Unsupported file';
 export const isUnsupportedFile = (error: DomainError): boolean =>
-	error.problem.code === 'precondition' && error.message === unsupportedFile;
+	error.problem.code === 'precondition'
+	&& (error.message === unsupportedFile || error.message.startsWith(`${unsupportedFile}:`));
+
+function readBlob(
+	github: FileReader,
+	name: string,
+	path: string,
+	token: string,
+	oid: string,
+	size: number,
+	budget?: ReadBudget,
+): Effect.Effect<string, DomainError> {
+	return Effect.suspend(() => {
+		if (!github.rawBlob) return Effect.fail(precondition(unsupportedFile));
+		if (size > maxVersionFileBytes) {
+			return Effect.fail(precondition(`${unsupportedFile}: ${path} exceeds ${maxVersionFileBytes} bytes`));
+		}
+		if (budget && !budget.paths.has(path)) {
+			if (budget.remaining < size) {
+				return Effect.fail(precondition(`${unsupportedFile}: large repository files exceed 8 MiB in total`));
+			}
+			budget.remaining -= size;
+			budget.paths.add(path);
+		}
+		return github.rawBlob(token, name, oid, size);
+	});
+}
 
 export function readFile(
-	github: Pick<GitHubRequests, 'endpoint'>,
+	github: FileReader,
 	name: string,
 	path: string,
 	ref: string,
 	token: string,
+	budget?: ReadBudget,
 ): Effect.Effect<string | null, DomainError> {
 	return Effect.gen(function*() {
 		const result = yield* github.endpoint(token, 'GET /repos/{owner}/{repo}/contents/{path}', {
@@ -59,16 +98,48 @@ export function readFile(
 		});
 		if (result === null) return null;
 		const data = yield* Effect.fromResult(decode(contentSchema, result));
-		const content = data.content;
-		if (data.encoding !== 'base64' || typeof content !== 'string' || Number(data.size) > 1_048_576) {
-			return yield* precondition(unsupportedFile);
+		if (data.encoding === 'none' || data.size > inlineFileLimit) {
+			if (!shaPattern.test(ref) || !data.sha) return yield* precondition(unsupportedFile);
+			return yield* readBlob(github, name, path, token, data.sha, data.size, budget);
 		}
-		return yield* fromSync(() =>
-			new TextDecoder('utf-8', { fatal: true }).decode(
-				Uint8Array.from(atob(content.replace(re2(/\s/g), '')), (c) => c.charCodeAt(0)),
-			)
-		);
+		return yield* Effect.try({
+			try: () =>
+				new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+					Uint8Array.from(atob(data.content.replace(re2(/\s/g), '')), (c) => c.charCodeAt(0)),
+				),
+			catch: () => precondition(unsupportedFile),
+		});
 	});
+}
+
+// The recursive tree already identifies large blobs. Avoid a failed raw CDN
+// read and an empty Contents response before fetching the immutable object.
+function commitReader(
+	github: FileReader,
+	name: string,
+	commitSha: string,
+	token: string,
+	entries: readonly TreeEntry[],
+	remote?: GitRepository,
+): SnapshotSource['read'] {
+	const budget: ReadBudget = { paths: new Set(), remaining: 8 * 1_048_576 };
+	const large = new Map(
+		entries.filter(entry => entry.type === 'blob' && (entry.size ?? 0) > inlineFileLimit).map(
+			entry => [entry.path, entry],
+		),
+	);
+	return path => {
+		const entry = large.get(path);
+		if (entry?.sha && entry.size) {
+			return readBlob(github, name, path, token, entry.sha, entry.size, budget);
+		}
+		const api = () => readFile(github, name, path, commitSha, token, budget);
+		return remote
+			? publicFileAtCommit(remote, commitSha, path).pipe(
+				Effect.flatMap(Option.match({ onNone: api, onSome: Effect.succeed })),
+			)
+			: api();
+	};
 }
 
 export interface RevisionFiles {
@@ -93,7 +164,7 @@ export function revisionFiles(
 			entries: new Map(
 				tree.tree.map(entry => [entry.path, `${entry.mode} ${entry.sha}`] as const),
 			),
-			read: path => readFile(github, name, path, commitSha, token),
+			read: commitReader(github, name, commitSha, token, tree.tree),
 		};
 	});
 }
@@ -125,7 +196,7 @@ function matchingTags(
 }
 
 export function snapshotSource(
-	github: Pick<GitHubRequests, 'endpoint' | 'gitRemote'>,
+	github: Pick<GitHubRequests, 'endpoint' | 'gitRemote' | 'rawBlob'>,
 	repository: { name: string; id?: number; revision?: string | undefined },
 	token: string,
 ): Effect.Effect<SnapshotSource, DomainError> {
@@ -161,15 +232,11 @@ export function snapshotSource(
 		if (tree.truncated) {
 			return yield* precondition('Repository tree truncated; discovery requires complete input');
 		}
-		const api = (path: string) => readFile(github, name, path, commitSha, token);
 		const source: SnapshotSource = {
 			repository: { id: id ?? repositoryId, name, defaultBranch },
 			sha: commitSha,
 			entries: tree.tree,
-			read: hidden || !remote ? api : path =>
-				publicFileAtCommit(remote, commitSha, path).pipe(
-					Effect.flatMap(Option.match({ onNone: () => api(path), onSome: Effect.succeed })),
-				),
+			read: commitReader(github, name, commitSha, token, tree.tree, hidden ? undefined : remote),
 			tags: prefixes => {
 				const fallback = () => matchingTags(github, name, prefixes, token);
 				if (!remote || !prefixes.length) return fallback();
