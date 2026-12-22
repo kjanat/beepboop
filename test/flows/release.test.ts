@@ -410,6 +410,7 @@ describe('release cancellation and recovery', () => {
 				publications: [notes.id],
 				refs: { phase: 'version', prefix: 'v', signed: true, aliases: [] },
 			},
+			moduleTags: [{ id: 'pkg:go/github.com/acme/widget/lib', prefix: 'lib/v' }],
 			publications: [notes, ref],
 		});
 		const sha = 'b'.repeat(40);
@@ -440,6 +441,23 @@ describe('release cancellation and recovery', () => {
 			await using page = await runsPage(rows);
 			expect(page.all('.execution-history article').map(run => run.id)).toEqual([attempt.id, duplicateChild.id]);
 			expect(page.all('form[data-action]')).toHaveLength(0);
+		}
+
+		const existingTags = defined(child.moduleTags);
+		const differentModule = { id: 'pkg:go/github.com/acme/widget/tools', prefix: 'tools/v' };
+		const changedTargets: [Execution, Execution][] = [
+			[child, { ...duplicateChild, moduleTags: [...existingTags, differentModule] }],
+			[child, { ...duplicateChild, moduleTags: [differentModule] }],
+			[{ ...child, moduleTags: undefined }, duplicateChild],
+			[child, { ...duplicateChild, moduleTags: undefined }],
+		];
+		for (const [earlier, later] of changedTargets) {
+			const rows = [finished, earlier, duplicate, later];
+			const release = defined(overview(overviewData(rows)).releases[0]);
+			expect(release.executions.some(run => run.id === later.id)).toBe(true);
+			await using page = await runsPage(rows);
+			expect(page.document.getElementById(duplicate.id)?.querySelector('form[data-action="publish"]'))
+				.toBeTruthy();
 		}
 
 		const automatic = structuredClone(duplicate.configuration);

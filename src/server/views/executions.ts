@@ -22,6 +22,7 @@ import { orderAttempts } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
+import { tagPrefixes } from '@/release/domain/refs.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
 import type { CompletedRelease, ReleaseSummary } from '@/release/domain/summaries.ts';
 import {
@@ -46,6 +47,14 @@ import {
 	shownReason,
 } from '@/server/views/tone.ts';
 
+function sameModuleTagTargets(run: Execution, previous: Execution, prefix: string): boolean {
+	// Older executions did not freeze their module tag targets.
+	if (!run.moduleTags || !previous.moduleTags) return false;
+	const targets = tagPrefixes(run.moduleTags).filter(value => value !== prefix);
+	const published = tagPrefixes(previous.moduleTags).filter(value => value !== prefix);
+	return targets.length === published.length && targets.every(value => published.includes(value));
+}
+
 // Keep operator controls for runs the coordinator can still dispatch.
 function dormantDuplicate(run: Execution, completed: readonly Execution[]): boolean {
 	if (
@@ -58,7 +67,8 @@ function dormantDuplicate(run: Execution, completed: readonly Execution[]): bool
 		const previousRefs = previous.workflow?.refs;
 		const sameRefs = refs && previousRefs && refs.phase === previousRefs.phase && refs.prefix === previousRefs.prefix
 			&& refs.aliases.length === previousRefs.aliases.length
-			&& refs.aliases.every(alias => previousRefs.aliases.includes(alias));
+			&& refs.aliases.every(alias => previousRefs.aliases.includes(alias))
+			&& (refs.phase !== 'version' || sameModuleTagTargets(run, previous, refs.prefix));
 		return previous.publications.filter(p => p.outcome === 'succeeded' && (!p.id.startsWith('refs:') || sameRefs));
 	});
 	return verified.length > 0 && publicationsCoveredBy(run, verified);
