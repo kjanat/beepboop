@@ -12,6 +12,7 @@ import { startOriginLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { githubWebUrl } from '@/github/origins.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
@@ -22,6 +23,7 @@ import { orderAttempts } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
+import { tagPrefixes } from '@/release/domain/refs.ts';
 import { pipelineStages } from '@/release/domain/stages.ts';
 import type { CompletedRelease, ReleaseSummary } from '@/release/domain/summaries.ts';
 import {
@@ -29,6 +31,7 @@ import {
 	checksPolicy,
 	executionStateLabel,
 	isReleaseExecution,
+	publicationsCoveredBy,
 	publishesAutomatically,
 	releaseAttention,
 	releaseSetSummaries,
@@ -44,6 +47,30 @@ import {
 	runTone,
 	shownReason,
 } from '@/server/views/tone.ts';
+
+function sameModuleTagTargets(run: Execution, previous: Execution, prefix: string): boolean {
+	// Older executions did not freeze their module tag targets.
+	if (!run.moduleTags || !previous.moduleTags) return false;
+	const targets = tagPrefixes(run.moduleTags).filter(value => value !== prefix);
+	const published = tagPrefixes(previous.moduleTags).filter(value => value !== prefix);
+	return targets.length === published.length && targets.every(value => published.includes(value));
+}
+
+// Keep operator controls for runs the coordinator can still dispatch.
+function dormantDuplicate(run: Execution, completed: readonly Execution[]): boolean {
+	if (
+		run.trigger.kind !== 'release' || run.attempts || run.runId !== undefined || run.publications.length
+		|| (run.state !== 'cancelled' && (run.state !== 'awaiting-approval' || publishesAutomatically(run)))
+	) return false;
+	const target = attemptTarget(run);
+	const refs = run.workflow?.refs;
+	const verified = completed.filter(previous => attemptTarget(previous) === target).flatMap(previous => {
+		const sameRefs = refs && structurallyEqual(refs, previous.workflow?.refs)
+			&& (refs.phase !== 'version' || sameModuleTagTargets(run, previous, refs.prefix));
+		return previous.publications.filter(p => p.outcome === 'succeeded' && (!p.id.startsWith('refs:') || sameRefs));
+	});
+	return verified.length > 0 && publicationsCoveredBy(run, verified);
+}
 
 export function dashboard(
 	executions: readonly Execution[],
@@ -71,24 +98,28 @@ export function dashboard(
 		run.version && !run.releaseSet && !run.releaseStopScope && !archived.has(run)
 	);
 	for (const group of Object.values(Arr.groupBy(versioned, releaseScope))) {
-		if (!group.some(run => run.state === 'cancelled') || group.some(run => run.stopProgress)) continue;
+		if (group.some(run => run.stopProgress)) continue;
 		orderAttempts(group);
 		const retries = group.filter(run => run.state !== 'succeeded');
 		const successes = group.filter(run => run.state === 'succeeded');
 		const original = successes.reverse().find(run => run.operation === releaseOperation);
 		const required = original?.configuration.streams[original.stream]?.mustPublish;
 		if (!original || !required?.length || !retries.some(run => run.operation === releaseOperation)) continue;
-		const receipts = successes.filter(run => run.sourceSha === original.sourceSha).flatMap(run => run.publications);
+		const publicationRuns = successes.filter(run => run.sourceSha === original.sourceSha);
+		const receipts = publicationRuns.flatMap(run => run.publications.filter(p => p.outcome === 'succeeded'));
 		if (
 			!required.every(id =>
-				receipts.some(p => p.outcome === 'succeeded' && p.version === original.version && matchesPublication(id, p))
+				receipts.some(p => p.version === original.version && matchesPublication(id, p))
 			)
 		) continue;
 		if (
 			!retries.every(run =>
 				group.indexOf(run) > group.indexOf(original) && !successes.some(other => other.sourceSha === run.sourceSha)
-				&& run.state === 'cancelled' && (run.cancelledBy || run.releaseCancelledBy)
-				&& run.publications.every(p => p.outcome === 'cancelled' || p.outcome === 'skipped')
+				&& (
+					(run.state === 'cancelled' && (run.cancelledBy || run.releaseCancelledBy)
+						&& run.publications.every(p => p.outcome === 'cancelled' || p.outcome === 'skipped'))
+					|| dormantDuplicate(run, publicationRuns)
+				)
 			)
 		) continue;
 		for (const run of retries) archived.add(run);

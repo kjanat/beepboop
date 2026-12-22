@@ -390,6 +390,123 @@ describe('release cancellation and recovery', () => {
 		}
 	});
 
+	test('only dormant duplicates whose operations are covered become history', async () => {
+		const { finished, releaseExecution } = await finishedRelease('pending', true);
+		const published = runFrom(finished, finished.updatedAt);
+		const tag = `v${widgetVersion}`;
+		const notes = {
+			manager: 'github-release' as const,
+			id: `github-release:${finished.repository}`,
+			name: finished.repository,
+			version: tag,
+			outcome: 'succeeded' as const,
+			required: false,
+		};
+		const ref = { ...notes, id: 'refs:github-release', manager: 'workflow' as const, version: widgetVersion };
+		const child = published('release-notes', 1, {
+			operation: operationOf('github-release'),
+			workflow: {
+				...defined(finished.workflow),
+				publications: [notes.id],
+				refs: { phase: 'version', prefix: 'v', signed: true, aliases: [] },
+			},
+			moduleTags: [{ id: 'pkg:go/github.com/acme/widget/lib', prefix: 'lib/v' }],
+			publications: [notes, ref],
+		});
+		const sha = 'b'.repeat(40);
+		const duplicate = runFrom(releaseExecution, finished.updatedAt)('duplicate-release', 2, {
+			sourceSha: sha,
+			attempts: 0,
+			runId: undefined,
+			publications: [],
+		});
+		const duplicateChild = runFrom(child, finished.updatedAt)('duplicate-release-notes', 3, {
+			sourceSha: sha,
+			state: 'cancelled',
+			attempts: 0,
+			runId: undefined,
+			publications: [],
+		});
+		const split = { ...child, id: executionIdOf('release-ref'), publications: [ref] };
+		const notesOnly: Execution = { ...child, publications: [notes] };
+		for (const [attempt, evidence] of [
+			[duplicate, [child]],
+			[inAnyState(duplicate, 'cancelled'), [notesOnly, split]],
+		] as const) {
+			const rows = [finished, ...evidence, attempt, duplicateChild];
+			const release = defined(overview(overviewData(rows)).releases[0]);
+			const { commit, attention, cancellable } = release;
+			expect({ commit, attention, cancellable }).toEqual({ commit: finished.sourceSha, attention: false, cancellable: false });
+			expect(releaseStatus(release).label).toBe(`✓ ${widgetVersion}`);
+			await using page = await runsPage(rows);
+			expect(page.all('.execution-history article').map(run => run.id)).toEqual([attempt.id, duplicateChild.id]);
+			expect(page.all('form[data-action]')).toHaveLength(0);
+		}
+
+		const existingTags = defined(child.moduleTags);
+		const differentModule = { id: 'pkg:go/github.com/acme/widget/tools', prefix: 'tools/v' };
+		const changedTargets: [Execution, Execution][] = [
+			[child, { ...duplicateChild, moduleTags: [...existingTags, differentModule] }],
+			[child, { ...duplicateChild, moduleTags: [differentModule] }],
+			[{ ...child, moduleTags: undefined }, duplicateChild],
+			[child, { ...duplicateChild, moduleTags: undefined }],
+		];
+		const policy = defined(defined(child.workflow).refs);
+		const distro = (run: Execution, files: string[]): Execution => ({
+			...run,
+			workflow: {
+				...defined(run.workflow),
+				refs: { ...policy, immutable: true, distribution: { files, ancestry: 'ours' } },
+			},
+		});
+		const distribution = distro(child, ['dist/cli']);
+		changedTargets.push(
+			[child, distro(duplicateChild, ['dist/cli'])],
+			[distribution, distro(duplicateChild, ['dist/cli', 'dist/checksums'])],
+			[distribution, duplicateChild],
+		);
+		for (const [earlier, later] of changedTargets) {
+			const rows = [finished, earlier, duplicate, later];
+			const release = defined(overview(overviewData(rows)).releases[0]);
+			expect(release.executions.some(run => run.id === later.id)).toBe(true);
+			await using page = await runsPage(rows);
+			expect(page.document.getElementById(duplicate.id)?.querySelector('form[data-action="publish"]'))
+				.toBeTruthy();
+		}
+
+		const automatic = structuredClone(duplicate.configuration);
+		defined(automatic.streams[duplicate.stream]).release.publishWhen = 'version-commit-pushed';
+		for (const active of [
+			inAnyState(duplicateChild, 'pending'),
+			inAnyState(duplicateChild, 'ready'),
+			{ ...duplicate, configuration: automatic },
+		]) {
+			const rows = [finished, child, duplicate, active];
+			const release = defined(overview(overviewData(rows)).releases[0]);
+			expect(release.executions.some(run => run.id === active.id)).toBe(true);
+			await using page = await runsPage(rows);
+			expect(page.document.getElementById(active.id)?.querySelector('form[data-action="cancel"]')).toBeTruthy();
+		}
+
+		const workflow = defined(child.workflow);
+		const differentRef = {
+			...duplicateChild,
+			workflow: { ...workflow, publications: [], refs: { ...defined(workflow.refs), prefix: 'release-' } },
+		};
+		for (const rows of [
+			[finished, duplicate, duplicateChild],
+			[finished, { ...child, publications: [notes] }, { ...split, sourceSha: 'c'.repeat(40) }, duplicate, duplicateChild],
+			[finished, child, duplicate, differentRef],
+			[finished, { ...child, publications: [notes] }, duplicate, duplicateChild],
+			[finished, { ...child, publications: [{ ...notes, version: 'v1.0.0' }, ref] }, duplicate, duplicateChild],
+			[{ ...finished, publications: [] }, child, duplicate, duplicateChild],
+			[finished, child, duplicate, { ...inAnyState(duplicateChild, 'running'), attempts: 1 }],
+		]) {
+			const release = defined(overview(overviewData(rows)).releases[0]);
+			expect(release.executions.some(run => run.id === duplicateChild.id)).toBe(true);
+		}
+	});
+
 	test('one warning links to the stopped member even when its sibling published the package', async () => {
 		const { finished, repository } = await finishedRelease('pending');
 		const attempt = runFrom({ ...finished, publications: [] });
