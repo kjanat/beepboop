@@ -82,7 +82,8 @@ test('replay checks the recorded head, reconciles a lost push reply and protects
 	await expect(open(head)).rejects.toThrow('preserve user edits');
 	expect(events).toEqual(['checkpoint', 'push', 'checkpoint', 'push']);
 	expect(pack).toHaveBeenCalledTimes(3);
-	for (const call of pack.mock.calls) expect(call.slice(4)).toEqual([packed?.message, packed?.author]);
+	if (!packed) throw new Error('Missing packed commit checkpoint');
+	for (const call of pack.mock.calls) expect(call.slice(4)).toEqual([packed.message, packed.author]);
 });
 
 test('signature-protected version branches use a verified GitHub commit for a compact edit', async () => {

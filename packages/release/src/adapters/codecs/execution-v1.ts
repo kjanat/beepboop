@@ -61,7 +61,7 @@ const edit: Schema.Codec<Edit, unknown> = mutableStruct({
 	after: Schema.String,
 });
 const lockfilePreparation = Schema.optional(mutableStruct({ resolutions: strings, unread: strings }));
-const largeFiles = Schema.optional(mutableArray(mutableStruct({ path: Schema.String, size: Schema.Number })));
+const largeFiles = Schema.optional(mutableArray(mutableStruct({ path: Schema.String, size: Schema.Int })));
 const releasePlanFields = {
 	largeFiles,
 	lockfilePreparation,
