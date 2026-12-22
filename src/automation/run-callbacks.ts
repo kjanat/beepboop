@@ -325,12 +325,14 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (preparation.edits && !structurallyEqual(orderedSubmission(preparation.edits), ordered)) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
-					// Acknowledging a saved submission needs no new storage, even if it
-					// predates the current edit budget.
 					if (preparation.result) return preparation.result;
-					const edited = { ...preparation, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
+					// The storage budget applies when first accepting edits. A matching
+					// historical submission can still need to reconcile a saved Git head.
+					const edited = preparation.edits
+						? preparation
+						: { ...preparation, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
 					const submitting: Execution = { ...execution, preparation: edited };
-					yield* executions.put(submitting);
+					if (!preparation.edits) yield* executions.put(submitting);
 					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;
 					const token = yield* gateway.token(name, repoId, { contents: 'read' });
 					const defaultBranch = yield* readDefaultBranch(gateway, name, token);
@@ -341,7 +343,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						edits: edited.edits,
+						edits: ordered,
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;

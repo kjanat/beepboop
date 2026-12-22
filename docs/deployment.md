@@ -53,6 +53,11 @@ remove the preparation ref using a lease on the exact checkpoint SHA. Retry
 the same preparation with the signature requirement still enabled. If branch
 policy prevents removal, leave the ref intact and retire that preparation.
 
+If you closed an existing PR, the first retry recreates the signed ref and
+stops with “Reopen it to continue this release.” Verify the replacement head,
+reopen the same PR and retry once more to finish. If GitHub cannot reopen the
+PR, retire the preparation and start a new one.
+
 ## Local development
 
 Run `bun run dev` (or `bun run start`) and open `http://localhost:4321`. Startup applies the D1

@@ -119,7 +119,7 @@ test('new signature rules replace an unpublished packed checkpoint with a verifi
 	expect(filesAt(repository, head)[path] === after).toBe(true);
 });
 
-test('inline-only signed edits preserve executable mode and refuse a truncated tree', async () => {
+test('inline signed edits require complete directories even when a recursive tree would truncate', async () => {
 	const { repository, gateway, path, draft } = fixture(1);
 	repository.signatures = true;
 	expect(draft.edits[0]?.splice).toBeUndefined();
@@ -128,19 +128,25 @@ test('inline-only signed edits preserve executable mode and refuse a truncated t
 	if (!entry) throw new Error('Missing source file');
 	entry.mode = '100755';
 	let truncated = true;
-	world.network.serve(
-		'api.github.com',
-		request =>
-			truncated && request.method === 'GET' && new URL(request.url).pathname.includes('/git/trees/')
-				? Response.json({ truncated: true, tree: [] })
-				: world.github.handle(request),
-	);
+	const listings: string[] = [];
+	world.network.serve('api.github.com', request => {
+		const url = new URL(request.url);
+		if (request.method === 'GET' && url.pathname.includes('/git/trees/')) {
+			listings.push(url.pathname);
+			if (truncated || url.searchParams.has('recursive')) return Response.json({ truncated: true, tree: [] });
+		}
+		return world.github.handle(request);
+	});
 	const commits = repository.commits.size;
 	await expect(Effect.runPromise(pullRequest(gateway, draft))).rejects.toThrow('truncated Git tree');
 	expect(repository.commits.size).toBe(commits);
 	expect(repository.refs.has('heads/' + draft.branch)).toBe(false);
 	truncated = false;
-	const { head } = await Effect.runPromise(pullRequest(gateway, draft));
+	listings.length = 0;
+	const sibling = { path: 'src/VERSION', before: '', after: '1' };
+	const { head } = await Effect.runPromise(pullRequest(gateway, { ...draft, edits: [...draft.edits, sibling] }));
+	expect(listings).toHaveLength(2);
+	expect(filesAt(repository, head)[sibling.path]).toBe('1');
 	const commit = repository.commits.get(head);
 	expect(commit?.verified).toBe(true);
 	expect(commit && repository.trees.get(commit.tree)?.get(path)?.mode).toBe('100755');

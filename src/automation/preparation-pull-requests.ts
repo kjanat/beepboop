@@ -24,10 +24,10 @@ import {
 	ruleSchema,
 } from '@/github/resources.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
+import { repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { re2 } from '@/kernel/text/re2.ts';
-
 import type { PackedCommit } from '@/release/domain/execution/types.ts';
 
 const autoMergeSchema = Schema.NullOr(mutableStruct({
@@ -210,6 +210,41 @@ export function pullRequest<R = never>(
 		return yield* finishPullRequest(gateway, snapshot, branch, title, body, head, token, branchPolicy);
 	});
 }
+// Read only the directories on edited paths. GitHub may truncate a recursive
+// tree even when each of these directory listings fits in a single response.
+function editSource(gateway: RepositoryGateway, name: string, token: string, root: string) {
+	type Entry = Decoded<typeof blobTreeSchema>['tree'][number];
+	const directories = new Map<string, Map<string, Entry>>();
+	return Effect.fnUntraced(function*(path: string) {
+		if (!repositoryRelativePath(path)) return yield* precondition('Unsafe edit path');
+		let tree = root;
+		const parts = path.split('/');
+		for (const [index, part] of parts.entries()) {
+			let entries = directories.get(tree);
+			if (!entries) {
+				const listing = yield* readEndpoint(
+					gateway,
+					blobTreeSchema,
+					token,
+					'GET /repos/{owner}/{repo}/git/trees/{tree_sha}',
+					{
+						...restRepository(name),
+						tree_sha: tree,
+					},
+				);
+				if (listing.truncated) return yield* precondition(`Cannot validate ${path} against a truncated Git tree`);
+				entries = new Map(listing.tree.map(entry => [entry.path, entry]));
+				directories.set(tree, entries);
+			}
+			const entry = entries.get(part);
+			if (!entry || index === parts.length - 1) return entry;
+			if (entry.type !== 'tree' || entry.mode !== '040000') return yield* precondition(`Invalid parent of ${path}`);
+			tree = entry.sha;
+		}
+		return undefined;
+	});
+}
+
 function editCommit(
 	gateway: RepositoryGateway,
 	name: string,
@@ -227,26 +262,10 @@ function editCommit(
 			{ ...restRepository(name), commit_sha: base },
 		);
 		// Direct commits and signature-protected branches need GitHub's signed commit API.
-		const entries = yield* readEndpoint(
-			gateway,
-			blobTreeSchema,
-			token,
-			'GET /repos/{owner}/{repo}/git/trees/{tree_sha}',
-			{
-				...restRepository(name),
-				tree_sha: commit.tree.sha,
-				recursive: '1',
-			},
-		);
-		if (entries.truncated) return yield* precondition('Cannot validate edits against a truncated Git tree');
-		const paths = new Set(edits.map(edit => edit.path));
-		const sources = new Map(entries.tree.filter(item => paths.has(item.path)).map(item => [item.path, item]));
+		const sourceEntry = editSource(gateway, name, token, commit.tree.sha);
 		const files = [];
 		for (const edit of edits) {
-			if (edit.path.startsWith('/') || edit.path.split('/').some(p => !p || p === '..' || p === '.' || p === '.git')) {
-				return yield* precondition('Unsafe edit path');
-			}
-			const entry = sources.get(edit.path);
+			const entry = yield* sourceEntry(edit.path);
 			if (entry && (entry.type !== 'blob' || (entry.mode !== '100644' && entry.mode !== '100755'))) {
 				return yield* precondition(`Unsupported Git mode for ${edit.path}`);
 			}

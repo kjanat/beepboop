@@ -292,4 +292,14 @@ test('a saved inline submission with an unchanged lockfile can be replayed after
 	expect(acknowledged.status).toBe(200);
 	expect(acknowledged.body).toEqual(submitted.body);
 	expect((await submit(oversized + 'y')).status).toBe(422);
+
+	const checkpoint = world.github.head(repository);
+	const commits = repository.commits.size;
+	await storage.put(key, { ...saved, preparation: { ...preparation, plan, edits: oldEdits, head: checkpoint } });
+	expect((await submit(oversized + 'y')).status).toBe(422);
+	const resumed = await submit(oversized);
+	expect(resumed.status).toBe(200);
+	expect(resumed.body).toEqual(submitted.body);
+	expect(repository.commits.size).toBe(commits);
+	expect(world.github.head(repository)).toBe(checkpoint);
 });
