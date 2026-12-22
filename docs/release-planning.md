@@ -193,7 +193,9 @@ Declare additional version carriers under a stream's `versionFiles`:
 
 For release sets with multiple groups, add `group` to each rule. For text and
 structured version edits, `template` defaults to `{version}`. For example,
-`v{version}` adds a tag prefix. Single-version
+`v{version}` adds a tag prefix. Use `{major}`, `{minor}`, or `{patch}` to write
+individual numeric SemVer components without prerelease or build metadata.
+For example, `v{major}.{minor}` formats `2.10.3-rc.1` as `v2.10`. Single-version
 plans use the implicit group `release`. Streams that take their version from tags
 can use these files without a Cargo or npm package.
 
