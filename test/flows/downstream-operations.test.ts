@@ -326,6 +326,73 @@ for (
 	});
 }
 
+test('a push starts a new release after the dependent publication was cancelled', async () => {
+	const { coordinator, npm, push, releases, storage } = await unfinishedRelease();
+	await storage.put(`execution:${npm.id}`, { ...npm, state: 'ready' });
+	await coordinator.cancel(npm.id, { kind: 'admin', subject: 'admin' });
+	const updated = await push(dependencyUpdate('left-pad'));
+	expect((await releases()).map(run => run.sourceSha)).toContain(updated.sha);
+});
+
+test('a GitHub outage defers a stalled prerequisite until the push is processed again', async () => {
+	const { repository, execution, storage } = await releaseExecution({ sharedPrerequisite: true });
+	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	const build = (await executions(repository)).find(run => run.operation === 'build');
+	if (!build) throw new Error('Expected a build');
+	await storage.put(`execution:${build.id}`, { ...build, state: 'failed' });
+	const github = (request: Request) => world.github.handle(request);
+	world.network.serve(
+		'api.github.com',
+		request =>
+			new URL(request.url).pathname.includes(`/compare/${execution.sourceSha}...`)
+				? Response.json({ message: 'Unicorn' }, { status: 502 })
+				: github(request),
+	);
+	loggedErrors();
+	world.github.push(repository, dependencyUpdate('left-pad'), 'Move the branch');
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	const state = async () => (await executions(repository)).find(run => run.id === build.id)?.state;
+	expect(await state()).toBe('failed');
+	world.network.serve('api.github.com', github);
+	await world.wait(120_000);
+	expect(await state()).toBe('running');
+});
+
+test('an interrupted resume leaves the duplicate release and the stalled publication untouched', async () => {
+	const { repository, execution, storage, coordinator, app } = await releaseExecution({ published: false });
+	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	const npm = (await executions(repository)).find(run => run.operation === 'npm');
+	if (!npm) throw new Error('Expected npm execution');
+	await storage.put(`execution:${npm.id}`, { ...npm, state: 'failed' });
+	const newer = world.github.push(repository, dependencyUpdate('left-pad'), 'Move the branch');
+	const ready = await world.run(requireReady(await world.run(app.catalog.discover(repository.name, repository.id))));
+	await storage.put(`execution:${npm.id}`, { ...npm, state: 'failed' });
+	const duplicate = await world.run(createExecution(ready, {
+		stream: defaultStreamName,
+		operation: 'release',
+		trigger: { kind: 'release', version: '1.0.0', sourceSha: newer.sha },
+		sourceSha: newer.sha,
+		version: '1.0.0',
+	}));
+	await coordinator.enqueue(duplicate);
+	const states = async () =>
+		(await executions(repository)).filter(run => run.sourceSha === newer.sha || run.id === npm.id)
+			.map(run => `${run.operation} ${run.state}`).sort();
+	const before = await states();
+	const put = storage.put.bind(storage);
+	const failure = spyOn(storage, 'put').mockImplementation(async (key, value) => {
+		const keys = typeof key === 'string' ? [key] : Object.keys(key);
+		if (keys.includes(`execution:${npm.id}`)) throw new Error('Interrupted resume write');
+		return typeof key === 'string' ? put(key, value) : put(key);
+	});
+	await expect(coordinator.resumeDependentOperations(repository.id, defaultStreamName, [npm.id])).rejects.toThrow();
+	failure.mockRestore();
+	expect(await states()).toEqual(before);
+	await coordinator.resumeDependentOperations(repository.id, defaultStreamName, [npm.id]);
+	expect(await states()).toEqual(['github-release cancelled', 'npm cancelled', 'npm ready', 'release cancelled']);
+});
+
 test('a push leaves a dependent publication alone when its workflow run failed', async () => {
 	const { repository, npm, push } = await unfinishedRelease();
 	await push(dependencyUpdate('left-pad'));

@@ -49,6 +49,15 @@ export function releaseExecutionsThatMayHoldTheVersionCommit(
 	);
 }
 
+export function dependentOperationsUncheckedDiagnostic(streamName: StreamName, reason: string): Diagnostic {
+	return {
+		code: 'dependents-unchecked',
+		severity: 'warning',
+		subject: { kind: 'stream', name: streamName },
+		message: `Beepboop could not resume every stalled operation of stream ${streamName}: ${reason}`,
+	};
+}
+
 export function dependentPublicationsUncheckedDiagnostic(streamName: StreamName, reason: string): Diagnostic {
 	return {
 		code: 'dependents-unchecked',

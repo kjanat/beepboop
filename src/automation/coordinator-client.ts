@@ -7,6 +7,7 @@ import { approvalReadinessSchema } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -44,6 +45,7 @@ import type {
 	DependentPublications,
 	Execution,
 	PreparationOutcome,
+	ResumableDependentOperations,
 } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetMember } from '@/release/domain/release-set.ts';
 import { releaseSetMembersSchema } from '@/release/domain/release-set.ts';
@@ -94,7 +96,12 @@ export interface CoordinatorRpc {
 	preparationResults(stream: StreamName, version: string): Promise<unknown>;
 	releaseExecutions(stream: StreamName, version: string): Promise<unknown>;
 	dependentPublications(stream: StreamName, version: string): Promise<unknown>;
-	resumeDependentOperations(repositoryId: number, stream: StreamName): Promise<unknown>;
+	resumableDependentOperations(stream: StreamName): Promise<unknown>;
+	resumeDependentOperations(
+		repositoryId: number,
+		stream: StreamName,
+		ids: readonly ExecutionId[],
+	): Promise<unknown>;
 	reclaimable(
 		repositoryId: number,
 		stream: StreamName,
@@ -126,6 +133,10 @@ export interface CoordinatorRpc {
 const strings = mutableArray(Schema.String);
 const executionState = Schema.Literals(executionStates);
 const executions = mutableArray(executionSchema);
+const resumableDependentOperationsSchema = mutableStruct({
+	resumable: mutableArray(executionIdentifier),
+	unchecked: Schema.optional(Schema.String),
+});
 const dependentPublicationsSchema = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('finishable'), publications: mutableArray(Schema.String) }),
 	mutableStruct({ kind: Schema.Literal('unchecked'), reason: Schema.String }),
@@ -272,9 +283,14 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		stream: StreamName,
 		version: string,
 	) => Effect.Effect<DependentPublications, DomainError>;
+	readonly resumableDependentOperations: (
+		repositoryId: number,
+		stream: StreamName,
+	) => Effect.Effect<ResumableDependentOperations, DomainError>;
 	readonly resumeDependentOperations: (
 		repositoryId: number,
 		stream: StreamName,
+		ids: readonly ExecutionId[],
 	) => Effect.Effect<Execution[], DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -406,8 +422,10 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(executions, repositoryId, rpc => rpc.releaseExecutions(stream, version)),
 			dependentPublications: (repositoryId, stream, version) =>
 				call(dependentPublicationsSchema, repositoryId, rpc => rpc.dependentPublications(stream, version)),
-			resumeDependentOperations: (repositoryId, stream) =>
-				call(executions, repositoryId, rpc => rpc.resumeDependentOperations(repositoryId, stream)),
+			resumableDependentOperations: (repositoryId, stream) =>
+				call(resumableDependentOperationsSchema, repositoryId, rpc => rpc.resumableDependentOperations(stream)),
+			resumeDependentOperations: (repositoryId, stream, ids) =>
+				call(executions, repositoryId, rpc => rpc.resumeDependentOperations(repositoryId, stream, ids)),
 			reclaimable: (repositoryId, stream, version, primary, conflicts, restartId) =>
 				call(
 					refStatesSchema,

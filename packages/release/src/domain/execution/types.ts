@@ -117,6 +117,10 @@ export interface ReleaseStarted {
 	actor: Actor;
 	force?: true;
 }
+export interface ResumableDependentOperations {
+	resumable: ExecutionId[];
+	unchecked?: string;
+}
 export type DependentPublications =
 	| { kind: 'finishable'; publications: string[] }
 	| { kind: 'unchecked'; reason: string };

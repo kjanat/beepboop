@@ -37,12 +37,14 @@ import type {
 	Execution,
 	PreparationOutcome,
 	ReleaseStarted,
+	ResumableDependentOperations,
 	Stream,
 } from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import {
+	dependentOperationsUncheckedDiagnostic,
 	dependentPublicationsUncheckedDiagnostic,
 	preparedCommitHasARetiredReleaseExecution,
 	registriesHaveNotAnsweredDiagnostic,
@@ -101,9 +103,14 @@ export interface PushReleaseStartPorts {
 		stream: StreamName,
 		version: string,
 	) => Effect.Effect<DependentPublications, DomainError>;
+	readonly resumableDependentOperations: (
+		repositoryId: number,
+		stream: StreamName,
+	) => Effect.Effect<ResumableDependentOperations, DomainError>;
 	readonly resumeDependentOperations: (
 		repositoryId: number,
 		stream: StreamName,
+		ids: readonly ExecutionId[],
 	) => Effect.Effect<Execution[], DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -307,6 +314,22 @@ export class PushReleaseStarts {
 			return record;
 		});
 	}
+	private resumeDependentOperations(
+		repository: ReadyRepository,
+		stream: StreamName,
+	): Effect.Effect<string | undefined, DomainError> {
+		return Effect.gen({ self: this }, function*() {
+			const { resumable, unchecked } = yield* this.ports.resumableDependentOperations(repository.id, stream);
+			if (resumable.length) yield* this.ports.resumeDependentOperations(repository.id, stream, resumable);
+			return unchecked;
+		}).pipe(
+			recover(error =>
+				logFailure('dependent-operations.resume-failed', error, { repository: repository.name, stream }).pipe(
+					Effect.as(error.message),
+				)
+			),
+		);
+	}
 	private dependentPublications(
 		repository: ReadyRepository,
 		name: StreamName,
@@ -343,11 +366,8 @@ export class PushReleaseStarts {
 			let setupMerge: SetupMergeCommit | null | undefined;
 			for (const [name, stream] of streamEntries(repository.configuration.streams)) {
 				if (!stream.release.workflow) continue;
-				yield* this.ports.resumeDependentOperations(repository.id, name).pipe(
-					recover(error =>
-						logFailure('dependent-operations.resume-failed', error, { repository: repository.name, stream: name })
-					),
-				);
+				const unresumed = yield* this.resumeDependentOperations(repository, name);
+				if (unresumed !== undefined) tagged.push(dependentOperationsUncheckedDiagnostic(name, unresumed));
 				const prefix = releaseTagPrefix(stream, repository.inventory);
 				if (prefix !== undefined) {
 					yield* this.releasePreparedTags(repository, name, stream, prefix);

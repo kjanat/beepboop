@@ -356,8 +356,10 @@ export class AutomationService {
 				this.coordinators.releaseExecutions(repositoryId, stream, version),
 			dependentPublications: (repositoryId, stream, version) =>
 				this.coordinators.dependentPublications(repositoryId, stream, version),
-			resumeDependentOperations: (repositoryId, stream) =>
-				this.coordinators.resumeDependentOperations(repositoryId, stream),
+			resumableDependentOperations: (repositoryId, stream) =>
+				this.coordinators.resumableDependentOperations(repositoryId, stream),
+			resumeDependentOperations: (repositoryId, stream, ids) =>
+				this.coordinators.resumeDependentOperations(repositoryId, stream, ids),
 			reclaimable: (repositoryId, stream, version, primary, conflicts) =>
 				this.coordinators.reclaimable(repositoryId, stream, version, primary, conflicts),
 			execution: (repositoryId, id) => this.coordinators.execution(repositoryId, id),
