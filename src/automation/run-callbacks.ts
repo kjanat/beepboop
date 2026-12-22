@@ -12,6 +12,7 @@ import {
 	ReleaseCommits,
 } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
+import { compactEdit } from '@/domain/compact-edit.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
@@ -41,7 +42,6 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
-import type { SnapshotBudget } from '@/release/domain/freeze-edits.ts';
 import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 import {
 	executionId,
@@ -59,10 +59,9 @@ import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 
-const orderedSubmission = Effect.fnUntraced(function*(edits: readonly Edit[], plan: SnapshotBudget) {
-	const frozen = yield* freezeEdits(edits.filter(isSubmissionEdit), plan.largeFiles);
-	return frozen.sort((a, b) => a.path.localeCompare(b.path));
-});
+function orderedSubmission(edits: readonly Edit[]) {
+	return edits.filter(isSubmissionEdit).map(compactEdit).sort((a, b) => a.path.localeCompare(b.path));
+}
 
 function awaitingParentRun(parent: Execution): boolean {
 	return parent.runId !== undefined && (parent.state === 'running' || (parent.state === 'uncertain' && !parent.github));
@@ -322,15 +321,14 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.operation !== prepareOperation || preparation?._tag !== 'Delegated') {
 						return yield* precondition('Preparation run identity mismatch');
 					}
-					const ordered = yield* orderedSubmission(edits, preparation.plan);
-					if (
-						preparation.edits
-						&& !structurallyEqual(yield* orderedSubmission(preparation.edits, preparation.plan), ordered)
-					) {
+					const ordered = orderedSubmission(edits);
+					if (preparation.edits && !structurallyEqual(orderedSubmission(preparation.edits), ordered)) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
+					// Acknowledging a saved submission needs no new storage, even if it
+					// predates the current edit budget.
 					if (preparation.result) return preparation.result;
-					const edited = { ...preparation, edits: ordered };
+					const edited = { ...preparation, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
 					const submitting: Execution = { ...execution, preparation: edited };
 					yield* executions.put(submitting);
 					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;
@@ -343,7 +341,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						edits: ordered,
+						edits: edited.edits,
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;

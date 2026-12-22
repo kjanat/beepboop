@@ -95,3 +95,26 @@ test('signature-protected version branches use a verified GitHub commit for a co
 	expect(repository.commits.get(head)?.verified).toBe(true);
 	expect(filesAt(repository, head)[path] === after).toBe(true);
 });
+
+test('new signature rules replace an unpublished packed checkpoint with a verified commit', async () => {
+	const { repository, gateway, path, after, draft } = fixture();
+	repository.signatures = true;
+	const pack = spyOn(gateway, 'preparePack');
+	const packedHead = 'c'.repeat(40);
+	const checkpoints: string[] = [];
+	const { head } = await Effect.runPromise(pullRequest(gateway, {
+		...draft,
+		packedHead,
+		packed: { message: 'Original message', author: 'bot <bot@example.com> 123 +0000' },
+		checkpoint: (oid, packed) => Effect.sync(() => {
+			expect(packed).toBeUndefined();
+			expect(repository.refs.has('heads/' + draft.branch)).toBe(false);
+			checkpoints.push(oid);
+		}),
+	}));
+	expect(pack).not.toHaveBeenCalled();
+	expect(head).not.toBe(packedHead);
+	expect(checkpoints).toEqual([head]);
+	expect(repository.commits.get(head)).toMatchObject({ verified: true, message: 'Original message' });
+	expect(filesAt(repository, head)[path] === after).toBe(true);
+});

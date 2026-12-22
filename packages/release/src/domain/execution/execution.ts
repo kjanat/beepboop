@@ -339,9 +339,9 @@ export function withPublications(execution: Execution, publications: Publication
 	return { ...execution, publications };
 }
 export function preparationCheckpoint(execution: Execution, head: string, packed?: PackedCommit): Execution {
-	return execution.preparation
-		? { ...execution, preparation: { ...execution.preparation, head, ...(packed ? { packed } : {}) } }
-		: execution;
+	if (!execution.preparation) return execution;
+	const { packed: _previous, ...preparation } = execution.preparation;
+	return { ...execution, preparation: { ...preparation, head, ...(packed ? { packed } : {}) } };
 }
 export function preparationFinished(execution: Execution, result: PreparationResult): Execution {
 	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, result } } : execution;

@@ -843,6 +843,12 @@ test('a large version file survives managed preview, storage, and a pending Git 
 	const prep = recovered.preparation;
 	if (prep?._tag !== 'Managed') throw new Error('Expected managed preparation');
 	expect(prep.packed).toEqual(packed);
+	const signed = preparationCheckpoint(recovered, 'd'.repeat(40)).preparation;
+	if (signed?._tag !== 'Managed') throw new Error('Expected replacement checkpoint');
+	expect(signed.packed).toBeUndefined();
+	expect(preparationRequest(recovered, signed, root, { ...signed, edits: signed.plan.edits })._tag).toBe(
+		'ResumePullRequest',
+	);
 	expect(preparationRequest(recovered, prep, root, { ...prep, edits: prep.plan.edits })._tag).toBe('OpenPullRequest');
 	expect(await Effect.runPromise(planIdentity(prep.plan, ready))).toBe(
 		await Effect.runPromise(planIdentity(plan, ready)),

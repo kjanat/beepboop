@@ -270,6 +270,10 @@ test('a saved inline submission with an unchanged lockfile can be replayed after
 	if (preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
 	const plan = { ...preparation.plan, edits: inline };
 	await storage.put(key, { ...execution, preparation: { ...preparation, plan } });
+	const oversized = 'x'.repeat(530_000);
+	const fresh = await submit(oversized);
+	expect(fresh.status).toBe(422);
+	expect(JSON.stringify(fresh.body)).toContain('512 KiB');
 	const submitted = await submit(before);
 	expect(submitted.status).toBe(200);
 	const saved = decodeExecutionV1(await storage.get(key));
@@ -281,4 +285,11 @@ test('a saved inline submission with an unchanged lockfile can be replayed after
 	const changed = await submit(before + '\n');
 	expect(changed.status).toBe(422);
 	expect(JSON.stringify(changed.body)).toContain('Submitted preparation changed');
+
+	const oldEdits = [...inline, { path: lock, before, after: oversized }];
+	await storage.put(key, { ...saved, preparation: { ...saved.preparation, plan, edits: oldEdits } });
+	const acknowledged = await submit(oversized);
+	expect(acknowledged.status).toBe(200);
+	expect(acknowledged.body).toEqual(submitted.body);
+	expect((await submit(oversized + 'y')).status).toBe(422);
 });

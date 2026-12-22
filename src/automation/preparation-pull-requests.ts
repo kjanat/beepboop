@@ -151,7 +151,9 @@ export function pullRequest<R = never>(
 			return yield* precondition('Branch rules unavailable; publication of the preparation branch stopped');
 		}
 		const signed = rules.some(rule => rule.type === 'required_signatures');
-		if (draft.packedHead && (!pack || signed)) {
+		// Only an unpublished checkpoint may switch to a verified GitHub
+		// commit. A matching remote head was reconciled above.
+		if (draft.packedHead && (!pack || (signed && existing))) {
 			return yield* precondition('Cannot replay the checkpointed Git push under current branch rules');
 		}
 		if (pack && !signed && draft.createdAt !== undefined) {
