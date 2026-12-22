@@ -6,9 +6,8 @@ import { discover } from '@/discovery/domain/discover.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Edit } from '@/domain/inventory.ts';
-import { packageId, publishablePackages } from '@/domain/package-identity.ts';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition } from '@/domain/problems/domain-error.ts';
+import { packageId, publishablePackages, selectorKey } from '@/domain/package-identity.ts';
+import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
@@ -18,10 +17,33 @@ import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { re2 } from '@/kernel/text/re2.ts';
+import { unapprovedRelease } from '@/release/domain/execution/execution.ts';
 import type { Execution, Stream } from '@/release/domain/execution/types.ts';
 import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { releasePaths } from '@/release/domain/version.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
+
+export class WorkflowRefMissing extends DomainError {
+	constructor(ref: string) {
+		const missing = precondition(`Workflow ref ${ref} no longer exists`);
+		super({ problem: missing.problem, message: missing.message });
+	}
+}
+
+function releaseGroupPackages(execution: Execution, all: readonly Execution[]): readonly string[] | undefined {
+	const set = execution.releaseSet;
+	if (!set) return undefined;
+	const plan = all.find(other => other.id === set.preparationId)?.preparation?.plan;
+	return plan?._tag === 'ReleaseSet' ? plan.groups.find(group => group.id === set.group)?.packages : undefined;
+}
+
+function releasesSharePackages(left: Execution, right: Execution, all: readonly Execution[]): boolean {
+	const leftPackages = releaseGroupPackages(left, all);
+	const rightPackages = releaseGroupPackages(right, all);
+	if (!leftPackages || !rightPackages) return true;
+	const keys = new Set(leftPackages.map(reference => selectorKey(reference)));
+	return rightPackages.some(reference => keys.has(selectorKey(reference)));
+}
 
 export interface RefHead {
 	readonly ref: string;
@@ -94,24 +116,22 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 		Effect.gen(function*() {
 			const { gateway, store } = yield* Automation;
 			const executions = yield* Executions;
+			const packagesAt = (release: Execution, commit: string) =>
+				repositorySnapshot(gateway, release.repository, release.repositoryId, commit).pipe(
+					Effect.map(snapshot => discover(snapshot, release.configuration.managers).packages),
+				);
 			const packagesCarryReleasedVersion = Effect.fnUntraced(function*(
 				released: Execution,
 				stream: Stream,
 				sha: string,
 			) {
-				const packagesAt = (commit: string) =>
-					repositorySnapshot(gateway, released.repository, released.repositoryId, commit).pipe(
-						Effect.map(snapshot => discover(snapshot, released.configuration.managers).packages),
-					);
-				const set = released.releaseSet;
-				const plan = set && (yield* executions.all).find(other => other.id === set.preparationId)?.preparation?.plan;
-				const releasedPackages = set
-					? plan?._tag === 'ReleaseSet' ? plan.groups.find(group => group.id === set.group)?.packages ?? [] : []
+				const releasedPackages = released.releaseSet
+					? releaseGroupPackages(released, yield* executions.all) ?? []
 					: stream.packages;
-				const packages = publishablePackages(yield* packagesAt(released.sourceSha), releasedPackages)
+				const packages = publishablePackages(yield* packagesAt(released, released.sourceSha), releasedPackages)
 					.filter(pkg => tagPrefix(pkg.versionSource) === undefined);
 				if (!packages.length) return false;
-				const current = new Map((yield* packagesAt(sha)).map(pkg => [packageId(pkg), pkg.version]));
+				const current = new Map((yield* packagesAt(released, sha)).map(pkg => [packageId(pkg), pkg.version]));
 				return packages.every(pkg => current.get(packageId(pkg)) === released.version);
 			});
 			const versionKept = Effect.fnUntraced(function*(
@@ -126,13 +146,23 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				const paths = releasePaths(record.inventory.packages, stream);
 				const kept = (commit: string, watched: ReadonlySet<string> = paths) =>
 					unchangedSince(gateway, execution.repository, execution.repositoryId, commit, sha, watched);
-				const newer = (yield* executions.all).filter(other =>
+				const all = yield* executions.all;
+				const newer = all.filter(other =>
 					other.id !== execution.id && other.operation === releaseOperation && other.stream === execution.stream
 					&& other.version === execution.version && other.createdAt > execution.createdAt
 					&& other.state !== 'cancelled' && other.state !== 'failed'
+					&& !(execution.state === 'succeeded' && unapprovedRelease(other))
+					&& releasesSharePackages(execution, other, all)
 				);
 				for (const other of newer) if (yield* kept(other.sourceSha)) return false;
-				if (yield* kept(execution.sourceSha)) return true;
+				if (yield* kept(execution.sourceSha)) {
+					const releasedPaths = releasePaths(
+						publishablePackages(yield* packagesAt(execution, execution.sourceSha)),
+						stream,
+					);
+					if ([...releasedPaths].every(path => paths.has(path))) return true;
+					if (yield* kept(execution.sourceSha, releasedPaths)) return true;
+				}
 				return required === 'released-version' && !newer.length
 					&& (yield* kept(execution.sourceSha, new Set([...paths].filter(isWorkflowPath))))
 					&& (yield* packagesCarryReleasedVersion(execution, stream, sha));
@@ -157,14 +187,21 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						);
 					const pending = [...execution.dependencies];
 					const visited = new Set<string>();
+					let dependenciesSucceeded = true;
 					while (!releaseExecution && pending.length) {
 						const id = pending.pop();
 						if (id === undefined || visited.has(id)) continue;
 						visited.add(id);
 						const dependency = all.find(other => other.id === id);
-						if (dependency?.state !== 'succeeded' || !sameRelease(dependency)) continue;
+						if (dependency?.state !== 'succeeded' || !sameRelease(dependency)) {
+							dependenciesSucceeded = false;
+							continue;
+						}
 						if (dependency.operation === releaseOperation) releaseExecution = dependency;
 						else pending.push(...dependency.dependencies);
+					}
+					if (!releaseExecution && dependenciesSucceeded) {
+						releaseExecution = all.find(other => other.operation === releaseOperation && sameRelease(other));
 					}
 					if (!releaseExecution) return false;
 					const correction = releaseExecution.changelogCorrection;
@@ -196,10 +233,10 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						const target = yield* gateway.peelTag(execution.repository, found.object, token);
 						return { ref, sha: target.sha, tag: candidate === 'tags' } satisfies RefHead;
 					}
-					return yield* precondition(`Workflow ref ${ref} no longer exists`);
+					return yield* new WorkflowRefMissing(ref);
 				}
 				const commit = yield* readCommitAtRef(gateway, execution.repository, ref, token);
-				if (commit === undefined) return yield* precondition(`Workflow ref ${ref} no longer exists`);
+				if (commit === undefined) return yield* new WorkflowRefMissing(ref);
 				return { ref, sha: commit.sha, tag: false } satisfies RefHead;
 			});
 			const recoveryTagProblem = Effect.fnUntraced(function*(execution: Execution, token: string) {

@@ -117,6 +117,9 @@ export interface ReleaseStarted {
 	actor: Actor;
 	force?: true;
 }
+export type DependentPublications =
+	| { kind: 'finishable'; publications: string[] }
+	| { kind: 'unchecked'; reason: string };
 export interface ExecutionCommonFields {
 	releaseCancelledBy?: Actor;
 	releaseStopScope?: string;
