@@ -74,6 +74,7 @@ import type {
 	DependentPublications,
 	Execution,
 	PreparationOutcome,
+	ResumableDependentOperations,
 } from '@/release/domain/execution/types.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
 import type { ReleaseSetMember } from '@/release/domain/release-set.ts';
@@ -321,9 +322,21 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{},
 		);
 	}
-	resumeDependentOperations(repositoryId: number, stream: StreamName): Promise<Execution[]> {
+	resumableDependentOperations(stream: StreamName): Promise<ResumableDependentOperations> {
+		return this.run(
+			ExecutionControl.use(control => control.resumableDependentOperations(stream)),
+			'coordinator.resumableDependentOperations',
+			{},
+		);
+	}
+	resumeDependentOperations(
+		repositoryId: number,
+		stream: StreamName,
+		ids: readonly ExecutionId[],
+		duplicateIds: readonly ExecutionId[],
+	): Promise<Execution[]> {
 		return this.serial(
-			ExecutionControl.use(control => control.resumeDependentOperations(stream)),
+			ExecutionControl.use(control => control.resumeDependentOperations(stream, ids, duplicateIds)),
 			'coordinator.resumeDependentOperations',
 			{ repositoryId },
 		);

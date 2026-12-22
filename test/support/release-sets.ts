@@ -12,7 +12,7 @@ import { releaseSetWorkflowId } from '@/release/domain/release-set.ts';
 
 type PlannedOperations = NonNullable<InputOf<typeof routes.releasesPlanSet>['plan']['operations']>;
 
-const buildThenRelease: PlannedOperations = [
+export const buildThenRelease: PlannedOperations = [
 	{ id: 'build', group: 'widget' },
 	{ id: releaseOperation, group: 'widget', needs: ['build'] },
 ];
@@ -33,6 +33,9 @@ export async function prepareReleaseSet(
 				[`${companion.name}/LICENSE`]: licenseText,
 			}
 			: {}),
+		...(companion
+			? { '.github/workflows/audit.yml': dispatchedPublishWorkflow('Audit', 'main', 'audit', '      - run: make\n') }
+			: {}),
 		'.github/workflows/build.yml': dispatchedPublishWorkflow('Build', 'main', 'build', '      - run: make\n'),
 		'.github/beepboop.json': JSON.stringify({
 			managers: ['npm', 'workflow'],
@@ -46,7 +49,7 @@ export async function prepareReleaseSet(
 						publishWhen: 'approved-in-beepboop',
 						workflow: { file: 'publish.yml', publications: ['pkg:npm/widget'] },
 					},
-					workflows: { build: { file: 'build.yml' } },
+					workflows: { build: { file: 'build.yml' }, ...(companion ? { audit: { file: 'audit.yml' } } : {}) },
 				},
 			},
 		}),

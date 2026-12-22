@@ -138,15 +138,30 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				execution: Execution,
 				sha: string,
 				required: 'unchanged-release-files' | 'released-version' = 'unchanged-release-files',
+				operation: Execution = execution,
 			) {
 				const stream = execution.configuration.streams[execution.stream];
 				const record = yield* store.repositories.get(execution.repositoryId);
 				if (!stream || !record) return false;
 				if (!structurallyEqual(record.configuration?.streams[execution.stream], stream)) return false;
-				const paths = releasePaths(record.inventory.packages, stream);
+				const all = yield* executions.all;
+				const watchedPaths = (packages: Parameters<typeof releasePaths>[0]): ReadonlySet<string> => {
+					const every = releasePaths(packages, stream);
+					const set = execution.releaseSet;
+					if (!set) return every;
+					const groupWorkflows = new Set(
+						[operation, ...all].flatMap(member =>
+							member.workflow && (member === operation
+									|| (member.releaseSet?.preparationId === set.preparationId && member.releaseSet.group === set.group))
+								? [workflowPath(member.workflow.file)]
+								: []
+						),
+					);
+					return new Set([...every].filter(path => !isWorkflowPath(path) || groupWorkflows.has(path)));
+				};
+				const paths = watchedPaths(record.inventory.packages);
 				const kept = (commit: string, watched: ReadonlySet<string> = paths) =>
 					unchangedSince(gateway, execution.repository, execution.repositoryId, commit, sha, watched);
-				const all = yield* executions.all;
 				const newer = all.filter(other =>
 					other.id !== execution.id && other.operation === releaseOperation && other.stream === execution.stream
 					&& other.version === execution.version && other.createdAt > execution.createdAt
@@ -156,10 +171,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				);
 				for (const other of newer) if (yield* kept(other.sourceSha)) return false;
 				if (yield* kept(execution.sourceSha)) {
-					const releasedPaths = releasePaths(
-						publishablePackages(yield* packagesAt(execution, execution.sourceSha)),
-						stream,
-					);
+					const releasedPaths = watchedPaths(publishablePackages(yield* packagesAt(execution, execution.sourceSha)));
 					if ([...releasedPaths].every(path => paths.has(path))) return true;
 					if (yield* kept(execution.sourceSha, releasedPaths)) return true;
 				}
@@ -201,17 +213,20 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						else pending.push(...dependency.dependencies);
 					}
 					if (!releaseExecution && dependenciesSucceeded) {
-						releaseExecution = all.find(other => other.operation === releaseOperation && sameRelease(other));
+						releaseExecution = all.find(other =>
+							other.operation === releaseOperation && sameRelease(other)
+							&& other.releaseSet?.group === execution.releaseSet?.group
+						);
 					}
 					if (!releaseExecution) return false;
 					const correction = releaseExecution.changelogCorrection;
 					const required = execution.operation !== releaseOperation && releaseExecution.state === 'succeeded'
 						? 'released-version'
 						: 'unchanged-release-files';
-					if (yield* versionKept(releaseExecution, sha, required)) return true;
+					if (yield* versionKept(releaseExecution, sha, required, execution)) return true;
 					return Boolean(
 						correction?.pullRequestBranch && correction.head === releaseExecution.sourceSha
-							&& (yield* versionKept({ ...releaseExecution, sourceSha: correction.base }, sha, required)),
+							&& (yield* versionKept({ ...releaseExecution, sourceSha: correction.base }, sha, required, execution)),
 					);
 				}
 				const comparison = yield* compareCommits(gateway, execution.repository, execution.sourceSha, sha, token);

@@ -356,8 +356,10 @@ export class AutomationService {
 				this.coordinators.releaseExecutions(repositoryId, stream, version),
 			dependentPublications: (repositoryId, stream, version) =>
 				this.coordinators.dependentPublications(repositoryId, stream, version),
-			resumeDependentOperations: (repositoryId, stream) =>
-				this.coordinators.resumeDependentOperations(repositoryId, stream),
+			resumableDependentOperations: (repositoryId, stream) =>
+				this.coordinators.resumableDependentOperations(repositoryId, stream),
+			resumeDependentOperations: (repositoryId, stream, ids, duplicateIds) =>
+				this.coordinators.resumeDependentOperations(repositoryId, stream, ids, duplicateIds),
 			reclaimable: (repositoryId, stream, version, primary, conflicts) =>
 				this.coordinators.reclaimable(repositoryId, stream, version, primary, conflicts),
 			execution: (repositoryId, id) => this.coordinators.execution(repositoryId, id),
@@ -627,7 +629,7 @@ export class AutomationService {
 			if (!(yield* approvedFilesMatch(merged.files, 'at merge'))) return;
 			const retainedWorkflows = workflows.filter(path => !generatedPaths.includes(path));
 			const reviewed = phase === 'pull_request_merged' && merge.revision && retainedWorkflows.length
-				&& saved.head && saved.head !== pull.merge_commit_sha
+					&& saved.head && saved.head !== pull.merge_commit_sha
 				? yield* setupSnapshot(saved.head, retainedWorkflows)
 				: undefined;
 			const reviewedFiles = reviewed && {
@@ -739,10 +741,13 @@ export class AutomationService {
 							);
 							continue;
 						}
-						if (reviewedRequests && !reviewedRequests.some(request =>
-							request.operation === operation && request.file === file && request.alias === alias
-							&& request.environment === environment
-						)) {
+						if (
+							reviewedRequests
+							&& !reviewedRequests.some(request =>
+								request.operation === operation && request.file === file && request.alias === alias
+								&& request.environment === environment
+							)
+						) {
 							yield* reviewGrant(
 								stream.name,
 								operation,
