@@ -308,6 +308,13 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{},
 		);
 	}
+	resumeDependentOperations(repositoryId: number, stream: StreamName): Promise<Execution[]> {
+		return this.serial(
+			ExecutionControl.use(control => control.resumeDependentOperations(stream)),
+			'coordinator.resumeDependentOperations',
+			{ repositoryId },
+		);
+	}
 	reindex(repositoryId: number): Promise<number> {
 		return this.serial(ExecutionControl.use(control => control.reindex(repositoryId)), 'coordinator.reindex', {
 			repositoryId,

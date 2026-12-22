@@ -23,16 +23,22 @@ async function releaseExecution(
 	files: Record<string, string> = {},
 	npmRef?: string,
 	npmNeeds?: string[],
+	buildPublishes = false,
 ) {
 	const config = editableConfiguration();
 	config.streams.main.workflows = {
 		npm: {
 			file: 'npm.yml',
 			needs: npmNeeds ?? (sharedPrerequisite ? ['release', 'build'] : ['release']),
-			...(published ? {} : { publications: ['pkg:npm/widget'] }),
+			...(published || buildPublishes ? {} : { publications: ['pkg:npm/widget'] }),
 			...(npmRef ? { ref: npmRef } : {}),
 		},
-		...(sharedPrerequisite ? { build: { file: 'build.yml' }, unrelated: { file: 'lint.yml' } } : {}),
+		...(sharedPrerequisite
+			? {
+				build: { file: 'build.yml', ...(buildPublishes ? { publications: ['pkg:npm/widget'] } : {}) },
+				unrelated: { file: 'lint.yml' },
+			}
+			: {}),
 		'github-release': { file: 'release.yml', needs: sharedPrerequisite ? ['npm', 'build'] : ['npm'] },
 	};
 	if (!published) config.streams.main.packages = undefined;
@@ -173,7 +179,7 @@ async function unfinishedRelease(files: Record<string, string> = {}, npmRef?: st
 	const npm = (await executions(repository)).find(run => run.operation === 'npm');
 	if (!npm) throw new Error('Expected npm execution');
 	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
-	await storage.put(`execution:${npm.id}`, { ...npm, state: 'failed' });
+	await storage.put(`execution:${npm.id}`, { ...npm, state: 'failed', attempts: 1 });
 	const push = async (files: Record<string, string>) => {
 		const pushed = world.github.push(repository, files, 'Move the branch');
 		expect((await world.push(repository)).status).toBe(202);
@@ -197,6 +203,102 @@ test('a pushed dependency update starts no second release while a failed depende
 	await world.wait(16_000);
 	const run = repository.runs.find(entry => entry.path.endsWith('npm.yml'));
 	expect(run?.inputs.beepboop_execution_id).toBe(npm.id);
+});
+
+test('a push resumes a dependent publication that stopped before it ran', async () => {
+	const { repository, execution, storage } = await releaseExecution(true, false, false);
+	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	const workflow = '.github/workflows/npm.yml';
+	world.github.push(repository, { [workflow]: `${publishWorkflow}# changed\n` }, 'Change npm workflow');
+	await world.wait(40_000);
+	const npm = (await executions(repository)).find(run => run.operation === 'npm');
+	expect([npm?.state, npm?.attempts]).toEqual(['failed', 0]);
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	const stopped = await executions(repository);
+	expect(stopped.find(run => run.id === npm?.id)?.state).toBe('failed');
+	const duplicate = stopped.find(run => run.operation === 'release' && run.state === 'awaiting-approval');
+	if (!duplicate) throw new Error('Expected a replacement release');
+
+	world.github.push(repository, { 'NOTES.md': 'Unrelated\n' }, 'Add notes');
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	expect((await executions(repository)).find(run => run.id === duplicate.id)?.state).toBe('awaiting-approval');
+
+	world.github.push(
+		repository,
+		{ [workflow]: publishWorkflow, ...dependencyUpdate('left-pad') },
+		'Restore npm workflow',
+	);
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(40_000);
+	const resumed = await executions(repository);
+	expect(resumed.find(run => run.id === npm?.id)?.state).toBe('running');
+	expect(repository.runs.filter(run => run.path.endsWith('npm.yml')).map(run => run.inputs.beepboop_execution_id))
+		.toEqual([npm?.id]);
+	const replaced = resumed.filter(run => run.sourceSha === duplicate.sourceSha);
+	expect(replaced.map(run => [run.operation, run.state]).sort()).toEqual<string[][]>([
+		['github-release', 'cancelled'],
+		['npm', 'cancelled'],
+		['release', 'cancelled'],
+	]);
+});
+
+test('an unapproved newer release leaves a dependent publication retryable', async () => {
+	const { push, retry, app, repository, coordinator, npm } = await unfinishedRelease();
+	const newer = await push(dependencyUpdate('left-pad'));
+	const ready = await world.run(requireReady(await world.run(app.catalog.discover(repository.name, repository.id))));
+	const release = await world.run(createExecution(ready, {
+		stream: defaultStreamName,
+		operation: 'release',
+		trigger: { kind: 'release', version: '1.0.0', sourceSha: newer.sha },
+		sourceSha: newer.sha,
+		version: '1.0.0',
+	}));
+	await coordinator.enqueue(release);
+	expect((await executions(repository)).find(run => run.id === release.id)?.state).toBe('awaiting-approval');
+	await retry();
+	await world.wait(16_000);
+	expect(repository.runs.find(run => run.path.endsWith('npm.yml'))?.inputs.beepboop_execution_id).toBe(npm.id);
+});
+
+test('a push resumes the other dependent operations when one workflow ref is gone', async () => {
+	const { repository, execution, storage } = await releaseExecution(true, true, false, {}, 'publishing');
+	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	for (const run of await executions(repository)) {
+		if (run.operation === 'npm' || run.operation === 'build') {
+			await storage.put(`execution:${run.id}`, { ...run, state: 'failed' });
+		}
+	}
+	const logs = loggedErrors();
+	world.github.push(repository, dependencyUpdate('left-pad'), 'Move the branch');
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	const states = new Map<string, string>(
+		(await executions(repository)).filter(run => run.sourceSha === execution.sourceSha).map(
+			run => [run.operation, run.state],
+		),
+	);
+	expect([states.get('npm'), states.get('build')]).toEqual(['failed', 'ready']);
+	expect(logs.events()).toContainEqual(expect.objectContaining({ event: 'dependent-operation.resume-failed' }));
+});
+
+test('a push leaves a dependent publication alone when its workflow run failed', async () => {
+	const { repository, npm, push } = await unfinishedRelease();
+	await push(dependencyUpdate('left-pad'));
+	expect((await executions(repository)).find(run => run.id === npm.id)?.state).toBe('failed');
+	expect(repository.runs.some(run => run.path.endsWith('npm.yml'))).toBe(false);
+});
+
+test('a prerequisite of the release graph that publishes holds back a second release', async () => {
+	const { repository, execution, storage } = await releaseExecution(true, true, false, {}, undefined, undefined, true);
+	await storage.put(`execution:${execution.id}`, { ...execution, state: 'succeeded' });
+	world.github.push(repository, dependencyUpdate('left-pad'), 'Move the branch');
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(16_000);
+	expect((await executions(repository)).filter(run => run.operation === 'release').map(run => run.id)).toEqual([
+		execution.id,
+	]);
 });
 
 test('a push starts a new release when the dependent publication runs from another branch', async () => {
@@ -293,18 +395,18 @@ test('a pushed workflow change starts a new release when the failed dependent pu
 });
 
 test('a dependent publication stays stopped after a newer release of its version', async () => {
-	const { execution, push, retry, app, repository, coordinator } = await unfinishedRelease();
+	const { execution, push, retry, app, repository, coordinator, storage } = await unfinishedRelease();
 	const newer = await push(dependencyUpdate('left-pad'));
 	const ready = await world.run(requireReady(await world.run(app.catalog.discover(repository.name, repository.id))));
-	await coordinator.enqueue(
-		await world.run(createExecution(ready, {
-			stream: defaultStreamName,
-			operation: 'release',
-			trigger: { kind: 'release', version: '1.0.0', sourceSha: newer.sha },
-			sourceSha: newer.sha,
-			version: '1.0.0',
-		})),
-	);
+	const release = await world.run(createExecution(ready, {
+		stream: defaultStreamName,
+		operation: 'release',
+		trigger: { kind: 'release', version: '1.0.0', sourceSha: newer.sha },
+		sourceSha: newer.sha,
+		version: '1.0.0',
+	}));
+	await coordinator.enqueue(release);
+	await storage.put(`execution:${release.id}`, { ...release, state: 'succeeded' });
 	await push(dependencyUpdate('is-even'));
 	expect(execution.sourceSha).not.toBe(newer.sha);
 	await expect(retry()).rejects.toThrow('trigger the operation again');

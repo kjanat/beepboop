@@ -353,6 +353,10 @@ export function acceptsOwnerMerge(prior: Execution, started: ReleaseStarted | un
 export function neverDispatched(execution: Execution): boolean {
 	return execution.attempts === 0 && execution.approvedAt === undefined;
 }
+export function unapprovedRelease(execution: Execution): boolean {
+	return execution.operation === releaseOperation && execution.state === 'awaiting-approval'
+		&& execution.approvedBy === undefined && neverDispatched(execution);
+}
 export function reopened(publications: Publication[]): Publication[] {
 	return publications.map(publication =>
 		publication.outcome === 'succeeded' ? publication : { ...publication, outcome: 'pending' as const }

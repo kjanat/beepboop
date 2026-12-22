@@ -31,7 +31,12 @@ import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { releaseCancelled } from '@/release/domain/cancellation.ts';
-import { acceptsOwnerMerge, createExecution, reclaiming } from '@/release/domain/execution/execution.ts';
+import {
+	acceptsOwnerMerge,
+	createExecution,
+	reclaiming,
+	unapprovedRelease,
+} from '@/release/domain/execution/execution.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
@@ -89,6 +94,10 @@ export interface PushReleaseStartPorts {
 		repositoryId: number,
 		stream: StreamName,
 		version: string,
+	) => Effect.Effect<Execution[], DomainError>;
+	readonly resumeDependentOperations: (
+		repositoryId: number,
+		stream: StreamName,
 	) => Effect.Effect<Execution[], DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -292,8 +301,8 @@ export class PushReleaseStarts {
 			if (Result.isFailure(operations)) return false;
 			const dependentPublications = operations.success.flatMap(operation => {
 				const workflow = stream.workflows[operation];
-				return workflow?.needs?.length
-					&& matchesRef(workflow.ref ?? repository.defaultBranch, `refs/heads/${repository.defaultBranch}`)
+				return workflow
+						&& matchesRef(workflow.ref ?? repository.defaultBranch, `refs/heads/${repository.defaultBranch}`)
 					? workflow.publications ?? []
 					: [];
 			});
@@ -303,7 +312,7 @@ export class PushReleaseStarts {
 			if (!missing.every(pkg => dependentPublications.some(reference => matchesPackage(reference, pkg)))) return false;
 			const releases = yield* this.ports.releaseExecutions(repository.id, name, version);
 			const workflows = new Set([...releasePaths(repository.inventory.packages, stream)].filter(isWorkflowPath));
-			const newest = releases.filter(release => !retiredStates.includes(release.state))
+			const newest = releases.filter(release => !retiredStates.includes(release.state) && !unapprovedRelease(release))
 				.sort((left, right) => right.createdAt - left.createdAt)[0];
 			if (
 				newest?.state !== 'succeeded'
@@ -344,6 +353,11 @@ export class PushReleaseStarts {
 			let setupMerge: SetupMergeCommit | null | undefined;
 			for (const [name, stream] of streamEntries(repository.configuration.streams)) {
 				if (!stream.release.workflow) continue;
+				yield* this.ports.resumeDependentOperations(repository.id, name).pipe(
+					recover(error =>
+						logFailure('dependent-operations.resume-failed', error, { repository: repository.name, stream: name })
+					),
+				);
 				const prefix = releaseTagPrefix(stream, repository.inventory);
 				if (prefix !== undefined) {
 					yield* this.releasePreparedTags(repository, name, stream, prefix);

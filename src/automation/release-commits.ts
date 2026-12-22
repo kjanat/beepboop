@@ -18,6 +18,7 @@ import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { re2 } from '@/kernel/text/re2.ts';
+import { unapprovedRelease } from '@/release/domain/execution/execution.ts';
 import type { Execution, Stream } from '@/release/domain/execution/types.ts';
 import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { releasePaths } from '@/release/domain/version.ts';
@@ -130,6 +131,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					other.id !== execution.id && other.operation === releaseOperation && other.stream === execution.stream
 					&& other.version === execution.version && other.createdAt > execution.createdAt
 					&& other.state !== 'cancelled' && other.state !== 'failed'
+					&& !(execution.state === 'succeeded' && unapprovedRelease(other))
 				);
 				for (const other of newer) if (yield* kept(other.sourceSha)) return false;
 				if (yield* kept(execution.sourceSha)) return true;
@@ -165,6 +167,9 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						if (dependency?.state !== 'succeeded' || !sameRelease(dependency)) continue;
 						if (dependency.operation === releaseOperation) releaseExecution = dependency;
 						else pending.push(...dependency.dependencies);
+					}
+					if (!releaseExecution && !execution.dependencies.length) {
+						releaseExecution = all.find(other => other.operation === releaseOperation && sameRelease(other));
 					}
 					if (!releaseExecution) return false;
 					const correction = releaseExecution.changelogCorrection;

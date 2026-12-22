@@ -5,6 +5,7 @@ import { GitHubReleases } from '@/automation/github-releases.ts';
 import { restatePreparation } from '@/automation/preparation-pull-requests.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
+import { ReleaseCommits } from '@/automation/release-commits.ts';
 import { ReleaseSets, withWorkflowRecovery } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
@@ -19,7 +20,7 @@ import { retiredStates, statesAfterApproval, statesWaitingForDispatch } from '@/
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, precondition } from '@/domain/problems/domain-error.ts';
-import { logRecovered } from '@/domain/problems/failure-log.ts';
+import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
@@ -63,17 +64,20 @@ import {
 	recheckable,
 	recoverable,
 	reopened,
+	unapprovedRelease,
+	withoutReason,
 } from '@/release/domain/execution/execution.ts';
 import {
 	cancelledBy,
 	readyForFreshRun,
 	reopenedForApproval,
 	restartedRelease,
+	supersededBy,
 	withoutApprovalRequest,
 } from '@/release/domain/execution/transitions.ts';
 import type { Execution, PreparationOutcome, ReleaseStarted } from '@/release/domain/execution/types.ts';
 import { canResumeSuccessfulExecution } from '@/release/domain/execution-facts.ts';
-import { releaseEventId } from '@/release/domain/identity-keys.ts';
+import { releaseEventId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
 import { landsByCommit } from '@/release/domain/preparation-request.ts';
@@ -136,6 +140,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 		version: string,
 	) => Effect.Effect<PreparationOutcome[], DomainError>;
 	readonly releaseExecutions: (stream: StreamName, version: string) => Effect.Effect<Execution[], DomainError>;
+	readonly resumeDependentOperations: (stream: StreamName) => Effect.Effect<Execution[], DomainError>;
 	readonly reindex: (repositoryId: number) => Effect.Effect<number, DomainError>;
 	readonly exportJournal: Effect.Effect<{ key: string; value: unknown }[], DomainError>;
 	readonly openSubscriptionIssue: (
@@ -179,6 +184,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 			const gate = yield* ApprovalGate;
 			const refs = yield* RefPublication;
 			const releases = yield* GitHubReleases;
+			const commits = yield* ReleaseCommits;
 			const dispatcher = yield* Dispatcher;
 			const wake = wakeUp(sets, planner);
 			const jobsFor = Effect.fnUntraced(function*({ repository, repositoryId, runId, runAttempt }: Execution) {
@@ -576,6 +582,44 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							)
 							.sort((left, right) => right.createdAt - left.createdAt)
 					)),
+				resumeDependentOperations: Effect.fnUntraced(function*(stream: StreamName) {
+					const all = yield* executions.all;
+					const streamReleases = all.filter(run =>
+						run.operation === releaseOperation && run.stream === stream && run.trigger.kind === 'release'
+						&& !run.releaseSet
+					);
+					const latest = streamReleases
+						.filter(run => !retiredStates.includes(run.state) && !unapprovedRelease(run))
+						.sort((left, right) => right.createdAt - left.createdAt)[0];
+					if (latest?.state !== 'succeeded' || (yield* executions.releaseStopped(latest))) return [];
+					const stalled = all.filter(run =>
+						run.operation !== releaseOperation && run.stream === stream && run.version === latest.version
+						&& run.state === 'failed' && run.runId === undefined && neverDispatched(run)
+						&& sameReleaseEvent(run, latest)
+					);
+					if (!stalled.length) return [];
+					const token = yield* gateway.token(latest.repository, latest.repositoryId, { contents: 'read' });
+					const resumed: Execution[] = [];
+					for (const run of stalled) {
+						const moved = yield* Effect.result(commits.moved(run, token));
+						if (moved._tag === 'Failure') {
+							yield* logFailure('dependent-operation.resume-failed', moved.failure, { executionId: run.id });
+						} else if (!moved.success) resumed.push(withoutReason(inState(run, 'ready')));
+					}
+					if (!resumed.length) return [];
+					const duplicates = streamReleases.filter(run => run.version === latest.version && unapprovedRelease(run));
+					const superseded = all.filter(run =>
+						duplicates.some(duplicate =>
+							run.id === duplicate.id
+							|| (run.stream === stream && run.version === duplicate.version && sameReleaseEvent(run, duplicate)
+								&& statesWaitingForDispatch.includes(run.state))
+						)
+					);
+					for (const run of superseded) yield* executions.put(supersededBy(run, latest.id));
+					for (const run of resumed) yield* executions.put(run);
+					yield* wake;
+					return resumed;
+				}),
 				reindex: repositoryId => journal.reindex(repositoryId),
 				exportJournal: storage.dump,
 				openSubscriptionIssue: Effect.fnUntraced(function*(

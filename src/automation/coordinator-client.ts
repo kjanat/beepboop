@@ -87,6 +87,7 @@ export interface CoordinatorRpc {
 	preparationVersions(stream: StreamName): Promise<unknown>;
 	preparationResults(stream: StreamName, version: string): Promise<unknown>;
 	releaseExecutions(stream: StreamName, version: string): Promise<unknown>;
+	resumeDependentOperations(repositoryId: number, stream: StreamName): Promise<unknown>;
 	reclaimable(
 		repositoryId: number,
 		stream: StreamName,
@@ -255,6 +256,10 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		stream: StreamName,
 		version: string,
 	) => Effect.Effect<Execution[], DomainError>;
+	readonly resumeDependentOperations: (
+		repositoryId: number,
+		stream: StreamName,
+	) => Effect.Effect<Execution[], DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
 		stream: StreamName,
@@ -383,6 +388,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(mutableArray(preparationOutcomeSchema), repositoryId, rpc => rpc.preparationResults(stream, version)),
 			releaseExecutions: (repositoryId, stream, version) =>
 				call(executions, repositoryId, rpc => rpc.releaseExecutions(stream, version)),
+			resumeDependentOperations: (repositoryId, stream) =>
+				call(executions, repositoryId, rpc => rpc.resumeDependentOperations(repositoryId, stream)),
 			reclaimable: (repositoryId, stream, version, primary, conflicts, restartId) =>
 				call(
 					refStatesSchema,
