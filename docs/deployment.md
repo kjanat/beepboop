@@ -23,16 +23,35 @@ Before running a preparation that uses compact edits, verify that **Verify and p
 has published the matching `actions/prepare@v1`. Update any workflow pinned to an older
 commit. Its apply and submit steps expect whole files and cannot process splices.
 
-Before rolling back to a coordinator that predates compact edits, stop new
-preparations and finish or permanently retire every pending packed preparation.
-GitHub may not have received the checkpointed commit yet. An older coordinator
-can discard its author and message when it saves the execution.
+### Roll back a deployment
 
-If a rollback has already happened, stop the old coordinator before retrying.
-Restore the compatible coordinator and check the affected execution records.
-If a checkpoint lost its `packed` metadata, restore the complete record from a
-pre-rollback backup before retrying. Without a backup, reconcile the branch and
-retire the affected preparation before starting a new one.
+1. Stop new preparations. Back up the full execution records for pending managed
+   and delegated preparations before changing coordinators. Finish or permanently
+   retire every pending preparation that uses compact edits, including plans with
+   no push checkpoint yet. Check submitted lockfiles as well as planned edits.
+2. While preparations are paused, pin each consuming workflow's Beepboop Actions
+   to the last compatible distribution commit for the older Worker. A newer
+   `prepare` can submit a lockfile splice even for a whole-file plan. Verify the
+   pinned Action sends whole files before resuming on the older Worker.
+3. If rollback already happened, stop the older coordinator and restore the
+   compatible one. Check the records against their backups. The older writer can
+   discard `splice` data and the `packed` author and message before GitHub receives
+   the commit. Restore affected records from the backup before retrying. Without
+   a backup, reconcile the branch and retire the affected preparation before
+   starting a new one.
+
+### Recover after a signature rule change
+
+If a pending push never created the branch, retry the preparation. Beepboop
+will create and verify a signed replacement before publishing it.
+
+If GitHub already accepted an unsigned commit, Beepboop leaves that branch
+untouched. Check for an existing PR and compare the remote head with the
+checkpoint. Stop if the PR merged or the branch moved. Otherwise, preserve
+the commit under a separate ref, close any unmerged PR and have a maintainer
+remove the preparation ref using a lease on the exact checkpoint SHA. Retry
+the same preparation with the signature requirement still enabled. If branch
+policy prevents removal, leave the ref intact and retire that preparation.
 
 ## Local development
 

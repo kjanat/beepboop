@@ -15,13 +15,13 @@ import { GitHubRejection } from '@/github/execute.ts';
 import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import {
+	blobTreeSchema,
 	comparisonSchema,
 	createdSchema,
 	gitCommitSchema,
 	namedSchema,
 	pullSchema,
 	ruleSchema,
-	treeSchema,
 } from '@/github/resources.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -227,39 +227,40 @@ function editCommit(
 			{ ...restRepository(name), commit_sha: base },
 		);
 		// Direct commits and signature-protected branches need GitHub's signed commit API.
-		const entries = edits.some(edit => edit.splice)
-			? yield* readEndpoint(gateway, treeSchema, token, 'GET /repos/{owner}/{repo}/git/trees/{tree_sha}', {
+		const entries = yield* readEndpoint(
+			gateway,
+			blobTreeSchema,
+			token,
+			'GET /repos/{owner}/{repo}/git/trees/{tree_sha}',
+			{
 				...restRepository(name),
 				tree_sha: commit.tree.sha,
 				recursive: '1',
-			})
-			: undefined;
-		if (entries?.truncated) return yield* precondition('Cannot validate edits against a truncated Git tree');
+			},
+		);
+		if (entries.truncated) return yield* precondition('Cannot validate edits against a truncated Git tree');
+		const paths = new Set(edits.map(edit => edit.path));
+		const sources = new Map(entries.tree.filter(item => paths.has(item.path)).map(item => [item.path, item]));
 		const files = [];
 		for (const edit of edits) {
 			if (edit.path.startsWith('/') || edit.path.split('/').some(p => !p || p === '..' || p === '.' || p === '.git')) {
 				return yield* precondition('Unsafe edit path');
 			}
-			const entry = entries?.tree.find(item => item.path === edit.path);
+			const entry = sources.get(edit.path);
 			if (entry && (entry.type !== 'blob' || (entry.mode !== '100644' && entry.mode !== '100755'))) {
 				return yield* precondition(`Unsupported Git mode for ${edit.path}`);
 			}
+			const expected = edit.splice?.beforeOid ?? digestText(edit.before);
+			if (entry ? entry.sha !== expected : edit.splice || edit.before) {
+				return yield* precondition(`File changed: ${edit.path}`);
+			}
 			let content = edit.after;
-			if (entries) {
-				const expected = edit.splice?.beforeOid ?? digestText(edit.before);
-				if (entry ? entry.sha !== expected : edit.splice || edit.before) {
-					return yield* precondition(`File changed: ${edit.path}`);
-				}
-				if (edit.splice) {
-					const source = yield* gateway.rawBlob(token, name, edit.splice.beforeOid, edit.splice.size);
-					content = yield* Effect.try({
-						try: () => expandEdit(edit, source).after,
-						catch: error => precondition(String(error)),
-					});
-				}
-			} else {
-				const current = yield* gateway.file(name, edit.path, base, token);
-				if ((current ?? '') !== edit.before) return yield* precondition(`File changed: ${edit.path}`);
+			if (edit.splice) {
+				const source = yield* gateway.rawBlob(token, name, edit.splice.beforeOid, edit.splice.size);
+				content = yield* Effect.try({
+					try: () => expandEdit(edit, source).after,
+					catch: error => precondition(String(error)),
+				});
 			}
 			files.push({
 				path: edit.path,

@@ -16,11 +16,11 @@ eachWorld(created => {
 	world = created;
 });
 
-function fixture() {
+function fixture(lines = 100_000) {
 	const repository = widget(world.github);
 	const gateway = new RepositoryGateway(world.env, Number(world.env.OWNER_ID));
 	const path = 'src/parser.c';
-	const before = '/* text */\n'.repeat(100_000) + 'patch = 8\n';
+	const before = '/* text */\n'.repeat(lines) + 'patch = 8\n';
 	const after = before.replace('patch = 8', 'patch = 10');
 	const source = world.github.push(repository, { [path]: before }, 'Release input');
 	const snapshot = {
@@ -117,4 +117,52 @@ test('new signature rules replace an unpublished packed checkpoint with a verifi
 	expect(checkpoints).toEqual([head]);
 	expect(repository.commits.get(head)).toMatchObject({ verified: true, message: 'Original message' });
 	expect(filesAt(repository, head)[path] === after).toBe(true);
+});
+
+test('inline-only signed edits preserve executable mode and refuse a truncated tree', async () => {
+	const { repository, gateway, path, draft } = fixture(1);
+	repository.signatures = true;
+	expect(draft.edits[0]?.splice).toBeUndefined();
+	const source = repository.commits.get(draft.snapshot.sha);
+	const entry = source && repository.trees.get(source.tree)?.get(path);
+	if (!entry) throw new Error('Missing source file');
+	entry.mode = '100755';
+	let truncated = true;
+	world.network.serve(
+		'api.github.com',
+		request =>
+			truncated && request.method === 'GET' && new URL(request.url).pathname.includes('/git/trees/')
+				? Response.json({ truncated: true, tree: [] })
+				: world.github.handle(request),
+	);
+	const commits = repository.commits.size;
+	await expect(Effect.runPromise(pullRequest(gateway, draft))).rejects.toThrow('truncated Git tree');
+	expect(repository.commits.size).toBe(commits);
+	expect(repository.refs.has('heads/' + draft.branch)).toBe(false);
+	truncated = false;
+	const { head } = await Effect.runPromise(pullRequest(gateway, draft));
+	const commit = repository.commits.get(head);
+	expect(commit?.verified).toBe(true);
+	expect(commit && repository.trees.get(commit.tree)?.get(path)?.mode).toBe('100755');
+});
+
+test('retry leaves a published unsigned checkpoint intact until a maintainer reconciles the ref', async () => {
+	const { repository, gateway, path, after, draft } = fixture();
+	const branch = 'heads/' + draft.branch;
+	repository.refs.set(branch, draft.snapshot.sha);
+	const unsigned = world.github.push(repository, { [path]: after }, draft.title, draft.branch);
+	unsigned.verified = false;
+	repository.signatures = true;
+	const retry = () => Effect.runPromise(pullRequest(gateway, {
+		...draft,
+		packedHead: unsigned.sha,
+		packed: { message: draft.title, author: 'bot <bot@example.com> 123 +0000' },
+	}));
+	await expect(retry()).rejects.toThrow('signature is not verified');
+	expect(repository.refs.get(branch)).toBe(unsigned.sha);
+	expect(repository.pulls.length).toBe(0);
+	repository.refs.delete(branch);
+	const { head } = await retry();
+	expect(repository.commits.get(head)?.verified).toBe(true);
+	expect(repository.refs.get(branch)).toBe(head);
 });
