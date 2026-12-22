@@ -842,6 +842,7 @@ test('a large version file survives managed preview, storage, and a pending Git 
 	const recovered = decodeExecutionV1(JSON.parse(stored));
 	const prep = recovered.preparation;
 	if (prep?._tag !== 'Managed') throw new Error('Expected managed preparation');
+	expect(prep.byteExact).toBe(true);
 	expect(prep.packed).toEqual(packed);
 	const signed = preparationCheckpoint(recovered, 'd'.repeat(40)).preparation;
 	if (signed?._tag !== 'Managed') throw new Error('Expected replacement checkpoint');

@@ -4,12 +4,12 @@ import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
-import { pullRequest } from '@/automation/preparation-pull-requests.ts';
+import { pullRequest, restoreManagedSources } from '@/automation/preparation-pull-requests.ts';
 import { compactEdit } from '@/domain/compact-edit.ts';
 import { upstream } from '@/domain/problems/domain-error.ts';
 import { RepositoryGateway } from '@/github/repository-gateway.ts';
 
-import type { PackedCommit } from '@/release/domain/execution/types.ts';
+import type { ManagedPreparation, PackedCommit } from '@/release/domain/execution/types.ts';
 
 let world: World;
 eachWorld(created => {
@@ -171,4 +171,42 @@ test('retry leaves a published unsigned checkpoint intact until a maintainer rec
 	const { head } = await retry();
 	expect(repository.commits.get(head)?.verified).toBe(true);
 	expect(repository.refs.get(branch)).toBe(head);
+});
+
+test('only legacy managed plans restore a BOM proven by the pinned source blob', async () => {
+	const { repository, gateway, draft } = fixture(1);
+	repository.private = true;
+	const path = 'VERSION';
+	const before = '1.0.0\n';
+	const after = '1.0.1\n';
+	const source = world.github.push(repository, { [path]: '\uFEFF' + before }, 'BOM source');
+	const snapshot = { ...draft.snapshot, sha: source.sha };
+	const legacy: ManagedPreparation = {
+		_tag: 'Managed',
+		branch: draft.branch,
+		title: draft.title,
+		body: draft.body,
+		plan: {
+			_tag: 'Release',
+			version: '1.0.1',
+			sourceSha: source.sha,
+			edits: [{ path, before, after }],
+			packages: [],
+			diagnostics: [],
+			requiresPreparation: false,
+		},
+	};
+	const token = await Effect.runPromise(gateway.token(repository.name, repository.id, { contents: 'read' }));
+	const restore = (prep: ManagedPreparation) =>
+		Effect.runPromise(restoreManagedSources(gateway, repository.name, token, prep));
+	await expect(restore({ ...legacy, plan: { ...legacy.plan, edits: [{ path, before: 'other', after }] } }))
+		.rejects.toThrow('File changed');
+	const exact = await restore({ ...legacy, byteExact: true });
+	await expect(Effect.runPromise(pullRequest(gateway, { ...draft, snapshot, edits: exact.plan.edits })))
+		.rejects.toThrow('File changed');
+	const recovered = await restore(legacy);
+	expect(recovered.plan.edits).toEqual([{ path, before: '\uFEFF' + before, after: '\uFEFF' + after }]);
+	expect(await restore(recovered)).toBe(recovered);
+	const { head } = await Effect.runPromise(pullRequest(gateway, { ...draft, snapshot, edits: recovered.plan.edits }));
+	expect(filesAt(repository, head)[path]).toBe('\uFEFF' + after);
 });

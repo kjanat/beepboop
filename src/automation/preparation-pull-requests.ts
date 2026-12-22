@@ -28,7 +28,7 @@ import { repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { re2 } from '@/kernel/text/re2.ts';
-import type { PackedCommit } from '@/release/domain/execution/types.ts';
+import type { ManagedPreparation, PackedCommit } from '@/release/domain/execution/types.ts';
 
 const autoMergeSchema = Schema.NullOr(mutableStruct({
 	enablePullRequestAutoMerge: Schema.NullOr(mutableStruct({
@@ -244,6 +244,39 @@ function editSource(gateway: RepositoryGateway, name: string, token: string, roo
 		return undefined;
 	});
 }
+
+// A legacy managed plan has no byteExact marker. Only repair the precise
+// decoding difference that the immutable source object proves. Save both
+// corrected strings so later release-set verification uses the same bytes.
+export const restoreManagedSources = Effect.fnUntraced(function*(
+	gateway: RepositoryGateway,
+	name: string,
+	token: string,
+	preparation: ManagedPreparation,
+): Effect.fn.Return<ManagedPreparation, DomainError> {
+	if (preparation.byteExact || preparation.head || preparation.result) return preparation;
+	const { plan } = preparation;
+	const commit = yield* readEndpoint(
+		gateway,
+		gitCommitSchema,
+		token,
+		'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+		{ ...restRepository(name), commit_sha: plan.sourceSha },
+	);
+	const source = editSource(gateway, name, token, commit.tree.sha);
+	const edits = [];
+	for (const edit of plan.edits) {
+		const entry = yield* source(edit.path);
+		if (edit.splice || !entry || entry.sha === digestText(edit.before)) {
+			edits.push(edit);
+			continue;
+		}
+		const before = `\uFEFF${edit.before}`;
+		if (entry.sha !== digestText(before)) return yield* precondition(`File changed: ${edit.path}`);
+		edits.push({ ...edit, before, after: `\uFEFF${edit.after}` });
+	}
+	return { ...preparation, byteExact: true, plan: { ...plan, edits } };
+});
 
 function editCommit(
 	gateway: RepositoryGateway,

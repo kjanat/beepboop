@@ -187,6 +187,7 @@ const preparationProgress = {
 const preparationSchema: Schema.Codec<Preparation, unknown> = Schema.Union([
 	mutableStruct({
 		_tag: Schema.Literal('Managed'),
+		byteExact: Schema.optional(Schema.Literal(true)),
 		plan,
 		branch: Schema.String,
 		title: Schema.String,

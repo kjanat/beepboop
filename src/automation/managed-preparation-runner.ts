@@ -1,4 +1,5 @@
 import { Context, Effect, Layer } from 'effect';
+import { restoreManagedSources } from '@/automation/preparation-pull-requests.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
 import { Automation } from '@/automation/service.ts';
 import { recover } from '@/domain/problems/classify.ts';
@@ -40,15 +41,16 @@ export class ManagedPreparationRunner extends Context.Service<ManagedPreparation
 						const { repository: name, repositoryId: id, sourceSha: sha } = execution;
 						const token = yield* gateway.token(name, id, { contents: 'read' });
 						const defaultBranch = yield* readDefaultBranch(gateway, name, token);
+						const restored = yield* restoreManagedSources(gateway, name, token, preparation);
 						const snapshot = { repository: { name, id, defaultBranch }, sha };
-						current = inState({ ...execution, attempts: execution.attempts + 1 }, 'running');
+						current = inState({ ...execution, preparation: restored, attempts: execution.attempts + 1 }, 'running');
 						yield* executions.put(current);
 						const submitted = yield* writer.submit(
-							preparationRequest(current, preparation, snapshot, {
+							preparationRequest(current, restored, snapshot, {
 								branch: preparation.branch,
 								title: preparation.title,
 								body: preparation.body,
-								edits: preparation.plan.edits,
+								edits: restored.plan.edits,
 							}),
 						);
 						current = withoutReason(

@@ -106,6 +106,7 @@ function createManagedPreparation(
 			updatedAt: clock.currentTimeMillisUnsafe(),
 			preparation: {
 				_tag: 'Managed',
+				byteExact: true,
 				plan: structuredClone(plan),
 				branch: `release/${stream}/${identity}`,
 				title: `chore(release): prepare ${versions}`,
