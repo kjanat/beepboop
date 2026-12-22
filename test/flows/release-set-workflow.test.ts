@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { call } from '@root/test/support/client.ts';
 import { finish, lastRun, loaded, prepareReleaseSet, publish, releaseSet } from '@root/test/support/release-sets.ts';
-import { passChecks } from '@root/test/support/repositories.ts';
+import { npmManifest, passChecks } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -101,6 +101,27 @@ test('a release workflow advances each operation after its dependencies and comp
 	]);
 	expect(world.releaseWorkflow.instances.get(workflowId)?.status).toBe('complete');
 	expect((await stored('release')).state).toBe('succeeded');
+});
+
+test('a dependency update keeps a dependent operation of a group whose version differs from another package', async () => {
+	const { repository, idle, operation, stored, approve } = await releaseSet(world, [
+		{ id: 'release', group: 'widget' },
+		{ id: 'build', group: 'widget', needs: ['release'] },
+	], { name: 'gadget', version: '2.0.0' });
+	await world.wait(1_000);
+	await idle();
+	await approve('release');
+	await world.wait(1_000);
+	await idle();
+	world.npm.publish('widget', '1.1.0');
+	const run = await publish(world, repository, operation('release').id, { outcome: 'succeeded' });
+	world.github.push(repository, {
+		'package.json': npmManifest('widget', '1.1.0', { dependencies: { 'left-pad': '1.3.0' } }),
+	}, 'Update dependencies');
+	await finish(world, repository, run, 'success');
+	await idle();
+	expect((await stored('release')).state).toBe('succeeded');
+	expect(lastRun(repository, 'build.yml').inputs.beepboop_execution_id).toBe(operation('build').id);
 });
 
 test('a cancelled preparation cannot launch a release set when the version PR merges later', async () => {
