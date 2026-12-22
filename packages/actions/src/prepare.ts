@@ -4,9 +4,11 @@ import {
 	closeSync,
 	constants,
 	existsSync,
+	fstatSync,
 	lstatSync,
 	openSync,
 	readFileSync,
+	readSync,
 	realpathSync,
 	writeFileSync,
 } from 'node:fs';
@@ -79,8 +81,23 @@ function safe(root: string, path: string): Result.Result<string, ActionFailure> 
 
 function readText(target: string): Result.Result<string, ActionFailure> {
 	return attempt(() => {
-		if (lstatSync(target).size > maxVersionFileBytes) throw new Error(`Preparation file exceeds 4 MiB: ${target}`);
-		return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(readFileSync(target));
+		const descriptor = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW);
+		try {
+			const stat = fstatSync(descriptor);
+			if (!stat.isFile()) throw new Error(`Expected a regular preparation file: ${target}`);
+			if (stat.size > maxVersionFileBytes) throw new Error(`Preparation file exceeds 4 MiB: ${target}`);
+			const bytes = new Uint8Array(stat.size + 1);
+			let offset = 0;
+			while (offset < bytes.length) {
+				const count = readSync(descriptor, bytes, offset, bytes.length - offset, null);
+				if (!count) break;
+				offset += count;
+			}
+			if (offset !== stat.size) throw new Error(`Preparation file changed during read: ${target}`);
+			return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, offset));
+		} finally {
+			closeSync(descriptor);
+		}
 	});
 }
 
