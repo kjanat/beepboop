@@ -6,7 +6,7 @@ import { discover } from '@/discovery/domain/discover.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Edit } from '@/domain/inventory.ts';
-import { publishablePackages } from '@/domain/package-identity.ts';
+import { packageId, publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
@@ -99,17 +99,20 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				stream: Stream,
 				sha: string,
 			) {
-				const snapshot = yield* repositorySnapshot(gateway, released.repository, released.repositoryId, sha);
+				const packagesAt = (commit: string) =>
+					repositorySnapshot(gateway, released.repository, released.repositoryId, commit).pipe(
+						Effect.map(snapshot => discover(snapshot, released.configuration.managers).packages),
+					);
 				const set = released.releaseSet;
 				const plan = set && (yield* executions.all).find(other => other.id === set.preparationId)?.preparation?.plan;
 				const releasedPackages = set
 					? plan?._tag === 'ReleaseSet' ? plan.groups.find(group => group.id === set.group)?.packages ?? [] : []
 					: stream.packages;
-				const packages = publishablePackages(
-					discover(snapshot, released.configuration.managers).packages,
-					releasedPackages,
-				).filter(pkg => tagPrefix(pkg.versionSource) === undefined);
-				return packages.length > 0 && packages.every(pkg => pkg.version === released.version);
+				const packages = publishablePackages(yield* packagesAt(released.sourceSha), releasedPackages)
+					.filter(pkg => tagPrefix(pkg.versionSource) === undefined);
+				if (!packages.length) return false;
+				const current = new Map((yield* packagesAt(sha)).map(pkg => [packageId(pkg), pkg.version]));
+				return packages.every(pkg => current.get(packageId(pkg)) === released.version);
 			});
 			const versionKept = Effect.fnUntraced(function*(
 				execution: Execution,

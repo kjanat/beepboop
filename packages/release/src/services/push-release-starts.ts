@@ -5,7 +5,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
-import { activeStates } from '@/domain/execution-state-groups.ts';
+import { activeStates, retiredStates } from '@/domain/execution-state-groups.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -296,18 +296,19 @@ export class PushReleaseStarts {
 			if (!missing.every(pkg => dependentPublications.some(reference => matchesPackage(reference, pkg)))) return false;
 			const releases = yield* this.ports.releaseExecutions(repository.id, name, version);
 			const workflows = new Set([...releasePaths(repository.inventory.packages, stream)].filter(isWorkflowPath));
-			for (const release of releaseExecutionsThatMayHoldTheVersionCommit(releases, name, stream)) {
-				if (release.state !== 'succeeded') continue;
-				const unchanged = yield* this.ports.unchangedSince(
-					repository.name,
-					repository.id,
-					release.sourceSha,
-					repository.sha,
-					workflows,
-				);
-				if (unchanged) return true;
-			}
-			return false;
+			const newest = releases.filter(release => !retiredStates.includes(release.state))
+				.sort((left, right) => right.createdAt - left.createdAt)[0];
+			if (
+				newest?.state !== 'succeeded'
+				|| !releaseExecutionsThatMayHoldTheVersionCommit([newest], name, stream).length
+			) return false;
+			return yield* this.ports.unchangedSince(
+				repository.name,
+				repository.id,
+				newest.changelogCorrection?.base ?? newest.sourceSha,
+				repository.sha,
+				workflows,
+			);
 		});
 	}
 	private enqueueRelease(repository: ReadyRepository, execution: Execution) {
