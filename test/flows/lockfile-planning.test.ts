@@ -397,12 +397,16 @@ test('the delegated submission uses exactly the lockfiles frozen during planning
 	if (!frozen) throw new Error('Expected a preparation');
 	expect(frozen.lockfiles).toEqual([lock.path]);
 	const proposed = [...frozen.edits, lock];
-	const submit = (files: typeof proposed) =>
+	const submit = (files: Parameters<typeof preparedFilesMatchingPlan>[1]) =>
 		Effect.runPromise(preparedFilesMatchingPlan(frozen, files, Object.keys(input.files)));
 	expect(await submit(proposed)).toEqual(proposed);
+	const artifact = { digest: 'a'.repeat(64), size: 1_100_000 };
+	const uploaded = [...frozen.edits, { path: lock.path, artifact }];
+	expect(await submit(uploaded)).toEqual(uploaded);
+	await expect(submit([...uploaded, { path: unrelated.path, artifact }])).rejects.toThrow('outside the release plan');
 	await expect(submit(frozen.edits)).rejects.toThrow('missing a lockfile');
 	await expect(submit([...proposed, unrelated])).rejects.toThrow('outside the release plan');
 	await expect(
 		Effect.runPromise(createReleasePreparation(await Effect.runPromise(ready(input, false)), defaultStreamName, plan)),
-	).rejects.toThrow('entire JSON submission must fit in 1 MiB');
+	).rejects.toThrow('cannot read package-lock.json for managed preparation');
 });
