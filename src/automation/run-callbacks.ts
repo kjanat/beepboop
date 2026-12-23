@@ -35,6 +35,7 @@ import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import {
+	confirmCapacityRetry,
 	dependenciesReady,
 	expectedRunTitle,
 	inState,
@@ -317,7 +318,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 							}`,
 						);
 					}
-					const source = repair ?? bound;
+					const source = confirmCapacityRetry(repair ?? bound, identity.runAttempt);
 					const draft = repair ? yield* releases.draft(source) : source.draftRelease;
 					const checkout = workflow.refs?.distribution ? yield* refs.completedRelease(source) : undefined;
 					const next: Execution = inState({

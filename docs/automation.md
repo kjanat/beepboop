@@ -120,6 +120,11 @@ delay starts when Beepboop observes the failure. The six retries apply to
 one GitHub run across all its jobs. They leave the three automatic retries
 for retryable publication failures available.
 
+If GitHub times out or returns a server error, Beepboop checks the run
+again before requesting another rerun. A new attempt confirms the pending
+request and counts once toward the six retries. A rejected request does
+not consume a retry.
+
 A cancelled workflow, a mix of assigned and unassigned failures, or missing
 runner evidence does not qualify for a capacity retry. If retries run out,
 use **Retry** on the Beepboop execution page so the execution can accept

@@ -70,10 +70,11 @@ function execution(fields: Record<string, unknown>): Execution {
 }
 
 test('a fresh run forgets the old run, its artifacts and its open publications', () => {
-	const prior = execution({ capacityRetryAttempts: [1], notBefore: 60_000 });
-	expect(prior.capacityRetryAttempts).toEqual([1]);
+	const prior = execution({ capacityRetryAttempts: [1], pendingCapacityRetry: 3, notBefore: 60_000 });
+	expect(prior.pendingCapacityRetry).toBe(3);
 	const fresh = readyForFreshRun(prior, undefined);
 	expect(fresh.capacityRetryAttempts).toBeUndefined();
+	expect(fresh.pendingCapacityRetry).toBeUndefined();
 	expect(fresh.notBefore).toBeUndefined();
 	expect([fresh.state, fresh.runId, fresh.runAttempt, fresh.supersededRuns, fresh.artifacts]).toEqual([
 		'ready',

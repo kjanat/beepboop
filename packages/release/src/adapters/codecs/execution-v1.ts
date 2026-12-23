@@ -297,6 +297,7 @@ const executionFields = {
 	runCreatedAt: Schema.optional(Schema.Finite),
 	runAttempt: Schema.optional(Schema.Finite),
 	capacityRetryAttempts: Schema.optional(mutableArray(Schema.Finite)),
+	pendingCapacityRetry: Schema.optional(Schema.Finite),
 	github: Schema.optional(githubRunState),
 	attempts: Schema.Finite,
 	initiatedBy: Schema.optional(storedActor),

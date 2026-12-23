@@ -13,6 +13,7 @@ function withoutRun(execution: Execution): Execution {
 		runId: undefined,
 		runAttempt: undefined,
 		capacityRetryAttempts: undefined,
+		pendingCapacityRetry: undefined,
 		notBefore: undefined,
 		github: undefined,
 		workflowSha: undefined,

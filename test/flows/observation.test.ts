@@ -490,23 +490,32 @@ test.each([
 	},
 );
 
-test('an observed tag run carries its capacity retry history into the next attempt', async () => {
-	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'] } }");
-	await adopt(repository);
-	const branch = 'widget-v1.2.0';
-	repository.refs.set(`tags/${branch}`, world.github.head(repository));
-	const failed = { id: 9001, branch, event: 'push', conclusion: 'failure' };
-	await complete(repository, {
-		...failed,
-		attempt: 1,
-		jobs: [{ name: 'Build', status: 'completed', conclusion: 'cancelled', runner_id: 0, steps: [] }],
+for (const lostResponse of [false, true]) {
+	test(`an observed tag run confirms a capacity retry after a ${lostResponse ? 'lost' : 'successful'} response`, async () => {
+		if (lostResponse) {
+			world.network.serve('api.github.com', async request => {
+				const response = await world.github.handle(request);
+				return request.url.endsWith('/rerun-failed-jobs') ? Response.json({}, { status: 502 }) : response;
+			});
+		}
+		const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'] } }");
+		await adopt(repository);
+		const branch = 'widget-v1.2.0';
+		repository.refs.set(`tags/${branch}`, world.github.head(repository));
+		const failed = { id: 9001, branch, event: 'push', conclusion: 'failure' };
+		await complete(repository, {
+			...failed,
+			attempt: 1,
+			jobs: [{ name: 'Build', status: 'completed', conclusion: 'cancelled', runner_id: 0, steps: [] }],
+		});
+		await world.wait(60_000);
+		expect(world.github.run(repository, failed.id).attempt).toBe(2);
+		const now = Date.now();
+		const [second] = await complete(repository, { ...failed, attempt: 2 });
+		expect(second).toMatchObject({ state: 'running', capacityRetryAttempts: [1], notBefore: now + 120_000 });
+		expect(second?.pendingCapacityRetry).toBeUndefined();
 	});
-	await world.wait(60_000);
-	expect(world.github.run(repository, failed.id).attempt).toBe(2);
-	const now = Date.now();
-	const [second] = await complete(repository, { ...failed, attempt: 2 });
-	expect(second).toMatchObject({ state: 'running', capacityRetryAttempts: [1], notBefore: now + 120_000 });
-});
+}
 
 test('a re-run attempt records its own outcome', async () => {
 	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'] } }");

@@ -36,7 +36,13 @@ import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import type { Observation } from '@/release/adapters/do/keys.ts';
 import { manifestTargets } from '@/release/domain/cancellation.ts';
-import { createExecution, deriveExecution, inState, withPublications } from '@/release/domain/execution/execution.ts';
+import {
+	confirmCapacityRetry,
+	createExecution,
+	deriveExecution,
+	inState,
+	withPublications,
+} from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
@@ -206,7 +212,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							runId: run.id,
 							...(run.created_at ? { runCreatedAt: DateTime.toEpochMillis(run.created_at) } : {}),
 							runAttempt: run.run_attempt,
-							capacityRetryAttempts: existing?.capacityRetryAttempts,
+							capacityRetryAttempts: existing && confirmCapacityRetry(existing, run.run_attempt).capacityRetryAttempts,
 							refNamespace: tagged ? 'tags' : 'heads',
 							dependencies,
 						}, 'running');

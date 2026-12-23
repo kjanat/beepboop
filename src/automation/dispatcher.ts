@@ -30,8 +30,9 @@ import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { LedgerStore } from '@/publication/ledger/service.ts';
-import { released, runHolder } from '@/publication/ledger.ts';
+import { heldByEarlierAttempt, released, runHolder } from '@/publication/ledger.ts';
 import {
+	confirmCapacityRetry,
 	dependenciesReady,
 	dispatchingSince,
 	expectedRunTitle,
@@ -96,12 +97,21 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			const ledgers = yield* LedgerStore;
 			const planner = yield* AlarmPlanner;
 			const recheck = yield* PublicationRecheck;
-			const redispatch = Effect.fnUntraced(function*(
+			const deferCapacityRetry = Effect.fnUntraced(function*(execution: Execution, reason: string, retryAt = 0) {
+				const now = yield* Clock.currentTimeMillis;
+				const delay = initialCapacityDelay * 2 ** (execution.capacityRetryAttempts?.length ?? 0);
+				const notBefore = Math.max(now + delay, retryAt);
+				const due = DateTime.formatIso(DateTime.makeUnsafe(notBefore));
+				yield* executions.put(
+					inState({ ...execution, notBefore, reason: `${reason}. Retrying at ${due}.` }, 'running'),
+				);
+				yield* planner.requestReconcile(notBefore);
+			});
+			const requestRedispatch = Effect.fnUntraced(function*(
 				execution: Execution,
 				publications: Publication[],
 				cause: RedispatchCause,
 			) {
-				const clock = yield* Clock.Clock;
 				const token = yield* gateway.token(execution.repository, execution.repositoryId, {
 					contents: 'read',
 					actions: 'write',
@@ -113,7 +123,10 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				if (
 					cause.kind === 'automatic-retry'
 					&& (run?.run_attempt !== cause.attempt || run.status !== 'completed')
-				) return yield* wakeUp(sets, planner);
+				) {
+					yield* wakeUp(sets, planner);
+					return;
+				}
 				if (run && cause.kind === 'retry-requested' && execution.cancelledBy) {
 					// Cancellation and completion can cross. Use GitHub's current result
 					// before checking whether the ref still permits a new run.
@@ -128,7 +141,8 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						if (execution.releaseCancelledBy) yield* sets.resume(execution);
 						const prior = withoutReason({ ...execution, runAttempt: run.run_attempt });
 						yield* executions.put(settleRun(prior, classifyRun(run)));
-						return yield* wakeUp(sets, planner);
+						yield* wakeUp(sets, planner);
+						return;
 					}
 				}
 				const resumesCorrection = run !== null && (yield* commits.retryChangelog(execution, run, token));
@@ -159,17 +173,25 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					&& (resumesCorrection || run.head_sha === (execution.runHeadSha ?? execution.sourceSha)
 						|| execution.currentWorkflow)
 				) {
+					const capacity = cause.kind === 'automatic-retry' && execution.github?.kind === 'runner-unassigned';
+					// A lost response or interrupted commit must leave evidence of the POST
+					// and a deadline before another request can be sent.
+					if (capacity) {
+						execution = { ...execution, pendingCapacityRetry: run.run_attempt };
+						yield* deferCapacityRetry(execution, cause.failure);
+					}
 					yield* rerunFailedWorkflowRunJobs(gateway, execution.repository, run.id, token);
-					yield* executions.put(
-						redispatched(execution, publications, cause, {
-							kind: 'rerun-failed-jobs',
-							runAttempt: run.run_attempt,
-						}),
-					);
-				} else {
-					yield* executions.put(redispatched(execution, publications, cause, { kind: 'new-run' }));
+					return redispatched(capacity ? confirmCapacityRetry(execution) : execution, publications, cause, {
+						kind: 'rerun-failed-jobs',
+						runAttempt: run.run_attempt,
+					});
 				}
-				yield* planner.requestReconcile(clock.currentTimeMillisUnsafe());
+				return redispatched(execution, publications, cause, { kind: 'new-run' });
+			});
+			const commitRedispatch = Effect.fnUntraced(function*(next: Execution | undefined) {
+				if (!next) return;
+				yield* executions.put(next);
+				yield* planner.requestReconcile(yield* Clock.currentTimeMillis);
 			});
 			const retryable = Effect.fnUntraced(function*(
 				execution: Execution,
@@ -184,10 +206,13 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				const open = ledger.records.filter(record => record.required && !released(record));
 				if (!open.length) return false;
 				const holder = runHolder(run.id, run.run_attempt);
-				return open.every(record =>
-					(record.status.state === 'failed-retryable' && record.status.holder === holder)
-					|| (result.retry === 'runner-unassigned' && record.status.state === 'planned')
-				);
+				const capacity = result.retry === 'runner-unassigned';
+				return open.every(({ status }) => {
+					if (status.state === 'planned') return capacity;
+					if (status.state !== 'failed-retryable') return false;
+					// An unassigned attempt cannot claim the previous attempt's publication.
+					return status.holder === holder || (capacity && heldByEarlierAttempt(status.holder, run.id, run.run_attempt));
+				});
 			});
 			const dispatch = Effect.fnUntraced(function*(
 				execution: Execution,
@@ -210,6 +235,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						return yield* precondition('Run identity changed');
 					}
 					const runAttempt = run.run_attempt;
+					execution = confirmCapacityRetry(execution, runAttempt);
 					const capacityAttempts = execution.capacityRetryAttempts ?? [];
 					// GitHub can still return the completed attempt after accepting its rerun.
 					if (runAttempt < (execution.runAttempt ?? 0) || capacityAttempts.includes(runAttempt)) return;
@@ -248,33 +274,32 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 							? capacityAttempts.length < capacityRetries
 							: runAttempt - capacityAttempts.length <= automaticRetries;
 						if (settled.state === 'failed' && withinBudget && (yield* retryable(probed, run, result))) {
-							if (capacity && retryAt === undefined) {
-								const notBefore = clock.currentTimeMillisUnsafe() + initialCapacityDelay * 2 ** capacityAttempts.length;
-								const due = DateTime.formatIso(DateTime.makeUnsafe(notBefore));
-								yield* executions.put(inState({
-									...settled,
-									runAttempt,
-									notBefore,
-									reason: `${githubFailureReason(result)}. Retrying at ${due}.`,
-								}, 'running'));
-								return yield* planner.requestReconcile(notBefore);
-							}
-							const retried = yield* Effect.result(redispatch(
-								{
-									...probed,
-									runAttempt,
-									...(capacity
-										? { capacityRetryAttempts: [...capacityAttempts, runAttempt], notBefore: undefined }
-										: {}),
-								},
+							const failure = githubFailureReason(result);
+							const retry = { ...probed, github: result.observation, runAttempt };
+							if (capacity && retryAt === undefined) return yield* deferCapacityRetry(retry, failure);
+							const retried = yield* Effect.result(requestRedispatch(
+								retry,
 								reopened(probed.publications),
-								{ kind: 'automatic-retry', attempt: runAttempt, failure: githubFailureReason(result) },
+								{ kind: 'automatic-retry', attempt: runAttempt, failure },
 							));
-							if (retried._tag === 'Success') return;
-							if (retried.failure instanceof ChangelogRefusal) {
+							// A failed local commit must never overwrite a potentially accepted rerun with a terminal state.
+							if (retried._tag === 'Success') return yield* commitRedispatch(retried.success);
+							const error = retried.failure;
+							if (capacity && error.problem.code === 'upstream') {
+								const current = yield* executions.get(execution.id);
+								const rejection = error instanceof GitHubRejection;
+								const pending = !rejection && current.pendingCapacityRetry === runAttempt;
+								return yield* deferCapacityRetry(
+									{ ...retry, pendingCapacityRetry: pending ? runAttempt : undefined },
+									`${failure}. ${decodeError(error)}`,
+									rejection ? error.retryAt : undefined,
+								);
+							}
+							if (capacity || error instanceof ChangelogRefusal) {
 								settled = {
 									...settled,
-									reason: `${githubFailureReason(result)}. Automatic retry blocked. ${decodeError(retried.failure)}`,
+									pendingCapacityRetry: undefined,
+									reason: `${failure}. Automatic retry blocked. ${decodeError(error)}`,
 								};
 							}
 						}
@@ -402,7 +427,8 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 							})
 						),
 					),
-				redispatch,
+				redispatch: (execution, publications, cause) =>
+					requestRedispatch(execution, publications, cause).pipe(Effect.flatMap(commitRedispatch)),
 			});
 		}),
 	);

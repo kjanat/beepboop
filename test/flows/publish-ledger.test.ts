@@ -54,7 +54,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
-import { ledgerSchema } from '@/publication/ledger.ts';
+import { heldByEarlierAttempt, ledgerSchema } from '@/publication/ledger.ts';
 import { pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 import type { Command, Runner } from '@/publication/runner/publish.ts';
 import { command, publicRepository, publishPackages, RunnerFailure, requireAll } from '@/publication/runner/publish.ts';
@@ -618,6 +618,28 @@ test('three publication retries remain available after a runner capacity retry',
 	expect(state.commands.filter(entry => entry.command === 'publish lint-core')).toHaveLength(4);
 }, 60_000);
 
+test('prior publication holders exclude other runs, later attempts and malformed identities', () => {
+	expect(heldByEarlierAttempt('123:1', 123, 2)).toBe(true);
+	for (const holder of ['1234:1', '123:3', '123:2', '123:0', '123:1:2', '123:01']) {
+		expect(heldByEarlierAttempt(holder, 123, 2)).toBe(false);
+	}
+});
+
+test('only runner shortages can reuse a prior publication failure from the same run', async () => {
+	const { repository, begun } = await released({ main: [core] });
+	const { execution, identity } = started(begun, 'main');
+	await publishing(identity, execution.id, { commands: [], outcomes: { 'lint-core': ['fail'] } });
+	expect((await failRun(repository, identity, execution.id)).slice(0, 2)).toEqual([2, 'running']);
+	const run = world.github.run(repository, identity.runId);
+	for (const minutes of [1, 2]) {
+		const attempt = run.attempt;
+		expect((await failRun(repository, identity, execution.id, strandedJobs)).slice(0, 2)).toEqual([attempt, 'running']);
+		await world.wait(minutes * 60_000);
+		expect(run.attempt).toBe(attempt + 1);
+	}
+	expect((await failRun(repository, identity, execution.id)).slice(0, 2)).toEqual([4, 'failed']);
+}, 60_000);
+
 test('a run with a failed job outside the publish job is never retried automatically', async () => {
 	const { repository, begun } = await released({ main: [core] });
 	const { execution, identity } = started(begun, 'main');
@@ -649,6 +671,81 @@ test('unassigned jobs back off for six retries and duplicate observations preser
 	}
 	expect((await failRun(repository, identity, execution.id, strandedJobs)).slice(0, 2)).toEqual([7, 'failed']);
 	expect(repository.runs).toHaveLength(1);
+}, 60_000);
+
+test('a transient rerun failure leaves the same capacity retry scheduled until GitHub accepts it', async () => {
+	const { repository, begun } = await released({ main: [core] });
+	const { execution, identity } = started(begun, 'main');
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	let intent: unknown;
+	let requests = 0;
+	world.network.serve('api.github.com', async request => {
+		if (request.url.endsWith('/rerun-failed-jobs') && ++requests === 1) {
+			intent = await storage.get(`execution:${execution.id}`);
+			return Response.json({ message: 'Unavailable' }, { status: 503 });
+		}
+		return world.github.handle(request);
+	});
+	const due = Date.now() + 120_000;
+	await failRun(repository, identity, execution.id, strandedJobs);
+	await world.wait(due - Date.now() - 1);
+	expect(intent).toMatchObject({ pendingCapacityRetry: 1, state: 'running' });
+	const pending = await executionOf(repository, execution.id);
+	expect(pending).toMatchObject({ state: 'running', pendingCapacityRetry: 1, notBefore: due });
+	expect(pending.reason).toContain('503');
+	expect(pending.capacityRetryAttempts).toBeUndefined();
+	expect(requests).toBe(1);
+	await world.wait(1);
+	expect(requests).toBe(2);
+	const accepted = await executionOf(repository, execution.id);
+	expect(accepted.capacityRetryAttempts).toEqual([1]);
+	expect(accepted.pendingCapacityRetry).toBeUndefined();
+}, 60_000);
+
+test('a newer attempt confirms a timed-out capacity retry exactly once', async () => {
+	const { repository, begun } = await released({ main: [core] });
+	const { execution, identity } = started(begun, 'main');
+	let requests = 0;
+	world.network.serve('api.github.com', async request => {
+		const response = await world.github.handle(request);
+		if (request.url.endsWith('/rerun-failed-jobs') && ++requests === 1) {
+			return Response.json({ message: 'Timed out' }, { status: 408 });
+		}
+		return response;
+	});
+	await failRun(repository, identity, execution.id, strandedJobs);
+	await world.wait(60_000);
+	expect(world.github.run(repository, identity.runId).attempt).toBe(2);
+	const due = Date.now() + 120_000;
+	await failRun(repository, identity, execution.id, strandedJobs);
+	const pending = await executionOf(repository, execution.id);
+	expect(pending).toMatchObject({ state: 'running', runAttempt: 2, capacityRetryAttempts: [1], notBefore: due });
+	expect(pending.pendingCapacityRetry).toBeUndefined();
+	await world.wait(due - Date.now() - 1);
+	expect(requests).toBe(1);
+	await world.wait(1);
+	expect((await executionOf(repository, execution.id)).capacityRetryAttempts).toEqual([1, 2]);
+}, 60_000);
+
+test('a rejected capacity retry clears its intent and stops automatic retries', async () => {
+	const { repository, begun } = await released({ main: [core] });
+	const { execution, identity } = started(begun, 'main');
+	let requests = 0;
+	world.network.serve('api.github.com', request => {
+		if (request.url.endsWith('/rerun-failed-jobs')) {
+			requests++;
+			return Response.json({ message: 'Not eligible' }, { status: 422 });
+		}
+		return world.github.handle(request);
+	});
+	await failRun(repository, identity, execution.id, strandedJobs);
+	await world.wait(180_000);
+	const failed = await executionOf(repository, execution.id);
+	expect(failed.state).toBe('failed');
+	expect(failed.reason).toContain('422');
+	expect(failed.pendingCapacityRetry).toBeUndefined();
+	expect(failed.capacityRetryAttempts).toBeUndefined();
+	expect(requests).toBe(1);
 }, 60_000);
 
 test('a manual rerun during runner backoff supersedes the scheduled retry', async () => {
