@@ -253,8 +253,8 @@ function editSource(gateway: RepositoryGateway, name: string, token: string, roo
 }
 
 // A legacy managed plan has no byteExact marker. Only repair the precise
-// decoding difference that the immutable source object proves. Save both
-// corrected strings so later release-set verification uses the same bytes.
+// decoding difference that the immutable source proves. The reviewed output
+// remains authoritative, including whether it contains a BOM.
 export const restoreManagedSources = Effect.fnUntraced(function*(
 	gateway: RepositoryGateway,
 	name: string,
@@ -280,7 +280,7 @@ export const restoreManagedSources = Effect.fnUntraced(function*(
 		}
 		const before = `\uFEFF${edit.before}`;
 		if (entry.sha !== digestText(before)) return yield* precondition(`File changed: ${edit.path}`);
-		edits.push({ ...edit, before, after: `\uFEFF${edit.after}` });
+		edits.push({ ...edit, before });
 	}
 	return { ...preparation, byteExact: true, plan: { ...plan, edits } };
 });

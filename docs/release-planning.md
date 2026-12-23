@@ -267,8 +267,10 @@ A snapshot can read up to 8 MiB of files larger than 1 MiB in total.
 For large text files used only by anchored, line-local rules like the one above,
 the Worker scans blocks and retains a window around the changes. If the result
 changes length, Git needs that length before hashing, so the Worker streams the
-pinned blob a second time. Other patterns, lines exceeding the 16 KiB block
-and edits beyond the 64 KiB window use the bounded whole-document editor.
+pinned blob a second time. The scanner counts UTF-16 code
+units, as JavaScript strings do. It falls back to the bounded whole-document
+editor for other patterns, lines that do not fit a 16,384-unit block, or
+changes spanning more than the 65,536-unit window.
 
 For files of at least 32 KiB, the plan records a UTF-8 byte offset, removal
 length, original size and both Git blob IDs. Small replacements stay inline.
