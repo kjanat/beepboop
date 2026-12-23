@@ -596,23 +596,25 @@ async function failRun(
 	return [run.attempt, after.state, after.reason];
 }
 
-test('Beepboop re-runs the failed jobs while the ledger retries a package, for three attempts', async () => {
+const strandedJobs = [
+	{ name: 'Build', status: 'completed' as const, conclusion: 'success', runner_id: 7, steps: [{}] },
+	{ name: 'Test (macos-latest)', status: 'completed' as const, conclusion: 'cancelled', runner_id: 0, steps: [] },
+	{ name: 'Publish', status: 'completed' as const, conclusion: 'skipped', runner_id: null, steps: [] },
+];
+
+test('three publication retries remain available after a runner capacity retry', async () => {
 	const { repository, begun } = await released({ main: [core, cli] });
 	const { execution, identity } = started(begun, 'main');
+	await failRun(repository, identity, execution.id, strandedJobs);
+	await world.wait(60_000);
 	const state: Cargo = { commands: [], outcomes: { 'lint-core': ['fail', 'fail', 'fail', 'fail'] } };
-	const seen: unknown[] = [];
-	for (let attempt = 1; attempt <= 4; attempt++) {
+	for (let attempt = 2; attempt <= 5; attempt++) {
 		const current = { ...identity, attempt };
-		if (attempt > 1) await begin(world, current, execution.id, 'main', 'release');
+		await begin(world, current, execution.id, 'main', 'release');
 		await publishing(current, execution.id, state);
-		seen.push(await failRun(repository, current, execution.id));
+		const result = await failRun(repository, current, execution.id);
+		expect(result.slice(0, 2)).toEqual(attempt < 5 ? [attempt + 1, 'running'] : [5, 'failed']);
 	}
-	expect(seen.map(entry => Array.isArray(entry) ? entry.slice(0, 2) : entry)).toEqual([
-		[2, 'running'],
-		[3, 'running'],
-		[4, 'running'],
-		[4, 'failed'],
-	]);
 	expect(state.commands.filter(entry => entry.command === 'publish lint-core')).toHaveLength(4);
 }, 60_000);
 
@@ -624,16 +626,48 @@ test('a run with a failed job outside the publish job is never retried automatic
 	expect((await failRun(repository, identity, execution.id, jobs)).slice(0, 2)).toEqual([1, 'failed']);
 }, 60_000);
 
-const strandedJobs = [
-	{ name: 'Build', status: 'completed' as const, conclusion: 'success', runner_id: 7, steps: [{}] },
-	{ name: 'Test (macos-latest)', status: 'completed' as const, conclusion: 'cancelled', runner_id: 0, steps: [] },
-	{ name: 'Publish', status: 'completed' as const, conclusion: 'skipped', runner_id: null, steps: [] },
-];
-
-test('a job that never got a runner is retried automatically although the publish job never ran', async () => {
+test('unassigned jobs back off for six retries and duplicate observations preserve the deadline', async () => {
 	const { repository, begun } = await released({ main: [core] });
 	const { execution, identity } = started(begun, 'main');
-	expect((await failRun(repository, identity, execution.id, strandedJobs)).slice(0, 2)).toEqual([2, 'running']);
+	const run = world.github.run(repository, identity.runId);
+	for (const minutes of [1, 2, 4, 8, 16, 32]) {
+		const attempt = run.attempt;
+		const due = Date.now() + minutes * 60_000;
+		await failRun(repository, identity, execution.id, strandedJobs);
+		expect(await executionOf(repository, execution.id)).toMatchObject({
+			state: 'running',
+			runId: run.id,
+			runAttempt: attempt,
+			notBefore: due,
+		});
+		world.advance(due - Date.now() - 1);
+		await world.coordinator(repository).observeRun(repository.id, run.id);
+		await world.wait(0);
+		expect(run.attempt).toBe(attempt);
+		await world.wait(1);
+		expect(run.attempt).toBe(attempt + 1);
+	}
+	expect((await failRun(repository, identity, execution.id, strandedJobs)).slice(0, 2)).toEqual([7, 'failed']);
+	expect(repository.runs).toHaveLength(1);
+}, 60_000);
+
+test('a manual rerun during runner backoff supersedes the scheduled retry', async () => {
+	const { repository, begun } = await released({ main: [core] });
+	const { execution, identity } = started(begun, 'main');
+	const run = world.github.run(repository, identity.runId);
+	await failRun(repository, identity, execution.id, strandedJobs);
+	expect(run.attempt).toBe(1);
+	await expect(begin(world, identity, execution.id, 'main', 'release')).rejects.toThrow('Stale run attempt');
+
+	run.attempt = 2;
+	run.status = 'in_progress';
+	run.conclusion = null;
+	await world.workflowRun(repository, run, null, 'workflow_dispatch', 'in_progress');
+	await world.wait(61_000);
+	expect(run.attempt).toBe(2);
+	const current = await executionOf(repository, execution.id);
+	expect(current).toMatchObject({ state: 'running', runId: run.id, runAttempt: 2 });
+	expect(current.notBefore).toBeUndefined();
 }, 60_000);
 
 test('a job that failed on a runner is never retried automatically while the publish job never ran', async () => {

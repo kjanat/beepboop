@@ -206,6 +206,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							runId: run.id,
 							...(run.created_at ? { runCreatedAt: DateTime.toEpochMillis(run.created_at) } : {}),
 							runAttempt: run.run_attempt,
+							capacityRetryAttempts: existing?.capacityRetryAttempts,
 							refNamespace: tagged ? 'tags' : 'heads',
 							dependencies,
 						}, 'running');

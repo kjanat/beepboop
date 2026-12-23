@@ -185,6 +185,8 @@ export interface ExecutionCommonFields {
 	runId?: number;
 	runCreatedAt?: number;
 	runAttempt?: number;
+	/** Attempts of this GitHub run retried because no runner was assigned. */
+	capacityRetryAttempts?: number[];
 	github?: GitHubRunState;
 	attempts: number;
 	initiatedBy?: Actor;

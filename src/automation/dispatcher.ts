@@ -1,4 +1,4 @@
-import { Clock, Context, Effect, Layer } from 'effect';
+import { Clock, Context, DateTime, Effect, Layer } from 'effect';
 import { GitHubReleases } from '@/automation/github-releases.ts';
 import { PublicationRecheck } from '@/automation/publication-recheck.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
@@ -51,6 +51,8 @@ import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
 const automaticRetries = 3;
+const capacityRetries = 6;
+const initialCapacityDelay = 60_000;
 
 class ChangelogRefusal extends DomainError {
 	constructor(reason: string) {
@@ -107,6 +109,11 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				const run = execution.runId
 					? yield* readWorkflowRunById(gateway, execution.repository, execution.runId, token)
 					: null;
+				// A newer attempt can start between observing the failure and requesting the rerun.
+				if (
+					cause.kind === 'automatic-retry'
+					&& (run?.run_attempt !== cause.attempt || run.status !== 'completed')
+				) return yield* wakeUp(sets, planner);
 				if (run && cause.kind === 'retry-requested' && execution.cancelledBy) {
 					// Cancellation and completion can cross. Use GitHub's current result
 					// before checking whether the ref still permits a new run.
@@ -203,6 +210,15 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						return yield* precondition('Run identity changed');
 					}
 					const runAttempt = run.run_attempt;
+					const capacityAttempts = execution.capacityRetryAttempts ?? [];
+					// GitHub can still return the completed attempt after accepting its rerun.
+					if (runAttempt < (execution.runAttempt ?? 0) || capacityAttempts.includes(runAttempt)) return;
+					const retryAt = execution.github?.kind === 'runner-unassigned' && execution.runAttempt === runAttempt
+						? execution.notBefore
+						: undefined;
+					if (retryAt !== undefined && retryAt > clock.currentTimeMillisUnsafe()) {
+						return yield* planner.requestReconcile(retryAt);
+					}
 					if (
 						run.status === 'completed' && execution.state === 'uncertain' && !execution.github
 						&& runAttempt <= (execution.runAttempt ?? 0)
@@ -227,12 +243,30 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 							return;
 						}
 						let settled = settleRun(probed, result);
-						if (
-							settled.state === 'failed' && runAttempt <= automaticRetries
-							&& (yield* retryable(probed, run, result))
-						) {
+						const capacity = result.retry === 'runner-unassigned';
+						const withinBudget = capacity
+							? capacityAttempts.length < capacityRetries
+							: runAttempt - capacityAttempts.length <= automaticRetries;
+						if (settled.state === 'failed' && withinBudget && (yield* retryable(probed, run, result))) {
+							if (capacity && retryAt === undefined) {
+								const notBefore = clock.currentTimeMillisUnsafe() + initialCapacityDelay * 2 ** capacityAttempts.length;
+								const due = DateTime.formatIso(DateTime.makeUnsafe(notBefore));
+								yield* executions.put(inState({
+									...settled,
+									runAttempt,
+									notBefore,
+									reason: `${githubFailureReason(result)}. Retrying at ${due}.`,
+								}, 'running'));
+								return yield* planner.requestReconcile(notBefore);
+							}
 							const retried = yield* Effect.result(redispatch(
-								{ ...probed, runAttempt },
+								{
+									...probed,
+									runAttempt,
+									...(capacity
+										? { capacityRetryAttempts: [...capacityAttempts, runAttempt], notBefore: undefined }
+										: {}),
+								},
 								reopened(probed.publications),
 								{ kind: 'automatic-retry', attempt: runAttempt, failure: githubFailureReason(result) },
 							));

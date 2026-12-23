@@ -12,6 +12,8 @@ function withoutRun(execution: Execution): Execution {
 		supersededRuns: [...(execution.supersededRuns ?? []), ...(execution.runId ? [execution.runId] : [])],
 		runId: undefined,
 		runAttempt: undefined,
+		capacityRetryAttempts: undefined,
+		notBefore: undefined,
 		github: undefined,
 		workflowSha: undefined,
 		runHeadSha: undefined,

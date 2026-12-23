@@ -289,6 +289,8 @@ export function settle(execution: Execution, runSucceeded: boolean): ExecutionIn
 export function settleRun(execution: Execution, result: RunOutcome): Execution {
 	const prior = execution.github && githubRunLabel(execution.github);
 	const { reason: priorReason, ...observed } = { ...execution, github: result.observation };
+	// A newer attempt may have started outside Beepboop during the capacity delay.
+	if (execution.github?.kind === 'runner-unassigned') delete observed.notBefore;
 	const kept = prior && priorReason?.startsWith(prior) ? undefined : priorReason;
 	const next: Execution = { ...observed, ...(kept === undefined ? {} : { reason: kept }) };
 	if (!result.observation.completed) {
