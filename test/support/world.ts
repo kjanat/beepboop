@@ -5,6 +5,7 @@ import { deferBackground, drainBackground, executionContext, MemoryStorage } fro
 import type { Repository } from '@root/test/support/github.ts';
 import { appId, FakeGitHub, ownerId } from '@root/test/support/github.ts';
 import { Network } from '@root/test/support/network.ts';
+import { TestPreparationBucket } from '@root/test/support/preparation-bucket.ts';
 import { FakeNotificationQueue } from '@root/test/support/queues.ts';
 import { FakeNpm } from '@root/test/support/registries.ts';
 import { FakeNamespace } from '@root/test/support/rpc.ts';
@@ -67,7 +68,7 @@ export interface FakeWorkflowRunIdentity {
 }
 
 export type Environment =
-	& Omit<Cloudflare.Env, 'DB' | 'SIGNER' | 'NOTIFICATION_QUEUE'>
+	& Omit<Cloudflare.Env, 'DB' | 'SIGNER' | 'NOTIFICATION_QUEUE' | 'PREPARATION_ARTIFACTS'>
 	& AutomationBindings
 	& CoordinatorBindings;
 
@@ -76,6 +77,7 @@ export class World {
 	readonly github = new FakeGitHub();
 	readonly npm = new FakeNpm();
 	readonly db = new TestD1();
+	readonly artifacts = new TestPreparationBucket();
 	readonly notificationQueue = new FakeNotificationQueue();
 	readonly releaseWorkflow: FakeWorkflow<ReleaseSetWorkflowParams>;
 	readonly coordinators: FakeNamespace<AutomationCoordinator>;
@@ -97,6 +99,7 @@ export class World {
 		);
 		this.env = {
 			DB: this.db,
+			PREPARATION_ARTIFACTS: this.artifacts,
 			AUTOMATION: this.coordinators,
 			PUBLISH_BUDGET: this.budgets,
 			RELEASE_WORKFLOW: this.releaseWorkflow,

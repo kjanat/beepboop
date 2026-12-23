@@ -21,7 +21,15 @@ export interface HookReference {
 	path: string;
 	ref: string;
 }
+/** A version-only path whose bytes can be verified without retaining the whole source. */
+export interface VersionBlob {
+	readonly oid: string;
+	readonly size: number;
+	scan(consume: (chunk: Uint8Array) => Effect.Effect<void, DomainError>): Effect.Effect<void, DomainError>;
+	readonly read: Effect.Effect<string, DomainError>;
+}
 export interface Snapshot {
+	versionBlobs?: ReadonlyMap<string, VersionBlob>;
 	repository: { id: number; name: string; defaultBranch: string };
 	sha: string;
 	files: Record<string, string>;

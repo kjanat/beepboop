@@ -116,7 +116,7 @@ export function planReleaseSet(
 			for (const edit of plan.edits) files[edit.path] = edit.after;
 			for (const diagnostic of plan.diagnostics) diagnostics.add(diagnostic);
 		}
-		yield* applyVersionFiles(
+		const streamed = yield* applyVersionFiles(
 			snapshot,
 			files,
 			versionFiles,
@@ -126,6 +126,10 @@ export function planReleaseSet(
 			snapshot.files,
 			Object.entries(files).sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0),
 		);
+		if (streamed.length) {
+			edits.push(...streamed);
+			edits.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+		}
 		const candidates = Object.keys(snapshot.files).filter(isLockfile);
 		const { lockfiles, lockfilePreparation } = yield* planLocks(
 			snapshot,
@@ -145,7 +149,7 @@ export function planReleaseSet(
 		return {
 			_tag: 'ReleaseSet',
 			lockfiles,
-			...(yield* snapshotBudget(snapshot.files, edits)),
+			...(yield* snapshotBudget(snapshot.files, edits, snapshot.versionBlobs)),
 			sourceSha: snapshot.sha,
 			groups: [...groups.values()].sort((a, b) => a.id.localeCompare(b.id)),
 			operations: order,

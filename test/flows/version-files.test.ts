@@ -1,7 +1,9 @@
 import { expect, spyOn, test } from 'bun:test';
 import { RE2 } from '@kjanat/re2-wasm';
+import { TestPreparationBucket } from '@root/test/support/preparation-bucket.ts';
 import { Cause, Effect, Exit, Result } from 'effect';
 import { TestClock } from 'effect/testing';
+import { preparationArtifacts } from '@/automation/preparation-artifacts.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
@@ -13,7 +15,7 @@ import { re2Pattern, versionFileSchema } from '@/domain/version-files.ts';
 import { decodeSync, encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1, executionSchema } from '@/release/adapters/codecs/execution-v1.ts';
 import { preparationCheckpoint } from '@/release/domain/execution/execution.ts';
-import { freezeEdits } from '@/release/domain/freeze-edits.ts';
+import { freezeEdits, reviewEdits } from '@/release/domain/freeze-edits.ts';
 import { planIdentity } from '@/release/domain/identity-keys.ts';
 import { createReleasePreparation } from '@/release/domain/managed.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
@@ -670,7 +672,7 @@ test('unexpected scanner exceptions remain defects and leave the file unchanged'
 		const scanner = spyOn(RE2.prototype, 'exec').mockImplementation(() => {
 			throw bug;
 		});
-		let exit: Exit.Exit<void, unknown>;
+		let exit: Exit.Exit<unknown, unknown>;
 		try {
 			exit = Effect.runSyncExit(effect);
 		} finally {
@@ -862,6 +864,28 @@ test('a large version file survives managed preview, storage, and a pending Git 
 	expect(() => expandEdit(edit, before + ' ')).toThrow('changed since planning');
 	const splice = edit.splice;
 	expect(() => expandEdit({ ...edit, splice: { ...splice, insert: '11' } }, before)).toThrow('output mismatch');
+	const bucket = new TestPreparationBucket();
+	const wide = { ...plan, edits: [{ path, before, after: 'start' + after + 'end' }] };
+	const id = await Effect.runPromise(planIdentity(wide, ready));
+	const review = await Effect.runPromise(reviewEdits(wide.edits));
+	expect(JSON.stringify(review).length).toBeLessThan(4096);
+	expect(review[0]?.splice?.artifact).toBeDefined();
+	expect(review[0]?.after.startsWith('start')).toBe(true);
+	expect(review[0]?.after.endsWith('end')).toBe(true);
+	const managed = await Effect.runPromise(
+		createReleasePreparation(
+			ready,
+			defaultStreamName,
+			wide,
+			undefined,
+			executionId => preparationArtifacts(bucket, ready.id, executionId).put,
+		),
+	);
+	const saved = managed.preparation?.plan;
+	if (!saved) throw new Error('Missing saved plan');
+	expect(saved.edits[0]?.splice).toEqual(review[0]?.splice);
+	expect(bucket.objects.size).toBe(1);
+	expect(await Effect.runPromise(planIdentity(saved, ready))).toBe(id);
 });
 
 test('compact edits retain complete UTF-8 characters and bound widely separated changes', async () => {
@@ -871,9 +895,14 @@ test('compact edits retain complete UTF-8 characters and bound widely separated 
 	expect(edit.splice?.insert).toBe('ê');
 	expect(expandEdit(edit, before).after).toBe(after);
 	const middle = 'a'.repeat(524288);
-	await expect(
-		Effect.runPromise(freezeEdits([{ path: 'VERSION', before: 'a' + middle + 'a', after: 'b' + middle + 'b' }])),
-	).rejects.toThrow('512 KiB');
+	const changes = [{ path: 'VERSION', before: 'a' + middle + 'a', after: 'b' + middle + 'b' }];
+	const bucket = new TestPreparationBucket();
+	const store = preparationArtifacts(bucket, 123, 'execution');
+	const frozen = await Effect.runPromise(freezeEdits(changes, undefined, store.put));
+	expect(JSON.stringify(frozen).length).toBeLessThan(512);
+	const artifact = frozen[0]?.splice?.artifact;
+	if (!artifact) throw new Error('Expected an external replacement');
+	expect((await Effect.runPromise(store.text(artifact))) === changes[0]?.after).toBe(true);
 });
 
 test('large-file budget counts final bytes once per path, including unchanged snapshot files', async () => {
@@ -894,4 +923,9 @@ test('large-file budget counts final bytes once per path, including unchanged sn
 	const edit = compactEdit({ path: '0', before, after: before + 'x' });
 	const four = Array.from({ length: 4 }, (_, i) => ({ ...edit, path: String(i) }));
 	await expect(Effect.runPromise(freezeEdits(four))).rejects.toThrow('8 MiB');
+});
+
+test('enforce the aggregate artifact budget even when every file is at the inline file limit', async () => {
+	const edits = Array.from({ length: 9 }, (_, i) => ({ path: String(i), before: 'a', after: 'b'.repeat(1_048_576) }));
+	await expect(Effect.runPromise(freezeEdits(edits))).rejects.toThrow('artifacts exceed 8 MiB');
 });

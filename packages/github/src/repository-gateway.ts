@@ -4,11 +4,11 @@ import { listRefs } from '@kjanat/effect-octokit/refs';
 import { Effect, Exit } from 'effect';
 import type { GraphQL } from 'effect/graphql';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
+import type { ArtifactRef } from '@/domain/edit-splice.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { upstream } from '@/domain/problems/domain-error.ts';
+import { DomainError, upstream } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
@@ -38,6 +38,7 @@ import {
 	readEndpoint,
 	restBlob,
 	restRepository,
+	scanBlob,
 } from '@/github/transport.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
@@ -64,6 +65,7 @@ export class RepositoryGateway {
 		edits: Edit[],
 		message: string,
 		author: string,
+		read?: (ref: ArtifactRef) => Effect.Effect<Uint8Array, DomainError>,
 	): Effect.Effect<
 		{ head: string; push: (ref: string, oldOid: string) => Effect.Effect<void, DomainError> },
 		DomainError
@@ -80,13 +82,14 @@ export class RepositoryGateway {
 					author,
 					signal,
 					fetchImpl,
+					readArtifact: read ? ref => Effect.runPromise(read(ref), { signal }) : undefined,
 				}),
-			catch: error => packFailure(error, token),
+			catch: error => error instanceof DomainError ? error : packFailure(error, token),
 		}).pipe(Effect.map(pack => ({
 			head: pack.head,
 			push: (ref: string, oldOid: string) => Effect.tryPromise({
 				try: signal => pack.push(ref, oldOid, signal),
-				catch: error => packFailure(error, token),
+				catch: error => error instanceof DomainError ? error : packFailure(error, token),
 			}),
 		})));
 	}
@@ -105,6 +108,16 @@ export class RepositoryGateway {
 					: Effect.void
 			),
 		);
+	}
+	scanBlob(
+		token: string,
+		name: string,
+		oid: string,
+		size: number,
+		consume: (chunk: Uint8Array) => Effect.Effect<void, DomainError>,
+	): Effect.Effect<void, DomainError> {
+		const scan = this.api.scanBlob ?? scanBlob(this.transport);
+		return this.authenticated(token, scan(token, name, oid, size, consume));
 	}
 	rawBlob(token: string, name: string, oid: string, size: number): Effect.Effect<string, DomainError> {
 		const read = this.api.rawBlob ?? restBlob(this.transport);

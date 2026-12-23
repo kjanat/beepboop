@@ -260,24 +260,33 @@ its minor version as an integer.
 }
 ```
 
-Beepboop reads files over 1 MiB by immutable Git blob ID and verifies their
-size, UTF-8 encoding and contents. Each source and result can be up to 4 MiB.
+Beepboop reads large files by immutable Git blob ID and checks their size,
+UTF-8 encoding and Git identity. Each source and result can be up to 4 MiB.
 A snapshot can read up to 8 MiB of files larger than 1 MiB in total.
 
-For sources of at least 32 KiB, the plan records a UTF-8 byte offset, removal
-length, replacement text, original size and both Git blob IDs. The source commit
-pins the original tree and modes. The CLI shows an excerpt around the replacement.
-The planner still reads the source to apply version rules. It keeps one contiguous
-replacement per file, so widely separated changes can include unchanged text.
-Each serialized edit list must fit in 512 KiB, leaving room for the original
-plan, submitted lockfile edits and other execution state in a single row.
+For large text files used only by anchored, line-local rules like the one above,
+the Worker scans blocks and retains a window around the changes. If the result
+changes length, Git needs that length before hashing, so the Worker streams the
+pinned blob a second time. Other patterns, lines exceeding the 16 KiB block
+and edits beyond the 64 KiB window use the bounded whole-document editor.
+
+For files of at least 32 KiB, the plan records a UTF-8 byte offset, removal
+length, original size and both Git blob IDs. Small replacements stay inline.
+Replacements of at least 32 KiB, or smaller ones that would overflow the
+512 KiB edit list, go into [private R2 storage](deployment.md#retain-preparation-artifacts)
+when preparation starts. The journal records the size and SHA-256 digest.
+The source commit pins the original blobs and file modes. Preview shows an
+excerpt without creating R2 or Git objects.
 
 With `prepare.strategy` set to `managed`, an optional workflow can use
-`actions/prepare` in `apply` mode, refresh lockfiles, then run `submit`. Apply
-verifies the checked-out source and reconstructed output. Submit hashes the
-actual file with Git and reports its ID. Beepboop writes only the reviewed edit.
-Only lockfiles selected for regeneration may supply a new replacement, which
-Beepboop verifies against the pinned source. The 1 MiB request limit still applies.
+`actions/prepare` in `apply` mode, refresh lockfiles, then run `submit`. The
+action stages the changes on disk and verifies the source and result before
+replacing checkout files. Submit reports Git IDs for planned splices. Only
+lockfiles selected for regeneration may supply their own changes. The action
+compares them on disk and streams large replacements to R2 through the Worker
+using the workflow identity and execution ID. The Worker verifies uploaded
+bytes before accepting the submission. Each edit list may reference up to
+8 MiB of artifacts. The JSON request limit remains 1 MiB.
 
 Version PRs with compact edits use [Ply](https://github.com/ivarvong/ply/tree/19912563f540228593df0c489082e5e2508e21e4)
 to send a thin pack with blob and tree deltas. Bun pins the MIT-licensed source
@@ -289,7 +298,8 @@ The push uses the expected ref and a checkpointed commit ID. A retry checks the
 remote ref first, rebuilds an absent commit deterministically and refuses a
 different branch head. Smart HTTP commits are unsigned. Direct version commits
 and PR branches requiring signatures use GitHub's commit API instead, which
-requires materializing the replacement content.
+requires materializing one result at a time. The Worker verifies each uploaded
+blob ID and sends the tree endpoint only the IDs for these large files.
 
 ## Durable release coordination
 

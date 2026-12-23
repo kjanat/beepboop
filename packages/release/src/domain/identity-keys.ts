@@ -41,7 +41,7 @@ import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionTriggerKey, sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, ReleasePlan } from '@/release/domain/execution/types.ts';
-import { freezeEdits } from '@/release/domain/freeze-edits.ts';
+import { stageEdits } from '@/release/domain/freeze-edits.ts';
 import { alreadyPrepared } from '@/release/domain/planning/editors.ts';
 import type { PlannedOperation, ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
@@ -282,8 +282,8 @@ export function planIdentity(
 			diagnostics,
 		}
 		: { ...fields, operations: identifiedReleaseSetOperations(fields.operations, operations), diagnostics };
-	return freezeEdits(plan.edits, plan.largeFiles).pipe(
-		Effect.flatMap(edits => fromPromise(() =>
+	return stageEdits(plan.edits, plan.largeFiles).pipe(
+		Effect.flatMap(({ edits }) => fromPromise(() =>
 			sha256Hex(JSON.stringify({
 				plan: { ...identifiedPlan, edits },
 				configuration: configuration && identifiedConfigurationEncoding(configuration),

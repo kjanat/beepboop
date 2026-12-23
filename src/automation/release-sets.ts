@@ -3,7 +3,7 @@ import { preparedSnapshot } from '@/automation/preparation-pull-requests.ts';
 import { ReleaseSetWorkflowLauncher } from '@/automation/release-set-workflow-launcher.ts';
 import { Automation } from '@/automation/service.ts';
 import { recoveryActionLabels } from '@/contract/views.ts';
-import { matchesOutput } from '@/domain/compact-edit.ts';
+import { matchesSnapshotOutput } from '@/domain/compact-edit.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import { matchesPackage } from '@/domain/package-identity.ts';
@@ -191,10 +191,10 @@ export class ReleaseSets extends Context.Service<ReleaseSets, {
 						preparation.repositoryId,
 						result,
 						revision,
-						(generated ?? prepared.plan.edits).map(edit => edit.path),
+						generated ?? prepared.plan.edits,
 					);
 					for (const edit of generated ?? []) {
-						if (!matchesOutput(edit, snapshot.files[edit.path])) {
+						if (!matchesSnapshotOutput(edit, snapshot)) {
 							return yield* precondition(`Generated preparation file changed: ${edit.path}`);
 						}
 					}

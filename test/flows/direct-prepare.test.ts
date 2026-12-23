@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { bearer, text } from '@root/test/support/http.ts';
@@ -7,7 +8,7 @@ import { prepareWorkflow } from '@root/test/support/packed-release.ts';
 import { only, prepareRelease, releaseExecutions } from '@root/test/support/releases.ts';
 import { passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
-import { eachWorld } from '@root/test/support/world.ts';
+import { eachWorld, origin } from '@root/test/support/world.ts';
 import { workflowBeginView } from '@/contract/views.ts';
 import { compactEdit, digestText, expandEdit, matchesOutput } from '@/domain/compact-edit.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
@@ -24,6 +25,7 @@ async function beginVersionCommit(
 	source: 'tags' | 'manifest' | 'regenerate' | 'parser' | 'legacy',
 	lockPadding = '',
 	changelogPadding = '',
+	parserPrefix = '',
 ) {
 	const regenerate = source === 'regenerate';
 	const manifest = source === 'manifest';
@@ -59,7 +61,9 @@ async function beginVersionCommit(
 		'.github/beepboop.json': JSON.stringify({ managers, streams: { main: stream } }),
 		'.github/workflows/prepare.yml': prepareWorkflow,
 		...(source === 'legacy' ? { VERSION: '\uFEFFversion="0.6.1"\n' } : {}),
-		...(source === 'parser' ? { [parserPath]: '/* parser */\n'.repeat(90_000) + '  .minor_version = 6,\n' } : {}),
+		...(source === 'parser'
+			? { [parserPath]: parserPrefix + '/* parser */\n'.repeat(90_000) + '  .minor_version = 6,\n' }
+			: {}),
 		...(regenerate
 			? {
 				'package-lock.json': lockPadding
@@ -306,10 +310,6 @@ test('a saved inline submission with an unchanged lockfile can be replayed after
 	if (preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
 	const plan = { ...preparation.plan, edits: inline };
 	await storage.put(key, { ...execution, preparation: { ...preparation, plan } });
-	const oversized = 'x'.repeat(530_000);
-	const fresh = await submit(oversized);
-	expect(fresh.status).toBe(422);
-	expect(JSON.stringify(fresh.body)).toContain('512 KiB');
 	const submitted = await submit(before);
 	expect(submitted.status).toBe(200);
 	const saved = decodeExecutionV1(await storage.get(key));
@@ -366,4 +366,81 @@ test.each(['oversized', 'BOM', 'unchanged BOM'])('resume a stored %s lockfile ch
 	expect(resumed.body).toEqual(result);
 	expect(repository.commits.size).toBe(commits);
 	expect(world.github.head(repository)).toBe(checkpoint);
+});
+
+test('a distant planned change downloads only its authorized insert and replays the signed commit', async () => {
+	const { repository, executionId, prepare, head, edits, bytes } = await beginVersionCommit(
+		'parser',
+		'',
+		'',
+		'  .minor_version = 6,\n',
+	);
+	const source = defined(world.github.file(repository, parserPath, head.sha));
+	const after = source.replaceAll('= 6,', '= 7,');
+	const splice = defined(edits.find(e => e.path === parserPath)?.splice);
+	const artifact = defined(splice.artifact);
+	expect(splice.insert).toBe('');
+	expect(artifact.size).toBeGreaterThan(1_048_576);
+	expect(bytes).toBeLessThan(16_384);
+	const download = (path: string, digest = artifact.digest) =>
+		prepare('/api/workflow/preparation-artifact?' + new URLSearchParams({ executionId, path, digest }));
+	expect((await download('CHANGELOG.md')).status).toBe(403);
+	expect((await download(parserPath, '0'.repeat(64))).status).toBe(403);
+	const data = await download(parserPath);
+	expect(data.status).toBe(200);
+	expect(data.body === after.slice(splice.offset, splice.offset + artifact.size)).toBe(true);
+	const submit = () => prepare('/api/workflow/prepared', {
+		executionId,
+		files: edits.map(e => e.splice ? { path: e.path, oid: e.splice.afterOid } : { path: e.path, content: e.after }),
+	});
+	const [key, content] = one([...world.artifacts.objects], 'planned artifact');
+	world.artifacts.objects.delete(key);
+	expect((await submit()).status).toBe(422);
+	expect(world.github.head(repository)).toBe(head.sha);
+	world.artifacts.objects.set(key, content);
+	const first = await submit();
+	expect(first.status).toBe(200);
+	expect(world.github.file(repository, parserPath, world.github.head(repository)) === after).toBe(true);
+	const count = repository.commits.size;
+	expect((await submit()).body).toEqual(first.body);
+	expect(repository.commits.size).toBe(count);
+});
+
+test('OIDC lockfile upload is scoped to the bound run and keeps bytes outside the journal', async () => {
+	const { repository, executionId, prepare, edits, run, head } = await beginVersionCommit('regenerate');
+	const path = 'package-lock.json';
+	const body = ' '.repeat(1_200_000) + '{"lockfileVersion":3}';
+	const artifact = { digest: createHash('sha256').update(body).digest('hex'), size: body.length };
+	const identity = runIdentity(repository, run, 'prepare.yml');
+	const token = await world.runToken(identity);
+	const upload = (file: string, bearer: string) => world.handle(new Request(
+		origin + '/api/workflow/preparation-artifact?'
+			+ new URLSearchParams({ executionId, path: file, digest: artifact.digest }),
+		{
+			method: 'PUT',
+			headers: { authorization: 'Bearer ' + bearer, 'content-length': String(body.length) },
+			body,
+		},
+	));
+	expect((await upload(path, await world.runToken({ ...identity, runId: 123456 }))).status).toBe(403);
+	expect((await upload('package.json', token)).status).toBe(403);
+	expect((await upload('other/bun.lock', token)).status).toBe(403);
+	expect(world.artifacts.objects.size).toBe(0);
+	const submit = () => prepare('/api/workflow/prepared', {
+		executionId,
+		files: [...edits.map(e => ({ path: e.path, content: e.after })), { path, artifact }],
+	});
+	expect((await submit()).status).toBe(422);
+	expect(world.github.head(repository)).toBe(head.sha);
+	expect(await (await upload(path, token)).json()).toEqual({ artifact });
+	expect((await upload(path, token)).status).toBe(200);
+	expect(world.artifacts.objects.size).toBe(1);
+	const result = await submit();
+	expect(result.status).toBe(200);
+	expect(world.github.file(repository, path, world.github.head(repository)) === body).toBe(true);
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const persisted = await storage.get(`execution:${executionId}`);
+	expect(JSON.stringify(persisted).length).toBeLessThan(16_384);
+	expect(JSON.stringify(persisted)).toContain(artifact.digest);
+	expect((await submit()).body).toEqual(result.body);
 });

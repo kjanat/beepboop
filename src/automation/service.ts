@@ -3,6 +3,8 @@ import type { AuthBindings, AuthenticationDependencies } from '@/auth/service.ts
 import { Authentication, authentication } from '@/auth/service.ts';
 import { bootstrapRevisionSupported } from '@/automation/bootstrap-revision.ts';
 import { CoordinatorClient } from '@/automation/coordinator-client.ts';
+import type { PreparationBucket } from '@/automation/preparation-artifacts.ts';
+import { preparationArtifacts } from '@/automation/preparation-artifacts.ts';
 import { preparationMerge } from '@/automation/preparation-pull-requests.ts';
 import {
 	currentOptions,
@@ -147,6 +149,7 @@ export interface AutomationBindings extends AuthBindings, GitHubAppKey, WinGetBi
 	VAULT_KEYS: string;
 	VAULT_ACTIVE_KEY: string;
 	NOTIFICATION_QUEUE: NotificationQueue;
+	PREPARATION_ARTIFACTS: PreparationBucket;
 }
 export interface ParsedAutomationBindings extends AutomationBindings {
 	readonly vaultKeyring: VaultKeyring;
@@ -160,6 +163,9 @@ export class AutomationService {
 		readonly dependencies: AutomationDependencies,
 		readonly defer?: (work: Promise<void>) => void,
 	) {}
+	artifacts(repositoryId: number, executionId: string) {
+		return preparationArtifacts(this.env.PREPARATION_ARTIFACTS, repositoryId, executionId);
+	}
 	get authentication() {
 		return this.dependencies.authentication;
 	}
@@ -253,7 +259,7 @@ export class AutomationService {
 				repository.name,
 				repository.id,
 				execution.sourceSha,
-				(stream?.versionFiles ?? []).map(rule => rule.path),
+				stream?.versionFiles,
 			);
 			const plan = yield* planRelease(
 				snapshot,
@@ -263,7 +269,10 @@ export class AutomationService {
 				undefined,
 				stream?.versionFiles,
 			);
-			return delegatedPreparation(execution, { ...plan, edits: yield* freezeEdits(plan.edits) });
+			return delegatedPreparation(execution, {
+				...plan,
+				edits: yield* freezeEdits(plan.edits, plan.largeFiles, this.artifacts(repository.id, execution.id).put),
+			});
 		});
 	}
 	winget() {

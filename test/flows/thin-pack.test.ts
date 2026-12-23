@@ -3,9 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { TestPreparationBucket } from '@root/test/support/preparation-bucket.ts';
+import { Effect } from 'effect';
+import { preparationArtifacts } from '@/automation/preparation-artifacts.ts';
 import { compactEdit } from '@/domain/compact-edit.ts';
 import { prepareThinPack } from '@/github/thin-pack.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
+import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 
 test('a mixed thin pack updates existing files without fetching blobs and compares the remote ref', async () => {
 	const cwd = mkdtempSync(join(tmpdir(), 'thin-pack-'));
@@ -93,6 +97,22 @@ test('a mixed thin pack updates existing files without fetching blobs and compar
 			.rejects.toThrow('Git mode 120000');
 		await expect(prepareThinPack({ ...options, edits: [{ ...small, path: 'missing' }] }))
 			.rejects.toThrow('Missing file');
+		dropReport = false;
+		const bucket = new TestPreparationBucket();
+		const store = preparationArtifacts(bucket, 123, 'pending');
+		const whole = 'b'.repeat(600_000);
+		const edits = await Effect.runPromise(
+			freezeEdits([{ path: edit.path, before, after: whole }], undefined, store.put),
+		);
+		expect(edits[0]?.splice?.artifact?.size).toBe(whole.length);
+		const external = () =>
+			prepareThinPack({ ...options, edits, readArtifact: ref => Effect.runPromise(store.bytes(ref)) });
+		const stored = await external();
+		await stored.push('refs/heads/external', '0'.repeat(40));
+		expect(oid(['rev-parse', 'refs/heads/external:src/parser.c'])).toBe(oid(['hash-object', '--stdin'], whole));
+		bucket.objects.clear();
+		await expect(external()).rejects.toThrow('artifact is missing');
+		expect(pushes).toHaveLength(4);
 	} finally {
 		rmSync(cwd, { recursive: true, force: true });
 	}

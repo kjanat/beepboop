@@ -1,6 +1,7 @@
 import { Effect } from 'effect';
 import { isLockfile } from '@/domain/catalog.ts';
 import { compactEdit, digestText } from '@/domain/compact-edit.ts';
+import type { ArtifactRef } from '@/domain/edit-splice.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -44,7 +45,7 @@ export interface PreparedFile {
 	after: string;
 }
 
-type LockSplice = { path: string; splice: NonNullable<Edit['splice']> };
+type LockReplacement = { path: string; splice: NonNullable<Edit['splice']> } | { path: string; artifact: ArtifactRef };
 
 // Release start verifies all submitted outputs. Only changes belong in Git.
 export function isSubmissionEdit(edit: Edit): boolean {
@@ -54,10 +55,10 @@ export function isSubmissionEdit(edit: Edit): boolean {
 
 export function preparedFilesMatchingPlan(
 	plan: { readonly edits: readonly Edit[]; readonly lockfiles?: readonly string[] },
-	proposed: readonly (PreparedFile | LockSplice | { path: string; oid: string })[],
+	proposed: readonly (PreparedFile | LockReplacement | { path: string; oid: string })[],
 	sourcePaths: readonly string[],
 	legacySources?: ReadonlyMap<string, string | undefined>,
-): Effect.Effect<(Edit | PreparedFile | LockSplice)[], DomainError> {
+): Effect.Effect<(Edit | PreparedFile | LockReplacement)[], DomainError> {
 	return Effect.gen(function*() {
 		if (new Set(proposed.map(file => file.path)).size !== proposed.length) {
 			return yield* precondition('Duplicate prepared path');
@@ -72,7 +73,7 @@ export function preparedFilesMatchingPlan(
 			return yield* precondition('Prepared release is missing a lockfile');
 		}
 		const reviewed = new Map(plan.edits.map(edit => [edit.path, edit]));
-		const prepared: (Edit | PreparedFile | LockSplice)[] = [];
+		const prepared: (Edit | PreparedFile | LockReplacement)[] = [];
 		for (const file of proposed) {
 			const planned = reviewed.get(file.path);
 			if (!planned) {

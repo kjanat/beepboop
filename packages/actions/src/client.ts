@@ -1,6 +1,7 @@
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Clock, Effect, Option } from 'effect';
+import { downloadInserts, uploadLocks } from '@/actions/preparation-artifacts.ts';
 import type { Environment, Invalid } from '@/actions/protocol.ts';
 import {
 	attempt,
@@ -25,7 +26,13 @@ function outputWriter(environment: Environment) {
 	return (name: string, value: string) => writeOutputTo(environment.GITHUB_OUTPUT, name, value);
 }
 
-function writeBegin(begun: ResponseOf<Routes['workflowBegin']>, body: unknown, environment: Environment) {
+function writeBegin(
+	begun: ResponseOf<Routes['workflowBegin']>,
+	body: unknown,
+	environment: Environment,
+	origin: URL,
+	token: string,
+) {
 	const writeOutput = outputWriter(environment);
 	return Effect.gen(function*() {
 		yield* writeOutput('publication-url', begun.publicationUrl ?? '');
@@ -36,6 +43,7 @@ function writeBegin(begun: ResponseOf<Routes['workflowBegin']>, body: unknown, e
 		for (const { file, message } of annotations) yield* warning(message, file);
 		const directory = yield* Effect.fromResult(required(environment, 'RUNNER_TEMP'));
 		const contextFile = join(directory, `execution-context-${crypto.randomUUID()}.json`);
+		yield* downloadInserts(origin, token, begun, contextFile);
 		yield* Effect.fromResult(attempt(() => writeFileSync(contextFile, JSON.stringify(body), { mode: 0o600 })));
 		const {
 			id,
@@ -127,16 +135,16 @@ function action(input: string | undefined, environment: Environment): Effect.Eff
 		const mode = yield* Effect.fromResult(parseMode(input));
 		const origin = yield* readServiceOrigin(environment);
 		const credentials = mode === 'credentials' ? yield* Effect.fromResult(credentialInputs(environment)) : undefined;
-		const body = JSON.stringify(
-			credentials?.body
-				?? (yield* Effect.fromResult(requestBody(mode, environment, yield* Clock.currentTimeMillis))),
-		);
+		const request = credentials?.body
+			?? (yield* Effect.fromResult(requestBody(mode, environment, yield* Clock.currentTimeMillis)));
+		const body = JSON.stringify(request);
 		const token = yield* identityToken(origin, environment);
+		if (mode === 'prepared') yield* uploadLocks(origin, token, request, environment);
 		const send = Effect.suspend(() => postJson(origin, modeRoutes[mode].path, token, body));
 		switch (mode) {
 			case 'begin': {
 				const begun = yield* exchange(modeRoutes.begin, send);
-				return yield* writeBegin(begun.response, begun.body, environment);
+				return yield* writeBegin(begun.response, begun.body, environment, origin, token);
 			}
 			case 'credentials':
 				return yield* writeCredentials(

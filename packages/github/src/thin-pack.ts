@@ -22,6 +22,7 @@ import {
 	WORKER_LIMITS,
 	ZERO_OID,
 } from 'ply';
+import type { ArtifactRef } from '@/domain/edit-splice.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 
@@ -34,6 +35,7 @@ interface ThinPackOptions {
 	author: string;
 	signal: AbortSignal;
 	fetchImpl: Fetcher;
+	readArtifact?: ((ref: ArtifactRef) => Promise<Uint8Array>) | undefined;
 }
 
 function unwrap<T>(result: { ok: true; value: T } | { ok: false; error: Error }): T {
@@ -43,7 +45,11 @@ function unwrap<T>(result: { ok: true; value: T } | { ok: false; error: Error })
 
 const encoder = new TextEncoder();
 
-function blob(edit: Edit, oid?: string): [string, PackObject] {
+async function blob(
+	edit: Edit,
+	oid: string | undefined,
+	read: ThinPackOptions['readArtifact'],
+): Promise<[string, PackObject]> {
 	const { splice } = edit;
 	const before = splice ? splice.beforeOid : hashObject('blob', encoder.encode(edit.before));
 	if (!oid && (splice || edit.before)) throw new Error(`Missing file: ${edit.path}`);
@@ -54,7 +60,8 @@ function blob(edit: Edit, oid?: string): [string, PackObject] {
 	}
 
 	const { size, offset, remove, afterOid } = splice;
-	const insert = encoder.encode(splice.insert);
+	if (splice.artifact && !read) throw new Error(`Missing artifact reader for ${edit.path}`);
+	const insert = splice.artifact && read ? await read(splice.artifact) : encoder.encode(splice.insert);
 	if (
 		![size, offset, remove].every(n => Number.isSafeInteger(n) && n >= 0)
 		|| offset + remove > size
@@ -66,6 +73,10 @@ function blob(edit: Edit, oid?: string): [string, PackObject] {
 
 	// The reviewed edit already includes the resulting blob hash. Git verifies
 	// connectivity after applying the delta against the exact source object.
+	if (remove === size) {
+		if (hashObject('blob', insert) !== afterOid) throw new Error(`Replacement blob mismatch for ${edit.path}`);
+		return [afterOid, { type: TYPE.BLOB, data: insert }];
+	}
 	const { delta } = spliceDelta({ baseLen: size, off: offset, oldLen: remove, insert });
 	return [unwrap(parseOid(afterOid)), { type: TYPE.BLOB, data: delta, base: { tag: 'ref', oid: before } }];
 }
@@ -96,7 +107,7 @@ function groupEdits(edits: readonly Edit[]): Changes {
 
 /** Prepare a commit from the base commit and touched trees alone. */
 export async function prepareThinPack(
-	{ url, token, base, edits, message, author, signal, fetchImpl }: ThinPackOptions,
+	{ url, token, base, edits, message, author, signal, fetchImpl, readArtifact }: ThinPackOptions,
 ) {
 	const changes = groupEdits(edits);
 	const transport = (signal: AbortSignal) =>
@@ -105,8 +116,8 @@ export async function prepareThinPack(
 	const get = async (oid: string, expectType: number) => unwrap(await fetchObject(reader, { oid, expectType })).data;
 	const objects = new Map<string, PackObject>();
 
-	function writeBlob(edit: Edit, oid?: string): string {
-		const [result, object] = blob(edit, oid);
+	async function writeBlob(edit: Edit, oid?: string): Promise<string> {
+		const [result, object] = await blob(edit, oid, readArtifact);
 		if (result !== oid) objects.set(result, object);
 		return result;
 	}
@@ -128,7 +139,7 @@ export async function prepareThinPack(
 				if (entry.mode !== MODE_BLOB && entry.mode !== MODE_EXEC) {
 					throw new Error(`Cannot edit ${change.path} with Git mode ${entry.mode}`);
 				}
-				next = writeBlob(change, entry.oid);
+				next = await writeBlob(change, entry.oid);
 			}
 
 			if (next === entry.oid) continue;
@@ -150,7 +161,7 @@ export async function prepareThinPack(
 				added.push(
 					change instanceof Map
 						? { name, mode: MODE_TREE, oid: await tree(undefined, change) }
-						: { name, mode: MODE_BLOB, oid: writeBlob(change) },
+						: { name, mode: MODE_BLOB, oid: await writeBlob(change) },
 				);
 			}
 			const data = unwrap(encodeTree([...unwrap(parseTree(updated, WORKER_LIMITS)), ...added]));

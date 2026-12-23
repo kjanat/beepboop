@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { DurableObject } from 'cloudflare:workers';
 import { Effect, Logger } from 'effect';
+import { preparationArtifacts } from '@/automation/preparation-artifacts.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 import { toDomainError } from '@/domain/problems/classify.ts';
 import { latestActionRef } from '@/github/repository-gateway.ts';
@@ -38,9 +40,25 @@ export class Probe extends DurableObject {
 export default {
 	async fetch(
 		request: Request,
-		env: { PROBE: DurableObjectNamespace<Probe>; AUTOMATION: DurableObjectNamespace<RegistrationCoordinator> },
+		env: {
+			PROBE: DurableObjectNamespace<Probe>;
+			AUTOMATION: DurableObjectNamespace<RegistrationCoordinator>;
+			PREPARATION_ARTIFACTS: R2Bucket;
+		},
 	): Promise<Response> {
 		const kind = new URL(request.url).pathname.slice(1);
+		if (kind === 'r2' && request.body) {
+			const bucket = env.PREPARATION_ARTIFACTS;
+			const artifacts = preparationArtifacts(bucket, 42, 'release');
+			const bytes = new TextEncoder().encode('π'.repeat(600_000));
+			const ref = { digest: createHash('sha256').update(bytes).digest('hex'), size: bytes.length };
+			await Effect.runPromise(artifacts.upload(request.body, ref));
+			const first = (await bucket.list()).objects[0];
+			await Effect.runPromise(artifacts.put(bytes));
+			const stored = (await bucket.list()).objects;
+			const { oid } = await Effect.runPromise(artifacts.inspect(ref));
+			return Response.json({ oid, unchanged: stored.length === 1 && first?.version === stored[0]?.version });
+		}
 		if (kind === 'registration') return interruptedRegistration(env.AUTOMATION.getByName('1'));
 		if (kind === 'action-ref') {
 			return Response.json(await Effect.runPromise(latestActionRef(platformFetch, 'actions/checkout')));

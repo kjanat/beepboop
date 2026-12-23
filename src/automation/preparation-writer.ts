@@ -30,7 +30,8 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 	static readonly layer = Layer.effect(
 		PreparationWriter,
 		Effect.gen(function*() {
-			const { gateway } = yield* Automation;
+			const automation = yield* Automation;
+			const { gateway } = automation;
 			const executions = yield* Executions;
 			const lock = yield* CoordinatorLock;
 			const background = yield* Background;
@@ -79,13 +80,14 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 			const write = (request: PreparationRequest): Effect.Effect<PreparationSubmission, DomainError> =>
 				Effect.gen(function*() {
 					const latest = yield* Ref.make(request.execution);
+					const readArtifact = automation.artifacts(request.execution.repositoryId, request.execution.id).bytes;
 					const checkpoint = (head: string, packed?: PackedCommit) =>
 						Ref.updateAndGet(latest, execution => preparationCheckpoint(execution, head, packed)).pipe(
 							Effect.flatMap(executions.put),
 						);
 					const result = yield* Match.valueTags(request, {
 						CommitVersion: ({ snapshot, message, edits, head }) =>
-							commitVersion(gateway, snapshot, message, edits, head, checkpoint),
+							commitVersion(gateway, snapshot, message, edits, head, checkpoint, undefined, readArtifact),
 						ResumePullRequest: ({ snapshot, branch, title, body, head }) =>
 							resumePreparation(gateway, snapshot, branch, title, body, head).pipe(Effect.map(opened)),
 						OpenPullRequest: ({ snapshot, branch, title, body, edits, coAuthored }) =>
@@ -95,6 +97,7 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 								title,
 								body,
 								edits,
+								readArtifact,
 								checkpoint,
 								coAuthored,
 								createdAt: request.execution.createdAt,

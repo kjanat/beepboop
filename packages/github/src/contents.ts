@@ -4,7 +4,7 @@ import { listRefs, publicFileAtCommit, resolve } from '@kjanat/effect-octokit/re
 import { Effect, Option, Schema } from 'effect';
 import { digestText, inlineFileLimit, maxLargeFileBytes, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
-import type { Snapshot } from '@/domain/inventory.ts';
+import type { Snapshot, VersionBlob } from '@/domain/inventory.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
 import { fromJson } from '@/domain/problems/classify.ts';
@@ -38,6 +38,7 @@ export interface TreeEntry {
 }
 
 export interface SnapshotSource {
+	versionBlob?(path: string): VersionBlob | undefined;
 	repository: Snapshot['repository'];
 	sha: string;
 	entries: readonly TreeEntry[];
@@ -45,7 +46,7 @@ export interface SnapshotSource {
 	tags(prefixes: readonly string[]): Effect.Effect<string[], DomainError>;
 }
 
-type FileReader = Pick<GitHubRequests, 'endpoint' | 'rawBlob'>;
+type FileReader = Pick<GitHubRequests, 'endpoint' | 'rawBlob' | 'scanBlob'>;
 
 interface ReadBudget {
 	paths: Map<string, { pending: number; read: boolean }>;
@@ -65,13 +66,22 @@ function readBlob(
 	size: number,
 	budget?: ReadBudget,
 ): Effect.Effect<string, DomainError> {
+	if (!github.rawBlob) return Effect.fail(precondition(unsupportedFile));
+	const read = github.rawBlob.bind(github);
+	return withReadBudget(path, size, budget, Effect.suspend(() => read(token, name, oid, size)));
+}
+
+function withReadBudget<A>(
+	path: string,
+	size: number,
+	budget: ReadBudget | undefined,
+	read: Effect.Effect<A, DomainError>,
+): Effect.Effect<A, DomainError> {
 	return Effect.suspend(() => {
-		if (!github.rawBlob) return Effect.fail(precondition(unsupportedFile));
 		if (size > maxVersionFileBytes) {
 			return Effect.fail(precondition(`${unsupportedFile}: ${path} exceeds ${maxVersionFileBytes} bytes`));
 		}
-		const read = github.rawBlob.bind(github);
-		if (!budget) return read(token, name, oid, size);
+		if (!budget || size <= inlineFileLimit) return read;
 		// Concurrent readers of one immutable path share a single reservation.
 		// Keep it after any success. Refund only when the last reader fails.
 		return Effect.acquireUseRelease(
@@ -88,7 +98,7 @@ function readBlob(
 				reservation.pending++;
 				return reservation;
 			}),
-			() => read(token, name, oid, size),
+			() => read,
 			(reservation, exit) => Effect.sync(() => {
 				reservation.pending--;
 				if (exit._tag === 'Success') reservation.read = true;
@@ -140,10 +150,10 @@ function commitReader(
 	token: string,
 	entries: readonly TreeEntry[],
 	remote?: GitRepository,
-): SnapshotSource['read'] {
+): Pick<SnapshotSource, 'read' | 'versionBlob'> {
 	const budget: ReadBudget = { paths: new Map(), remaining: maxLargeFileBytes };
 	const blobs = new Map(entries.filter(entry => entry.type === 'blob').map(entry => [entry.path, entry]));
-	return path => {
+	const read: SnapshotSource['read'] = path => {
 		const entry = blobs.get(path);
 		if (entry?.sha && entry.size !== undefined && entry.size > inlineFileLimit) {
 			return readBlob(github, name, path, token, entry.sha, entry.size, budget);
@@ -165,6 +175,24 @@ function commitReader(
 				},
 			})),
 		);
+	};
+	return {
+		read,
+		versionBlob(path) {
+			const entry = blobs.get(path);
+			if (
+				!github.scanBlob || !entry?.sha || entry.size === undefined
+				|| (entry.mode !== '100644' && entry.mode !== '100755')
+			) return undefined;
+			const { sha: oid, size } = entry;
+			const scan = github.scanBlob.bind(github);
+			return {
+				oid,
+				size,
+				scan: consume => withReadBudget(path, size, budget, scan(token, name, oid, size, consume)),
+				read: readBlob(github, name, path, token, oid, size, budget),
+			};
+		},
 	};
 }
 
@@ -190,7 +218,7 @@ export function revisionFiles(
 			entries: new Map(
 				tree.tree.map(entry => [entry.path, `${entry.mode} ${entry.sha}`] as const),
 			),
-			read: commitReader(github, name, commitSha, token, tree.tree),
+			read: commitReader(github, name, commitSha, token, tree.tree).read,
 		};
 	});
 }
@@ -222,7 +250,7 @@ function matchingTags(
 }
 
 export function snapshotSource(
-	github: Pick<GitHubRequests, 'endpoint' | 'gitRemote' | 'rawBlob'>,
+	github: Pick<GitHubRequests, 'endpoint' | 'gitRemote' | 'rawBlob' | 'scanBlob'>,
 	repository: { name: string; id?: number; revision?: string | undefined },
 	token: string,
 ): Effect.Effect<SnapshotSource, DomainError> {
@@ -262,7 +290,7 @@ export function snapshotSource(
 			repository: { id: id ?? repositoryId, name, defaultBranch },
 			sha: commitSha,
 			entries: tree.tree,
-			read: commitReader(github, name, commitSha, token, tree.tree, hidden ? undefined : remote),
+			...commitReader(github, name, commitSha, token, tree.tree, hidden ? undefined : remote),
 			tags: prefixes => {
 				const fallback = () => matchingTags(github, name, prefixes, token);
 				if (!remote || !prefixes.length) return fallback();

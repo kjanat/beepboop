@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { Effect } from 'effect';
+import { digestText } from '@/domain/compact-edit.ts';
 import { capture } from '@/tooling/runtime.ts';
 
-test('Beepboop verifies archives, resolves action refs, translates RPC errors and cancels registration in Workerd', async () => {
+test('Beepboop verifies artifacts, resolves action refs, translates RPC errors and cancels registration in Workerd', async () => {
 	const built = await Bun.build({
 		entrypoints: [join(import.meta.dir, '../fixtures/workerd/worker.ts')],
 		target: 'browser',
@@ -52,6 +53,7 @@ test('Beepboop verifies archives, resolves action refs, translates RPC errors an
 			status: 200,
 			body: { interrupted: true, state: 'pending', runId: null, unchanged: true },
 		},
+		{ kind: 'r2', status: 200, body: { oid: digestText('π'.repeat(600_000)), unchanged: true } },
 	]);
 	expect(stdout).not.toContain('server-only');
 });

@@ -26,7 +26,7 @@ import {
 } from '@/domain/credential-grants.ts';
 import { credentialAlias } from '@/domain/credential-names.ts';
 import { CredentialPolicy, CredentialRequest } from '@/domain/credential-policy.ts';
-import { spliceSchema } from '@/domain/edit-splice.ts';
+import { artifactRefSchema, spliceSchema } from '@/domain/edit-splice.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { requestedPermissions } from '@/domain/github-app-permissions.ts';
@@ -696,7 +696,8 @@ export const routes = {
 			files: mutableArray(Schema.Union([
 				strictStruct({ path: text, content: text }),
 				strictStruct({ path: text, oid: sha }),
-				strictStruct({ path: text, splice: spliceSchema }),
+				strictStruct({ path: text, splice: spliceSchema.check(Schema.makeFilter(s => !s.artifact)) }),
+				strictStruct({ path: text, artifact: artifactRefSchema }),
 			])),
 		}),
 		response: Schema.Union([preparationResultSchema, mutableStruct({ unchanged: Schema.Literal(true) })]),

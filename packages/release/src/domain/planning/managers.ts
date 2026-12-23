@@ -104,10 +104,11 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 	);
 	yield* registry.updateDependencies({ snapshot, packages: [...packages, ...inherited], version, changed });
 	const files = { ...snapshot.files, ...Object.fromEntries(changed) };
-	yield* applyVersionFiles(snapshot, files, versionFiles, { release: version });
+	const streamed = yield* applyVersionFiles(snapshot, files, versionFiles, { release: version });
 	for (const [path, after] of Object.entries(files)) if (after !== snapshot.files[path]) changed.set(path, after);
 
 	const edits = yield* fileEdits(snapshot.files, changed);
+	edits.push(...streamed);
 	const candidates = Object.keys(snapshot.files).filter(isLockfile);
 	const { lockfiles, lockfilePreparation } = deferLocks
 		? { lockfiles: [], lockfilePreparation: undefined }
@@ -122,7 +123,7 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 		_tag: 'Release',
 		lockfiles,
 		version,
-		...(deferLocks ? {} : yield* snapshotBudget(snapshot.files, edits)),
+		...(deferLocks ? {} : yield* snapshotBudget(snapshot.files, edits, snapshot.versionBlobs)),
 		sourceSha: snapshot.sha,
 		packages,
 		edits,

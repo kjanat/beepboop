@@ -1,6 +1,6 @@
 # Deploy Beepboop
 
-Beepboop runs on Cloudflare Workers with D1, SQLite Durable Objects and Queues. The
+Beepboop runs on Cloudflare Workers with R2, D1, SQLite Durable Objects and Queues. The
 repository includes the configuration for `beepboop.kjanat.dev` and the
 **Beepboop by kjanat** GitHub App (App ID `5399528`).
 
@@ -10,10 +10,14 @@ repository includes the configuration for `beepboop.kjanat.dev` and the
 2. Create a D1 database and enter its ID in `cloudflare.config.ts`. Create the
    notification queues with `bunx cf queues create --queue-name beepboop-notifications`
    and `bunx cf queues create --queue-name beepboop-notifications-dead-letters`.
-3. Set the account, domain, owner ID, OpenAuth issuer/client, and exact
+3. Create the private `PREPARATION_ARTIFACTS` bucket once per deployment with
+   `bunx cf r2 buckets create --name beepboop-preparation-artifacts`. If you choose
+   another name, change the R2 binding in `cloudflare.config.ts` to match. Leave
+   public access disabled.
+4. Set the account, domain, owner ID, OpenAuth issuer/client, and exact
    `ADMIN_SUBJECT` for your deployment.
-4. Register the OpenAuth callback URL: `<APPLICATION_ORIGIN>/auth/callback`.
-5. Deploy through Cloudflare Workers Builds. The deployment command applies
+5. Register the OpenAuth callback URL: `<APPLICATION_ORIGIN>/auth/callback`.
+6. Deploy through Cloudflare Workers Builds. The deployment command applies
    pending database migrations and backfills typed projection metadata before uploading
    the Worker. The existing Worker keeps serving until both stages finish successfully.
 
@@ -22,6 +26,20 @@ repository includes the configuration for `beepboop.kjanat.dev` and the
 Before running a preparation that uses compact edits, verify that **Verify and publish Actions**
 has published the matching `actions/prepare@v1`. Update any workflow pinned to an older
 commit. Its apply and submit steps expect whole files and cannot process splices.
+
+### Retain preparation artifacts
+
+Beepboop stores large replacement text and uploaded lockfiles under
+`v1/<repository ID>/<base64url execution ID>/<SHA-256>` in R2. It verifies the
+checksum on conditional writes and reads. GitHub retains the original blobs.
+
+Keep the bucket bound across deployments and preserve it alongside coordinator
+backups. An object can still be needed after a push or a failed attempt. Do not
+set a bucket-wide expiration. Cleanup is manual. Before deleting an execution's
+prefix, confirm that its preparation is permanently retired, no workflow can
+submit or retry it, and no release start or backup restore depends on it.
+Pause writes during cleanup so an upload awaiting its journal entry cannot be
+mistaken for an orphan.
 
 ### Roll back a deployment
 

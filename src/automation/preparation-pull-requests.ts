@@ -1,7 +1,9 @@
+import { Buffer } from 'node:buffer';
 import { Effect, Schema } from 'effect';
 import { GraphQL } from 'effect/graphql';
-import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
-import { digestText, expandEdit } from '@/domain/compact-edit.ts';
+import { buildPreparedSnapshot } from '@/discovery/snapshot/builder.ts';
+import { blobOid, digestText, maxVersionFileBytes } from '@/domain/compact-edit.ts';
+import type { ArtifactRef } from '@/domain/edit-splice.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { sha } from '@/domain/parsing/schema-result.ts';
 import type { AutoMerge, PreparationMerge, PreparationResult } from '@/domain/preparation-result.ts';
@@ -86,7 +88,10 @@ export const versionPullRequestBranchPolicy: PullRequestBranchPolicy = {
 	pullRequestBody: body => Effect.succeed(body),
 	kind: 'version',
 };
+type ReadArtifact = (ref: ArtifactRef) => Effect.Effect<Uint8Array, DomainError>;
+
 export interface PullRequestDraft<R = never> {
+	readonly readArtifact?: ReadArtifact;
 	readonly snapshot: Pick<Snapshot, 'repository' | 'sha'>;
 	readonly branch: string;
 	readonly title: string;
@@ -139,7 +144,9 @@ export function pullRequest<R = never>(
 			: title);
 		const parent = branchPolicy.commitParent === 'snapshot' ? snapshot.sha : base;
 		const pack = branchPolicy.kind === 'version' && draft.createdAt !== undefined && edits.some(edit => edit.splice);
-		const inlineHead = pack ? undefined : yield* editCommit(gateway, name, token, parent, edits, message);
+		const inlineHead = pack
+			? undefined
+			: yield* editCommit(gateway, name, token, parent, edits, message, draft.readArtifact);
 		const rules = yield* readEndpoint(
 			gateway,
 			Schema.NullOr(mutableArray(ruleSchema)),
@@ -161,7 +168,7 @@ export function pullRequest<R = never>(
 			const author = draft.packed?.author ?? (yield* gateway.botIdentity.pipe(
 				Effect.map(bot => `${bot.login} <${bot.email}> ${timestamp} +0000`),
 			));
-			const prepared = yield* gateway.preparePack(name, token, parent, edits, message, author);
+			const prepared = yield* gateway.preparePack(name, token, parent, edits, message, author, draft.readArtifact);
 			const { head } = prepared;
 			if (draft.packedHead && draft.packedHead !== head) {
 				return yield* precondition('Rebuilt commit differs from the preparation checkpoint');
@@ -177,7 +184,7 @@ export function pullRequest<R = never>(
 			);
 			return yield* finishPullRequest(gateway, snapshot, branch, title, body, head, token, branchPolicy);
 		}
-		const head = inlineHead ?? (yield* editCommit(gateway, name, token, parent, edits, message));
+		const head = inlineHead ?? (yield* editCommit(gateway, name, token, parent, edits, message, draft.readArtifact));
 		if (signed) {
 			const { verification } = yield* readEndpoint(
 				gateway,
@@ -278,6 +285,42 @@ export const restoreManagedSources = Effect.fnUntraced(function*(
 	return { ...preparation, byteExact: true, plan: { ...plan, edits } };
 });
 
+// GitHub's signing path accepts JSON. Upload one verified blob at a time
+// and give the tree endpoint only its ID.
+const publishBlob = Effect.fnUntraced(function*(
+	gateway: RepositoryGateway,
+	name: string,
+	token: string,
+	s: NonNullable<Edit['splice']>,
+	read?: ReadArtifact,
+) {
+	if (s.artifact && !read) return yield* precondition('Preparation artifact storage unavailable');
+	const insert = s.artifact && read ? yield* read(s.artifact) : Buffer.from(s.insert);
+	const size = s.size - s.remove + insert.byteLength;
+	if (size < 0 || size > maxVersionFileBytes) return yield* precondition('Invalid prepared blob size');
+	const bytes = s.remove === s.size ? insert : new Uint8Array(size);
+	if (s.remove !== s.size) {
+		bytes.set(insert, s.offset);
+		let cursor = 0;
+		const end = s.offset + s.remove;
+		yield* gateway.scanBlob(token, name, s.beforeOid, s.size, chunk => Effect.sync(() => {
+			if (cursor < s.offset) bytes.set(chunk.subarray(0, s.offset - cursor), cursor);
+			const start = Math.max(cursor, end);
+			if (start < cursor + chunk.length) {
+				bytes.set(chunk.subarray(start - cursor), start - s.remove + insert.length);
+			}
+			cursor += chunk.length;
+		}));
+	}
+	if (blobOid(bytes) !== s.afterOid) return yield* precondition('Planned blob mismatch before upload');
+	const blob = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/blobs', {
+		...restRepository(name),
+		...({ encoding: 'base64', content: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString('base64') }),
+	});
+	if (blob.sha !== s.afterOid) return yield* precondition('Uploaded blob differs from the reviewed plan');
+	return blob.sha;
+});
+
 function editCommit(
 	gateway: RepositoryGateway,
 	name: string,
@@ -285,6 +328,7 @@ function editCommit(
 	base: string,
 	edits: Edit[],
 	message: string,
+	read?: ReadArtifact,
 ): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
 		const commit = yield* readEndpoint(
@@ -306,20 +350,16 @@ function editCommit(
 			if (entry ? entry.sha !== expected : edit.splice || edit.before) {
 				return yield* precondition(`File changed: ${edit.path}`);
 			}
-			let content = edit.after;
-			if (edit.splice) {
-				const source = yield* gateway.rawBlob(token, name, edit.splice.beforeOid, edit.splice.size);
-				content = yield* Effect.try({
-					try: () => expandEdit(edit, source).after,
-					catch: error => precondition(String(error)),
-				});
-			}
-			files.push({
+			const file = {
 				path: edit.path,
 				mode: entry?.mode === '100755' ? '100755' as const : '100644' as const,
 				type: 'blob' as const,
-				content,
-			});
+			};
+			files.push(
+				edit.splice
+					? { ...file, sha: yield* publishBlob(gateway, name, token, edit.splice, read) }
+					: { ...file, content: edit.after },
+			);
 		}
 		const tree = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/trees', {
 			...restRepository(name),
@@ -346,6 +386,7 @@ export function commitVersion<R = never>(
 	head: string | undefined,
 	checkpoint: (head: string) => Effect.Effect<void, DomainError, R>,
 	onPushBlocked?: (head: string) => Effect.Effect<PreparationResult, DomainError, R>,
+	read?: ReadArtifact,
 ): Effect.Effect<PreparationResult, DomainError, R> {
 	return Effect.gen(function*() {
 		const { name, id, defaultBranch } = snapshot.repository;
@@ -355,7 +396,7 @@ export function commitVersion<R = never>(
 		});
 		let commit = head;
 		if (!commit) {
-			commit = yield* editCommit(gateway, name, token, snapshot.sha, edits, message);
+			commit = yield* editCommit(gateway, name, token, snapshot.sha, edits, message, read);
 			yield* checkpoint(commit);
 		}
 		const current = yield* readExistingGitRef(gateway, name, 'heads', defaultBranch, token);
@@ -463,14 +504,15 @@ export function preparedSnapshot(
 	repositoryId: number,
 	result: { url: string; head: string },
 	target: string,
-	extraPaths: string[] = [],
+	edits: readonly Edit[],
 ) {
 	return Effect.gen(function*() {
 		const { head, merged, branch } = yield* releaseSetTargets(gateway, repository, repositoryId, result);
 		if (target !== head && target !== merged) {
 			return yield* precondition('Choose the prepared PR commit or its merge commit.');
 		}
-		const snapshot = yield* repositorySnapshot(gateway, repository, repositoryId, target, extraPaths);
+		const source = yield* gateway.snapshotSource(repository, repositoryId, target);
+		const snapshot = yield* buildPreparedSnapshot(source, edits);
 		return { snapshot, workflowBranch: target === merged ? undefined : branch };
 	});
 }

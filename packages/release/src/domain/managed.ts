@@ -9,7 +9,8 @@ import type { StreamName } from '@/domain/stream-name.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, PreparationPlan, ReleaseStarted } from '@/release/domain/execution/types.ts';
-import { freezeEdits } from '@/release/domain/freeze-edits.ts';
+import type { PutArtifact } from '@/release/domain/freeze-edits.ts';
+import { stageEdits } from '@/release/domain/freeze-edits.ts';
 import { executionId, planIdentity } from '@/release/domain/identity-keys.ts';
 
 export function preparationBody(execution: Pick<Execution, 'configuration' | 'stream' | 'started'>): string {
@@ -28,11 +29,15 @@ export function createReleasePreparation(
 	stream: StreamName,
 	input: PreparationPlan,
 	started?: ReleaseStarted,
+	artifacts?: (id: string) => PutArtifact,
 ): Effect.Effect<Execution, DomainError> {
 	return Effect.gen(function*() {
-		const plan = { ...input, edits: yield* freezeEdits(input.edits, input.largeFiles) };
+		const staged = yield* stageEdits(input.edits, input.largeFiles);
+		const plan = { ...input, edits: staged.edits };
 		if (!repository.configuration.streams[stream]?.prepare.workflow) {
-			return yield* createManagedPreparation(repository, stream, plan, started);
+			const execution = yield* createManagedPreparation(repository, stream, plan, started);
+			yield* staged.persist(artifacts?.(execution.id));
+			return execution;
 		}
 		if (plan.sourceSha !== repository.sha) return yield* precondition('Preparation source is not available');
 		const identity = yield* planIdentity(plan, repository, stream);
@@ -43,6 +48,7 @@ export function createReleasePreparation(
 			sourceSha: repository.sha,
 			version: plan._tag === 'Release' ? plan.version : undefined,
 		});
+		yield* staged.persist(artifacts?.(execution.id));
 		execution.preparation = { _tag: 'Delegated', byteExact: true, plan: structuredClone(plan) };
 		if (started) execution.started = started;
 		return execution;
@@ -71,7 +77,7 @@ function createManagedPreparation(
 			if (unread.length) {
 				reasons.push(`Beepboop cannot read ${unread.join(', ')} for managed preparation.`);
 				reasons.push(
-					'A preparation workflow can handle the discovery read limit. Beepboop still needs access to each original file and the entire JSON submission must fit in 1 MiB. Reduce oversized files before retrying.',
+					'Use a preparation workflow to regenerate lockfiles. Large replacements are uploaded separately.',
 				);
 				return yield* precondition(reasons.join(' '));
 			}

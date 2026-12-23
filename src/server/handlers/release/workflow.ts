@@ -4,10 +4,11 @@ import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-t
 import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
+import { spliceOid } from '@/discovery/domain/editing/text-edits.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
-import { compactEdit, expandEdit } from '@/domain/compact-edit.ts';
+import { compactEdit, expandEdit, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -31,6 +32,7 @@ import { declaredManifestTargets } from '@/release/domain/cancellation.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { checkArtifactBudget, freezeEdits } from '@/release/domain/freeze-edits.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
 import { managedReleaseForObservedTag, resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
@@ -406,10 +408,50 @@ export const workflowEndpoints = {
 					? undefined
 					: new Map(source.entries.map(item => [item.path, item.sha])),
 			);
+			yield* checkArtifactBudget(prepared);
+			const artifacts = context.service.artifacts(execution.repositoryId, execution.id);
 			const edits: Edit[] = [];
 			for (const file of prepared) {
 				if ('before' in file) {
 					edits.push(file);
+					continue;
+				}
+				if ('artifact' in file) {
+					// The pinned tree already identifies the entire input to this replacement.
+					const entry = source.entries.find(item => item.path === file.path);
+					if (
+						!entry?.sha || entry.type !== 'blob' || !['100644', '100755'].includes(entry.mode)
+						|| entry.size === undefined || entry.size > maxVersionFileBytes
+					) {
+						return yield* precondition('Missing or unsupported lockfile source');
+					}
+					const { oid } = yield* artifacts.inspect(file.artifact);
+					edits.push({
+						path: file.path,
+						before: '',
+						after: '',
+						splice: {
+							beforeOid: entry.sha,
+							afterOid: oid,
+							size: entry.size,
+							offset: 0,
+							remove: entry.size,
+							insert: '',
+							artifact: file.artifact,
+						},
+					});
+					continue;
+				}
+				const blob = source.versionBlob?.(file.path);
+				if ('splice' in file && blob && (preparation.byteExact || !preparation.edits)) {
+					const { splice } = file;
+					if (
+						splice.artifact || splice.size !== blob.size || splice.beforeOid !== blob.oid
+						|| (yield* spliceOid(blob, splice)) !== splice.afterOid
+					) {
+						return yield* precondition('Prepared lockfile differs from the pinned source or claimed result');
+					}
+					edits.push({ path: file.path, before: '', after: '', splice });
 					continue;
 				}
 				const before = yield* source.read(file.path);
@@ -427,11 +469,14 @@ export const workflowEndpoints = {
 			if (!edits.some(isSubmissionEdit) && !preparation.result && !preparation.edits?.some(isSubmissionEdit)) {
 				return { unchanged: true };
 			}
+			// Historical checkpoints can predate artifact storage and today's limits.
+			const legacy = preparation.edits && !preparation.edits.some(edit => edit.splice?.artifact);
+			const submission = legacy ? edits : yield* freezeEdits(edits, plan.largeFiles, artifacts.put);
 			const result = yield* context.service.coordinators.prepared(
 				execution.repositoryId,
 				execution.id,
 				context.identity,
-				edits,
+				submission,
 			);
 			const audit = store.audit(runAttemptActor(context.identity), 'execution.prepared', result.url)
 				.pipe(logRecovered('execution.prepared-audit-failed', { executionId: execution.id }));
