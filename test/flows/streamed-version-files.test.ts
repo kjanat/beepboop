@@ -1,7 +1,9 @@
 import { expect, test } from 'bun:test';
+import { Buffer } from 'node:buffer';
 import { Effect } from 'effect';
 import { buildPreparedSnapshot, buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import { compactEdit, digestText, expandEdit, matchesSnapshotOutput, reviewEdit } from '@/domain/compact-edit.ts';
+import type { Snapshot } from '@/domain/inventory.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
 import { snapshotSource } from '@/github/contents.ts';
 import { githubRequests } from '@/github/transport.ts';
@@ -24,7 +26,7 @@ function fields(version: string) {
 	return `      .major_version = ${major},\n      .minor_version = ${minor},\n      .patch_version = ${patch},\n`;
 }
 
-async function fixture(source: string, oid = digestText(source)) {
+async function fixture(source: string, oid = digestText(source), cuts?: number[]) {
 	const bytes = new TextEncoder().encode(source);
 	const entry = { path, mode: '100644', type: 'blob', sha: oid, size: bytes.length };
 	let requests = 0;
@@ -49,8 +51,12 @@ async function fixture(source: string, oid = digestText(source)) {
 		const stride = requests === 1 ? 4093 : 2039;
 		return new Response(new ReadableStream({
 			start(controller) {
-				controller.enqueue(bytes.subarray(0, 1));
-				for (let i = 1; i < bytes.length; i += stride) controller.enqueue(bytes.subarray(i, i + stride));
+				let start = 0;
+				for (const end of cuts ?? [1]) {
+					controller.enqueue(bytes.subarray(start, end));
+					start = end;
+				}
+				for (let i = start; i < bytes.length; i += stride) controller.enqueue(bytes.subarray(i, i + stride));
 				controller.close();
 			},
 		}));
@@ -99,6 +105,49 @@ test('an overlong line falls back to the bounded whole-text planner without spli
 	if (!edit) throw new Error('Missing parser edit');
 	expect(count()).toBe(2);
 	expect(expandEdit(edit, before).after).toBe(' '.repeat(36_000) + fields('0.8.0'));
+});
+
+const header = '\uFEFF🐝\r\n';
+const sample = fields('12.34.56');
+// Split the first capture at the scanner's 16,384-unit decoded block boundary.
+const aligned = header.padEnd(16 * 1024 - sample.indexOf('12') - 2) + '\n';
+const padding = '/* line */\r\n'.repeat(3000);
+
+test.each(
+	[
+		['adjacent sets of captures', aligned + sample.repeat(2) + padding, '23.45.67', 1, 1],
+		['repeated captures across blocks and at EOF', aligned + sample + padding + sample.trimEnd(), '1.2.3', 2, 1],
+		['unchanged fields', aligned + sample + padding, '12.34.56', 1, 0],
+		['CRLF after anchored fields', aligned + sample.replaceAll('\n', '\r\n') + padding, '1.2.3', 1, 'precondition'],
+		['changes exceeding the 65,536-unit window', header + sample + padding.repeat(2) + sample, '23.45.67', 2, 1],
+	] as const,
+)('streamed and whole-document planners agree on %s', async (_, source, target, reads, outcome) => {
+	const plan = (snapshot: Snapshot) =>
+		Effect.runPromise(
+			planVersionFiles(snapshot, target, rules).pipe(
+				Effect.match({
+					onFailure: error => error.problem,
+					onSuccess: result => result.edits.map(compactEdit),
+				}),
+			),
+		);
+	const expected = await plan({
+		repository: { id: 1, name: repository.name, defaultBranch: 'main' },
+		sha: revision,
+		paths: [path],
+		files: { [path]: source },
+	});
+	expect(Array.isArray(expected) ? expected.length : expected.code).toBe(outcome);
+	const oid = digestText(source);
+	const bytes = Buffer.from(source);
+	const capture = bytes.indexOf('12,');
+	// Deliver the same bytes in one piece, split inside the BOM, emoji, CRLF
+	// and capture, then with different framing on a second pass.
+	for (const cuts of [[bytes.length], [1, 2, 4, 6, 8, capture, capture + 1, capture + 2], undefined]) {
+		const { snapshot, count } = await fixture(source, oid, cuts);
+		expect(await plan(snapshot)).toEqual(expected);
+		expect(count()).toBe(reads);
+	}
 });
 
 test('release start checks the selected tree without downloading the prepared blob', async () => {

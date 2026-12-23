@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { Clock, Effect, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
@@ -26,6 +28,7 @@ import { streamEntries } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
 import type { ReportedPublication } from '@/domain/workflow-report.ts';
+import type { SnapshotSource } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { declaredManifestTargets } from '@/release/domain/cancellation.ts';
@@ -46,6 +49,27 @@ import type { EnrolledContext } from '@/server/handlers/kit.ts';
 import { deprecatedField, verifiedWorkflow, workflow } from '@/server/handlers/kit.ts';
 import { executionViewOf } from '@/server/handlers/release/execution-view.ts';
 import { beginRelease, releasePlan } from '@/server/handlers/release/releases.ts';
+
+// Artifact submissions describe the whole regenerated file. On replay
+// the journal may instead contain text or only the changed range.
+const savedLockfileRef = Effect.fnUntraced(function*(
+	saved: Edit,
+	source: SnapshotSource,
+	artifacts: ReturnType<AutomationService['artifacts']>,
+) {
+	const splice = saved.splice;
+	const hash = createHash('sha256');
+	if (!splice) return { size: Buffer.byteLength(saved.after), digest: hash.update(saved.after).digest('hex') };
+	if (splice.artifact && splice.size === splice.remove) return splice.artifact;
+	const blob = source.versionBlob?.(saved.path);
+	if (!blob || blob.oid !== splice.beforeOid || blob.size !== splice.size) {
+		return yield* precondition('Cannot verify saved lockfile source');
+	}
+	const insert = splice.artifact ? yield* artifacts.text(splice.artifact) : splice.insert;
+	const oid = yield* spliceOid(blob, { ...splice, insert }, hash);
+	if (oid !== splice.afterOid) return yield* precondition('Cannot verify saved lockfile output');
+	return { size: splice.size - splice.remove + Buffer.byteLength(insert), digest: hash.digest('hex') };
+});
 
 function publication({ required, channel, ...reported }: ReportedPublication): Publication {
 	const distTag = reported.distTag ?? channel;
@@ -411,7 +435,22 @@ export const workflowEndpoints = {
 			yield* checkArtifactBudget(prepared);
 			const artifacts = context.service.artifacts(execution.repositoryId, execution.id);
 			const edits: Edit[] = [];
-			for (const file of prepared) {
+			for (const proposal of prepared) {
+				let file = proposal;
+				// If a full upload is already reserved, reuse it for the same
+				// output instead of staging a second object for part of its bytes.
+				if ('after' in proposal && !('before' in proposal)) {
+					const prior = preparation.uploads?.find(u =>
+						u.path === proposal.path && !u.afterOid
+						&& u.runId === context.identity.runId && u.runAttempt === context.identity.runAttempt
+					);
+					if (
+						prior && prior.artifact.size === Buffer.byteLength(proposal.after)
+						&& prior.artifact.digest === createHash('sha256').update(proposal.after).digest('hex')
+					) {
+						file = { path: proposal.path, artifact: prior.artifact };
+					}
+				}
 				if ('before' in file) {
 					edits.push(file);
 					continue;
@@ -424,6 +463,16 @@ export const workflowEndpoints = {
 						|| entry.size === undefined || entry.size > maxVersionFileBytes
 					) {
 						return yield* precondition('Missing or unsupported lockfile source');
+					}
+					if (preparation.edits) {
+						const saved = preparation.edits.find(edit => edit.path === file.path);
+						if (!saved) return yield* precondition('Missing saved lockfile');
+						const expected = yield* savedLockfileRef(saved, source, artifacts);
+						if (expected.size !== file.artifact.size || expected.digest !== file.artifact.digest) {
+							return yield* precondition('Replay differs from the saved lockfile');
+						}
+						edits.push(saved);
+						continue;
 					}
 					const { oid } = yield* artifacts.inspect(file.artifact);
 					edits.push({
@@ -470,8 +519,7 @@ export const workflowEndpoints = {
 				return { unchanged: true };
 			}
 			// Historical checkpoints can predate artifact storage and today's limits.
-			const legacy = preparation.edits && !preparation.edits.some(edit => edit.splice?.artifact);
-			const staged = legacy ? undefined : yield* stageEdits(edits, plan.largeFiles);
+			const staged = preparation.edits ? undefined : yield* stageEdits(edits, plan.largeFiles);
 			if (staged?.uploads.length) {
 				yield* context.service.coordinators.reserveUploads(
 					execution.repositoryId,

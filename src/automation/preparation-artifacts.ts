@@ -61,6 +61,21 @@ function verify(ref: ArtifactRef) {
 	});
 }
 
+// Replays validate the supplied body without ever creating another object.
+export const verifyReplay = Effect.fnUntraced(
+	function*(body: ReadableStream<Uint8Array>, ref: ArtifactRef, expected: string) {
+		const hash = createHash('sha1').update(`blob ${ref.size}\0`);
+		yield* r2(() =>
+			body.pipeThrough(verify(ref)).pipeTo(new WritableStream({
+				write(chunk) {
+					hash.update(chunk);
+				},
+			}))
+		);
+		if (hash.digest('hex') !== expected) return yield* precondition('Replay differs from the saved lockfile');
+	},
+);
+
 export function preparationArtifacts(bucket: PreparationBucket, repositoryId: number, executionId: string) {
 	const prefix = `v1/${repositoryId}/${Buffer.from(executionId).toString('base64url')}/`;
 	const upload = Effect.fnUntraced(function*(value: Bytes, ref: ArtifactRef) {

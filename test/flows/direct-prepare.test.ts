@@ -520,3 +520,114 @@ test('concurrent and retried uploads reserve storage before writing to R2', asyn
 	expect((await upload('d'.repeat(40000))).status).toBe(422);
 	expect(world.artifacts.objects.size).toBe(2);
 });
+
+test.each(['inline', 'splice', 'artifact'])(
+	'regenerated lockfiles replay across transports after %s acceptance',
+	async first => {
+		const { repository, executionId, prepare, edits, run, head } = await beginVersionCommit(
+			'regenerate',
+			' '.repeat(40000),
+		);
+		const path = 'package-lock.json';
+		const token = await world.runToken(runIdentity(repository, run, 'prepare.yml'));
+		const before = defined(world.github.file(repository, path, head.sha));
+		const after = before.replaceAll('1.0.0', '0.7.0');
+		const artifact = { digest: createHash('sha256').update(after).digest('hex'), size: Buffer.byteLength(after) };
+		const upload = () => world.handle(new Request(
+			origin + '/api/workflow/preparation-artifact?'
+				+ new URLSearchParams({ executionId, path, digest: artifact.digest }),
+			{
+				method: 'PUT',
+				headers: { authorization: 'Bearer ' + token, 'content-length': String(artifact.size) },
+				body: after,
+			},
+		));
+		const submit = (file: object) => prepare('/api/workflow/prepared', {
+			executionId,
+			files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), { path, ...file }],
+		});
+		const splice = (text: string) => defined(compactEdit({ path, before, after: text }).splice);
+		const choices = new Map<string, object>([
+			['inline', { content: after }],
+			['splice', { splice: splice(after) }],
+			['artifact', { artifact }],
+		]);
+		if (first === 'artifact') {
+			expect((await upload()).status).toBe(200);
+			expect((await submit({ content: 'small' })).status).toBe(422);
+			expect((await submit({ splice: splice(before.replaceAll('1.0.0', '0.8.0')) })).status).toBe(422);
+			expect(world.github.head(repository)).toBe(head.sha);
+		}
+		const storage = world.coordinators.instance(String(repository.id)).storage;
+		const key = `execution:${executionId}`;
+		if (first === 'inline') {
+			// Earlier attempts consumed all 8 MiB. No additional writes are
+			// permitted, even on a matching binary retry after acceptance.
+			const current = decodeExecutionV1(await storage.get(key));
+			const prior = current.preparation;
+			if (prior?._tag !== 'Delegated') throw new Error('Missing preparation');
+			const uploads = [{
+				path,
+				runId: 321,
+				runAttempt: 1,
+				artifact: { digest: 'a'.repeat(64), size: 4194304 },
+				priorBytes: 4194304,
+			}];
+			await storage.put(key, { ...current, preparation: { ...prior, uploads } });
+			expect((await upload()).status).toBe(422);
+		}
+		const result = await submit(defined(choices.get(first)));
+		expect(result.status).toBe(200);
+		const count = repository.commits.size;
+		const saved = decodeExecutionV1(await storage.get(key));
+		const prep = saved.preparation;
+		if (prep?._tag !== 'Delegated') throw new Error('Expected saved preparation');
+		const { result: _prior, ...pending } = prep;
+		const writes = world.artifacts.objects.size;
+		expect(writes).toBe(first === 'artifact' ? 1 : 0);
+		expect((await upload()).status).toBe(200);
+		expect(world.artifacts.objects.size).toBe(writes);
+		for (const file of choices.values()) {
+			expect((await submit(file)).body).toEqual(result.body);
+			await storage.put(key, { ...saved, preparation: pending });
+			expect((await submit(file)).body).toEqual(result.body);
+		}
+		expect((await submit({ content: after + 'x' })).status).toBe(422);
+		expect(repository.commits.size).toBe(count);
+		expect(world.artifacts.objects.size).toBe(writes);
+	},
+);
+
+test('an outstanding upload cannot be replaced by an inline submission while R2 is writing', async () => {
+	const { repository, executionId, prepare, edits, run, head } = await beginVersionCommit('regenerate');
+	const path = 'package-lock.json', body = 'changed';
+	const token = await world.runToken(runIdentity(repository, run, 'prepare.yml'));
+	const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+	const put = world.artifacts.put.bind(world.artifacts);
+	world.artifacts.put = async (...args) => {
+		entered.resolve();
+		await release.promise;
+		return put(...args);
+	};
+	const upload = world.handle(new Request(
+		origin + '/api/workflow/preparation-artifact?' + new URLSearchParams({
+			executionId,
+			path,
+			digest: createHash('sha256').update(body).digest('hex'),
+		}),
+		{ method: 'PUT', headers: { authorization: 'Bearer ' + token, 'content-length': String(body.length) }, body },
+	));
+	const submit = (content: string) => prepare('/api/workflow/prepared', {
+		executionId,
+		files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), { path, content }],
+	});
+	try {
+		await entered.promise;
+		expect((await submit('other')).status).toBe(422);
+		expect(world.github.head(repository)).toBe(head.sha);
+	} finally {
+		release.resolve();
+	}
+	expect((await upload).status).toBe(200);
+	expect((await submit(body)).status).toBe(200);
+});
