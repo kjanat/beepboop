@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
@@ -12,8 +14,8 @@ import {
 	ReleaseCommits,
 } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
-import { compactEdit } from '@/domain/compact-edit.ts';
-import type { ArtifactUpload } from '@/domain/edit-splice.ts';
+import { compactEdit, digestText } from '@/domain/compact-edit.ts';
+import type { ArtifactRef, ArtifactUpload } from '@/domain/edit-splice.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
@@ -64,6 +66,11 @@ function orderedSubmission(edits: readonly Edit[]) {
 	return edits.map(compactEdit).sort((a, b) => a.path.localeCompare(b.path));
 }
 
+function inlineArtifact(edit: Edit): ArtifactRef | undefined {
+	if (edit.splice) return edit.splice.artifact;
+	return { digest: createHash('sha256').update(edit.after).digest('hex'), size: Buffer.byteLength(edit.after) };
+}
+
 function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[]): boolean {
 	const previous = orderedSubmission(stored);
 	if (structurallyEqual(previous, incoming)) return true;
@@ -74,6 +81,12 @@ function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[]): 
 		if (edit.splice) return edit;
 		const retry = incoming.find(file => file.path === edit.path);
 		if (!retry) return edit;
+		const splice = retry.splice;
+		if (
+			splice?.artifact && splice.offset === 0 && splice.remove === splice.size
+			&& structurallyEqual(inlineArtifact(edit), splice.artifact) && digestText(edit.after) === splice.afterOid
+			&& (digestText(edit.before) === splice.beforeOid || digestText(`\uFEFF${edit.before}`) === splice.beforeOid)
+		) return retry;
 		const candidate = compactEdit({ ...edit, before: `\uFEFF${edit.before}` });
 		return structurallyEqual(candidate, retry) ? candidate : edit;
 	});
@@ -349,18 +362,27 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Expected a running delegated preparation');
 					}
 					const reserved = new Map(preparation.uploads?.map(upload => [upload.path, upload]));
-					const initial = reserved.size;
-					for (const upload of uploads) {
-						const prior = preparation.edits
-							? preparation.edits.find(edit => edit.path === upload.path)?.splice?.artifact
-							: reserved.get(upload.path)?.artifact;
-						if (prior || preparation.edits) {
-							if (prior?.digest !== upload.artifact.digest || prior.size !== upload.artifact.size) {
+					const { runId, runAttempt } = identity;
+					let changed = false;
+					for (const { path, artifact } of uploads) {
+						const saved = preparation.edits?.find(edit => edit.path === path);
+						const previous = reserved.get(path);
+						const bound = previous?.runId === runId && previous.runAttempt === runAttempt;
+						if (preparation.edits || bound) {
+							const expected = saved ? inlineArtifact(saved) : bound ? previous.artifact : undefined;
+							if (!structurallyEqual(expected, artifact)) {
 								return yield* precondition('Preparation upload changed; retry with the original bytes');
 							}
-						} else reserved.set(upload.path, upload);
+							continue;
+						}
+						// A new bound attempt may regenerate different bytes. Keep charging
+						// the previous reservation: its R2 write may still be in flight.
+						let priorBytes = previous?.priorBytes ?? 0;
+						if (previous && !structurallyEqual(previous.artifact, artifact)) priorBytes += previous.artifact.size;
+						reserved.set(path, { path, artifact, runId, runAttempt, priorBytes });
+						changed = true;
 					}
-					if (reserved.size === initial) return;
+					if (!changed) return;
 					const next = [...reserved.values()];
 					yield* checkArtifactBudget([...preparation.plan.edits, ...next]);
 					yield* executions.put({ ...execution, preparation: { ...preparation, uploads: next } });

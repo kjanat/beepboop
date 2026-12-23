@@ -10,7 +10,13 @@ export const artifactRefSchema = mutableStruct({
 	size: count.check(Schema.isLessThanOrEqualTo(4 * 1024 * 1024)),
 });
 export type ArtifactRef = typeof artifactRefSchema.Type;
-export const artifactUploadSchema = mutableStruct({ path: Schema.String, artifact: artifactRefSchema });
+export const artifactUploadSchema = mutableStruct({
+	path: Schema.String,
+	artifact: artifactRefSchema,
+	runId: Schema.optional(count),
+	runAttempt: Schema.optional(count),
+	priorBytes: Schema.optional(count),
+});
 export type ArtifactUpload = typeof artifactUploadSchema.Type;
 
 /** Git blob IDs and UTF-8 byte coordinates at the plan's immutable sourceSha. */

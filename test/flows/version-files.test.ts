@@ -15,7 +15,7 @@ import { re2Pattern, versionFileSchema } from '@/domain/version-files.ts';
 import { decodeSync, encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1, executionSchema } from '@/release/adapters/codecs/execution-v1.ts';
 import { preparationCheckpoint } from '@/release/domain/execution/execution.ts';
-import { freezeEdits, reviewEdits } from '@/release/domain/freeze-edits.ts';
+import { freezeEdits, reviewEdits, stageEdits } from '@/release/domain/freeze-edits.ts';
 import { planIdentity } from '@/release/domain/identity-keys.ts';
 import { createReleasePreparation } from '@/release/domain/managed.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
@@ -928,4 +928,30 @@ test('large-file budget counts final bytes once per path, including unchanged sn
 test('enforce the aggregate artifact budget even when every file is at the inline file limit', async () => {
 	const edits = Array.from({ length: 9 }, (_, i) => ({ path: String(i), before: 'a', after: 'b'.repeat(1_048_576) }));
 	await expect(Effect.runPromise(freezeEdits(edits))).rejects.toThrow('artifacts exceed 8 MiB');
+});
+
+test('only newly externalized edits reserve uploads when a digest is already planned', async () => {
+	const edit = { path: 'a', before: 'old', after: 'z'.repeat(900_000) };
+	const staged = await Effect.runPromise(stageEdits([edit]));
+	const next = await Effect.runPromise(stageEdits([...staged.edits, { ...edit, path: 'b' }]));
+	const artifact = staged.edits[0]?.splice?.artifact;
+	if (!artifact) throw new Error('Missing planned artifact');
+	expect(next.uploads).toEqual([{ path: 'b', artifact }]);
+});
+
+test('aggregate compaction keeps the actual version change in preview', async () => {
+	const padding = 'x'.repeat(15000);
+	const edits = Array.from({ length: 10 }, (_, index) => ({
+		path: String(index),
+		before: padding + '1.0.0' + padding,
+		after: padding + '1.0.1' + padding,
+	}));
+	const review = await Effect.runPromise(reviewEdits(edits));
+	const stored = await Effect.runPromise(stageEdits(edits));
+	expect(review.map(edit => edit.splice)).toEqual(stored.edits.map(edit => edit.splice));
+	for (const edit of review) {
+		expect(edit.splice?.artifact).toBeDefined();
+		expect(edit.before).toContain('1.0.0');
+		expect(edit.after).toContain('1.0.1');
+	}
 });

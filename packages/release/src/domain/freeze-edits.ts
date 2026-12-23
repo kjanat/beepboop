@@ -4,10 +4,12 @@ import { Effect } from 'effect';
 import {
 	compactEdit,
 	digestText,
+	excerpt,
 	inlineEditLimit,
 	inlineFileLimit,
 	maxLargeFileBytes,
 	maxVersionFileBytes,
+	replacement,
 	reviewEdit,
 	withinEditBudget,
 } from '@/domain/compact-edit.ts';
@@ -118,8 +120,8 @@ export const stageEdits = Effect.fnUntraced(
 				}
 			}
 		});
-		const uploads = frozen.flatMap(({ path, splice }) =>
-			splice?.artifact && pending.has(splice.artifact.digest) ? [{ path, artifact: splice.artifact }] : []
+		const uploads = frozen.flatMap(({ path, splice }, index) =>
+			splice?.artifact && !compact[index]?.splice?.artifact ? [{ path, artifact: splice.artifact }] : []
 		);
 		return { edits: frozen, persist, uploads };
 	},
@@ -134,11 +136,11 @@ export const freezeEdits = Effect.fnUntraced(
 );
 
 export function checkArtifactBudget(
-	edits: readonly { path: string; artifact?: ArtifactRef; splice?: Edit['splice'] }[],
+	edits: readonly { path: string; artifact?: ArtifactRef; splice?: Edit['splice']; priorBytes?: number }[],
 ) {
 	let remaining = maxLargeFileBytes;
 	for (const edit of edits) {
-		if (edit.artifact) remaining -= edit.artifact.size;
+		if (edit.artifact) remaining -= edit.artifact.size + (edit.priorBytes ?? 0);
 		else if ('splice' in edit) remaining -= edit.splice?.artifact?.size ?? 0;
 	}
 	return remaining < 0 ? Effect.fail(precondition('Preparation artifacts exceed 8 MiB in total')) : Effect.void;
@@ -146,7 +148,7 @@ export function checkArtifactBudget(
 
 function clip(value: string) {
 	if (value.length <= 1024) return value;
-	return value.slice(0, 512).toWellFormed() + '\n…\n' + value.slice(-512).toWellFormed();
+	return `${value.slice(0, 512).toWellFormed()}\n…\n${value.slice(-512).toWellFormed()}`;
 }
 
 // Preview carries the same artifact identities as enqueue, without uploading
@@ -157,6 +159,14 @@ export const reviewEdits = Effect.fnUntraced(function*(edits: readonly Edit[]) {
 	return staged.edits.map((edit, i) => {
 		const preview = previews[i];
 		if (!edit.splice || !preview) return edit;
+		// A group of small edits can turn into whole-file artifacts only at
+		// staging time. Center their excerpts on the actual differences.
+		if (!preview.splice) {
+			const original = Buffer.from(preview.before);
+			const change = replacement(original, Buffer.from(preview.after));
+			const display = excerpt(original, change);
+			return { ...edit, before: clip(display.before), after: clip(display.after) };
+		}
 		return { ...edit, before: clip(preview.before), after: clip(preview.after) };
 	});
 });

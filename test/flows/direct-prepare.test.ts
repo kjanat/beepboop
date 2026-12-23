@@ -329,7 +329,7 @@ test('a saved inline submission with an unchanged lockfile can be replayed after
 
 test.each(['oversized', 'BOM', 'unchanged BOM'])('resume a stored %s lockfile checkpoint', async scenario => {
 	const bom = scenario === 'oversized' ? '' : '\uFEFF';
-	const { repository, executionId, prepare, head, edits } = await beginVersionCommit('regenerate', bom);
+	const { repository, executionId, prepare, head, edits, run } = await beginVersionCommit('regenerate', bom);
 	const lock = 'package-lock.json';
 	const before = defined(world.github.file(repository, lock, head.sha)).slice(bom.length);
 	const changed = bom ? before.replaceAll('1.0.0', '0.7.0') : 'x'.repeat(530_000);
@@ -353,6 +353,30 @@ test.each(['oversized', 'BOM', 'unchanged BOM'])('resume a stored %s lockfile ch
 	const result = { kind: 'commit', head: checkpoint, url };
 	const pending = { ...preparation, edits: oldEdits, head: checkpoint };
 	await storage.put(key, { ...saved, preparation: { ...pending, result } });
+	const token = await world.runToken(runIdentity(repository, run, 'prepare.yml'));
+	const upload = (body: string) =>
+		world.handle(new Request(
+			origin + '/api/workflow/preparation-artifact?' + new URLSearchParams({
+				executionId,
+				path: lock,
+				digest: createHash('sha256').update(body).digest('hex'),
+			}),
+			{
+				method: 'PUT',
+				headers: { authorization: 'Bearer ' + token, 'content-length': String(Buffer.byteLength(body)) },
+				body,
+			},
+		));
+	expect((await upload('\uFEFF' + after)).status).toBe(422);
+	const uploaded = await upload(after);
+	expect(uploaded.status).toBe(200);
+	const artifact = { digest: createHash('sha256').update(after).digest('hex'), size: Buffer.byteLength(after) };
+	expect(await uploaded.json()).toEqual({ artifact });
+	const resubmit = () => prepare('/api/workflow/prepared', {
+		executionId,
+		files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), { path: lock, artifact }],
+	});
+	expect((await resubmit()).body).toEqual(result);
 	const acknowledged = await submit(after);
 	expect(acknowledged.status).toBe(200);
 	expect(acknowledged.body).toEqual(result);
@@ -361,7 +385,7 @@ test.each(['oversized', 'BOM', 'unchanged BOM'])('resume a stored %s lockfile ch
 	const commits = repository.commits.size;
 	await storage.put(key, { ...saved, preparation: pending });
 	expect((await submit(after + 'y')).status).toBe(422);
-	const resumed = await submit(after);
+	const resumed = await resubmit();
 	expect(resumed.status).toBe(200);
 	expect(resumed.body).toEqual(result);
 	expect(repository.commits.size).toBe(commits);
@@ -449,7 +473,7 @@ test('concurrent and retried uploads reserve storage before writing to R2', asyn
 	const { repository, executionId, run, prepare, edits } = await beginVersionCommit('regenerate');
 	const path = 'package-lock.json';
 	const token = await world.runToken(runIdentity(repository, run, 'prepare.yml'));
-	const upload = (body: string) => world.handle(new Request(
+	const upload = (body: string, bearer = token) => world.handle(new Request(
 		origin + '/api/workflow/preparation-artifact?' + new URLSearchParams({
 			executionId,
 			path,
@@ -457,12 +481,12 @@ test('concurrent and retried uploads reserve storage before writing to R2', asyn
 		}),
 		{
 			method: 'PUT',
-			headers: { authorization: 'Bearer ' + token, 'content-length': String(body.length) },
+			headers: { authorization: 'Bearer ' + bearer, 'content-length': String(body.length) },
 			body,
 		},
 	));
 	const inputs = ['a'.repeat(40000), 'b'.repeat(40000)];
-	const results = await Promise.all(inputs.map(upload));
+	const results = await Promise.all(inputs.map(body => upload(body)));
 	expect(results.map(r => r.status).sort()).toEqual([200, 422]);
 	const accepted = defined(inputs[results.findIndex(r => r.status === 200)]);
 	expect((await upload(accepted)).status).toBe(200);
@@ -480,11 +504,19 @@ test('concurrent and retried uploads reserve storage before writing to R2', asyn
 	const prep = execution.preparation;
 	if (prep?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
 	expect(prep.uploads).toHaveLength(1);
+	await storage.put(key, { ...execution, runAttempt: 2 });
+	const second = await world.runToken({ ...runIdentity(repository, run, 'prepare.yml'), attempt: 2 });
+	expect((await upload(accepted)).status).toBe(403);
+	expect((await upload('e'.repeat(40000), second)).status).toBe(200);
+	expect((await upload(accepted, second)).status).toBe(422);
+	const rebound = decodeExecutionV1(await storage.get(key)).preparation;
+	if (rebound?._tag !== 'Delegated') throw new Error('Missing new reservation');
+	expect(rebound.uploads?.[0]).toMatchObject({ runAttempt: 2, priorBytes: 40000 });
 	const uploads = ['one/bun.lock', 'two/bun.lock'].map((path, i) => ({
 		path,
 		artifact: { size: 4 * 1024 * 1024, digest: String(i).repeat(64) },
 	}));
 	await storage.put(key, { ...execution, preparation: { ...prep, uploads } });
 	expect((await upload('d'.repeat(40000))).status).toBe(422);
-	expect(world.artifacts.objects.size).toBe(1);
+	expect(world.artifacts.objects.size).toBe(2);
 });
