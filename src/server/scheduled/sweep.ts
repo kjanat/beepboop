@@ -15,6 +15,7 @@ import { deliverPending } from '@/notifications/event-delivery.ts';
 import { pollPackages } from '@/notifications/package-watch.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import { reviewGrants, reviewUninspectedGrants } from '@/server/scheduled/grants.ts';
+import { sweepPreparationArtifacts } from '@/server/scheduled/preparation-artifacts.ts';
 
 const changeRetention = 7 * 24 * 60 * 60 * 1000;
 
@@ -82,6 +83,13 @@ export function sweep(automation: AutomationService): Effect.Effect<void, Domain
 		const clock = yield* Clock.Clock;
 		yield* automation.authentication.ephemeralDocuments.sweep();
 		yield* automation.changes.prune(clock.currentTimeMillisUnsafe() - changeRetention);
+		yield* sweepPreparationArtifacts(
+			automation.store.db,
+			automation.env.PREPARATION_ARTIFACTS,
+			automation.coordinators.execution,
+			clock.currentTimeMillisUnsafe(),
+			automation.env.PREPARATION_ARTIFACT_RECOVERY_DAYS,
+		).pipe(logRecovered('preparation-artifacts.sweep-failed'));
 		yield* Effect.suspend(() => deliverPending(automation.eventDelivery()));
 		yield* automation.winget().reconcile();
 		for (const repository of yield* automation.store.repositories.enrollments) {

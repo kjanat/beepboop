@@ -53,7 +53,7 @@ test('Beepboop verifies artifacts, resolves action refs, translates RPC errors a
 			status: 200,
 			body: { interrupted: true, state: 'pending', runId: null, unchanged: true },
 		},
-		{ kind: 'r2', status: 200, body: { oid: digestText('π'.repeat(600_000)), unchanged: true } },
+		{ kind: 'r2', status: 200, body: { oid: digestText('π'.repeat(600_000)), unchanged: true, afterDelete: ['retirement-fixture/b'] } },
 	]);
 	expect(stdout).not.toContain('server-only');
 });

@@ -98,6 +98,7 @@ import { freezeEdits } from '@/release/domain/freeze-edits.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import { PushReleaseStarts } from '@/release/services/push-release-starts.ts';
 import type { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
+import type { RetirementBucket } from '@/server/scheduled/preparation-artifacts.ts';
 import { sweep } from '@/server/scheduled/sweep.ts';
 import { releaseAfterMerge } from '@/setup/body.ts';
 import { bootstrapOffers } from '@/setup/bootstrap.ts';
@@ -149,7 +150,8 @@ export interface AutomationBindings extends AuthBindings, GitHubAppKey, WinGetBi
 	VAULT_KEYS: string;
 	VAULT_ACTIVE_KEY: string;
 	NOTIFICATION_QUEUE: NotificationQueue;
-	PREPARATION_ARTIFACTS: PreparationBucket;
+	PREPARATION_ARTIFACTS: PreparationBucket & RetirementBucket;
+	PREPARATION_ARTIFACT_RECOVERY_DAYS?: string;
 }
 export interface ParsedAutomationBindings extends AutomationBindings {
 	readonly vaultKeyring: VaultKeyring;
