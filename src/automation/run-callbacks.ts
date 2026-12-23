@@ -373,8 +373,14 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					for (const { path, artifact, afterOid } of uploads) {
 						const previous = reserved.get(path);
 						if (previous?.runId === runId && previous.runAttempt === runAttempt) {
-							if (!structurallyEqual(previous.artifact, artifact) || previous.afterOid !== afterOid) {
+							if (!structurallyEqual(previous.artifact, artifact)) {
 								return yield* precondition('Preparation upload changed; retry with the original bytes');
+							}
+							// A binary retry can fill this exact reservation but cannot change its output identity.
+							if (afterOid && previous.afterOid !== afterOid) {
+								return yield* precondition(previous.afterOid
+									? 'Preparation upload changed; retry with the original bytes'
+									: 'Stored preparation upload has no verified output ID; retry in a new workflow attempt');
 							}
 							continue;
 						}
@@ -426,9 +432,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					// historical submission can still need to reconcile a saved Git head.
 					// Journal unchanged locks too. Release start verifies their contents
 					// at the selected commit, while only changes go to the Git writer.
-					const edited = preparation.edits
-						? preparation
-						: { ...preparation, uploads: undefined, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
+					const accepted = preparation.edits ?? (yield* freezeEdits(ordered, preparation.plan.largeFiles));
+					const edited = preparation.edits ? preparation : { ...preparation, uploads: undefined, edits: accepted };
 					const submitting: Execution = { ...execution, preparation: edited };
 					if (!preparation.edits) yield* executions.put(submitting);
 					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;
@@ -441,8 +446,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						// Resume a packed checkpoint with the edits that produced it, not the retry transport.
-						edits: (preparation.packed && preparation.edits ? preparation.edits : ordered).filter(isSubmissionEdit),
+						// The accepted edits determine the writer strategy, even before a checkpoint exists.
+						edits: accepted.filter(isSubmissionEdit),
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;

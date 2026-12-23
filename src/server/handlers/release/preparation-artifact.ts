@@ -67,7 +67,14 @@ export const preparationArtifact = Effect.fnUntraced(function*(request: Request,
 	if (preparation.edits) {
 		const saved = preparation.edits.find(edit => edit.path === path);
 		if (!saved) return yield* precondition('Missing saved lockfile');
-		yield* verifyReplay(request.body, artifact, saved.splice?.afterOid ?? digestText(saved.after));
+		const splice = saved.splice;
+		const ref = splice?.artifact;
+		// Before publication, restore only the exact referenced whole-file object.
+		// Inline edits and partial inserts never admit a new object on binary replay.
+		const restored = !preparation.result && splice && ref && splice.offset === 0 && splice.remove === splice.size
+			&& ref.digest === artifact.digest && ref.size === artifact.size
+			&& (yield* store.restoreMissing(request.body, ref));
+		if (!restored) yield* verifyReplay(request.body, artifact, splice?.afterOid ?? digestText(saved.after));
 	} else {
 		yield* service.coordinators.reserveUploads(execution.repositoryId, execution.id, identity, [{ path, artifact }]);
 		yield* store.upload(request.body, artifact);

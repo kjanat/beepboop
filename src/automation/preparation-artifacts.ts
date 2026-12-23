@@ -126,6 +126,15 @@ export function preparationArtifacts(bucket: PreparationBucket, repositoryId: nu
 	return {
 		upload,
 		open,
+		restoreMissing: Effect.fnUntraced(function*(body: ReadableStream<Uint8Array>, ref: ArtifactRef) {
+			const object = yield* withPreparationBucket(() => bucket.head(prefix + ref.digest));
+			if (object) {
+				if (!matches(ref, object)) return yield* precondition('Preparation artifact metadata mismatch');
+				return false;
+			}
+			yield* upload(body, ref);
+			return true;
+		}),
 		put: Effect.fnUntraced(function*(bytes: Uint8Array) {
 			const ref = { digest: createHash('sha256').update(bytes).digest('hex'), size: bytes.byteLength };
 			yield* upload(bytes, ref);

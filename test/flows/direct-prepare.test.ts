@@ -602,7 +602,31 @@ test.each(['inline', 'splice', 'artifact'])(
 	},
 );
 
-test('an inline retry resumes a packed version PR checkpoint created from a lockfile upload', async () => {
+test('a splice retry uses accepted inline edits before the version PR has a checkpoint', async () => {
+	const { repository, executionId, prepare, edits, head } = await beginVersionCommit('regenerate', '', '', '', true);
+	const path = 'package-lock.json';
+	const before = defined(world.github.file(repository, path, head.sha));
+	const after = before.replaceAll('1.0.0', '0.7.0');
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = 'execution:' + executionId;
+	const execution = decodeExecutionV1(await storage.get(key));
+	const pending = execution.preparation;
+	if (pending?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	const accepted = [...edits, { path, before, after }];
+	expect(accepted.some(edit => edit.splice)).toBe(false);
+	await storage.put(key, { ...execution, preparation: { ...pending, edits: accepted } });
+	const pack = spyOn(RepositoryGateway.prototype, 'preparePack');
+	try {
+		const files = edits.map(edit => ({ path: edit.path, content: edit.after }));
+		const splice = { beforeOid: digestText(before), afterOid: digestText(after), offset: 0, remove: before.length, size: before.length, insert: after };
+		expect((await prepare('/api/workflow/prepared', { executionId, files: [...files, { path, splice }] })).status).toBe(200);
+		expect(pack).not.toHaveBeenCalled();
+	} finally {
+		pack.mockRestore();
+	}
+});
+
+test('a missing accepted lockfile can be restored before an inline retry resumes its packed checkpoint', async () => {
 	const { repository, executionId, prepare, edits, run } = await beginVersionCommit('regenerate', '', '', '', true);
 	const path = 'package-lock.json';
 	const after = '{"version":"0.7.0","lockfileVersion":3,"packages":{"":{"version":"0.7.0"}}}';
@@ -617,19 +641,20 @@ test('an inline retry resumes a packed version PR checkpoint created from a lock
 	);
 	repository.refs.delete('heads/' + branch);
 	const artifact = { digest: createHash('sha256').update(after).digest('hex'), size: Buffer.byteLength(after) };
-	const upload = await world.handle(new Request(
+	const token = await world.runToken(runIdentity(repository, run, 'prepare.yml'));
+	const upload = (body: string, digest: string) => world.handle(new Request(
 		origin + '/api/workflow/preparation-artifact?'
-			+ new URLSearchParams({ executionId, path, digest: artifact.digest }),
+			+ new URLSearchParams({ executionId, path, digest }),
 		{
 			method: 'PUT',
 			headers: {
-				authorization: 'Bearer ' + await world.runToken(runIdentity(repository, run, 'prepare.yml')),
+				authorization: 'Bearer ' + token,
 				'content-length': String(artifact.size),
 			},
-			body: after,
+			body,
 		},
 	));
-	expect(upload.status).toBe(200);
+	expect((await upload(after, artifact.digest)).status).toBe(200);
 	let pushes = 0;
 	const pack = spyOn(RepositoryGateway.prototype, 'preparePack').mockImplementation((_name, _token, _base, packedEdits) => {
 		expect(packedEdits.find(edit => edit.path === path)?.splice?.artifact).toEqual(artifact);
@@ -652,12 +677,56 @@ test('an inline retry resumes a packed version PR checkpoint created from a lock
 		const pending = decodeExecutionV1(await storage.get('execution:' + executionId)).preparation;
 		expect(pending?.head).toBe(packedHead);
 		expect(repository.pulls).toHaveLength(0);
+		const key = one([...world.artifacts.objects.keys()], 'lockfile artifact');
+		world.artifacts.objects.delete(key);
+		expect((await upload('x'.repeat(artifact.size), artifact.digest)).status).toBe(422);
+		expect(world.artifacts.objects.has(key)).toBe(false);
+		expect((await upload(after, artifact.digest)).status).toBe(200);
+		expect(world.artifacts.objects.has(key)).toBe(true);
 		expect((await submit({ content: after })).status).toBe(200);
 		expect(one(repository.pulls, 'version PR').head.sha).toBe(packedHead);
 		expect(pushes).toBe(2);
 	} finally {
 		pack.mockRestore();
 	}
+});
+
+test('a failed JSON lockfile upload can be completed over binary transport without changing its reservation', async () => {
+	const { repository, executionId, run, prepare, edits } = await beginVersionCommit('regenerate');
+	const path = 'package-lock.json', body = 'z'.repeat(40000);
+	const artifact = { digest: createHash('sha256').update(body).digest('hex'), size: Buffer.byteLength(body) };
+	const files = edits.map(edit => ({ path: edit.path, content: edit.after }));
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = 'execution:' + executionId;
+	const put = spyOn(world.artifacts, 'put').mockImplementationOnce(async () => {
+		throw new Error('R2 write interrupted');
+	});
+	try {
+		expect((await prepare('/api/workflow/prepared', { executionId, files: [...files, { path, content: body }] })).status)
+			.toBe(502);
+	} finally {
+		put.mockRestore();
+	}
+	const pending = decodeExecutionV1(await storage.get(key)).preparation;
+	if (pending?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	expect(pending.uploads).toEqual([expect.objectContaining({ path, artifact, afterOid: digestText(body) })]);
+	const upload = await world.handle(new Request(
+		origin + '/api/workflow/preparation-artifact?' + new URLSearchParams({ executionId, path, digest: artifact.digest }),
+		{
+			method: 'PUT',
+			headers: {
+				authorization: 'Bearer ' + await world.runToken(runIdentity(repository, run, 'prepare.yml')),
+				'content-length': String(artifact.size),
+			},
+			body,
+		},
+	));
+	expect(upload.status).toBe(200);
+	const resumed = decodeExecutionV1(await storage.get(key)).preparation;
+	if (resumed?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	expect(resumed.uploads).toEqual(pending.uploads);
+	expect((await prepare('/api/workflow/prepared', { executionId, files: [...files, { path, artifact }] })).status)
+		.toBe(200);
 });
 
 test('an outstanding upload cannot be replaced by an inline submission while R2 is writing', async () => {
