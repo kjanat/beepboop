@@ -3,6 +3,7 @@ import type { Actor, AuditAction } from '@/domain/audit.ts';
 import type { AutomationEventKind } from '@/domain/automation-events.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
+import type { ArtifactUpload } from '@/domain/edit-splice.ts';
 import type { ExecutionApprover } from '@/domain/execution-approvers.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
@@ -21,12 +22,13 @@ import type { Publication } from '@/publication/domain/publication.ts';
 import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
 import type { ResolvedInput } from '@/release/domain/execution/outputs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
+import type { SnapshotBudget } from '@/release/domain/freeze-edits.ts';
 import type { FrozenPackageTag } from '@/release/domain/package-tags.ts';
 import type { LockfilePreparation } from '@/release/domain/planning/lockfiles.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
 
 export type { Configuration, Stream, Subscription, WorkflowBinding } from '@/domain/configuration/schema.ts';
-export interface ReleasePlan {
+export interface ReleasePlan extends SnapshotBudget {
 	_tag: 'Release';
 	lockfiles?: string[];
 	lockfilePreparation?: LockfilePreparation;
@@ -93,7 +95,14 @@ export interface PreparationOutcome {
 	started?: ReleaseStarted;
 }
 export type PreparationPlan = ReleasePlan | ReleaseSetPlan;
+export interface PackedCommit {
+	readonly author: string;
+	readonly message: string;
+}
 interface PreparationProgress {
+	/** Older Contents readers stripped one leading UTF-8 BOM from inline sources. */
+	byteExact?: true;
+	packed?: PackedCommit;
 	head?: string;
 	result?: PreparationResult;
 }
@@ -107,6 +116,7 @@ export type ManagedPreparation = PreparationProgress & {
 export type DelegatedPreparation = PreparationProgress & {
 	_tag: 'Delegated';
 	plan: PreparationPlan;
+	uploads?: ArtifactUpload[];
 	edits?: Edit[];
 };
 export type Preparation = ManagedPreparation | DelegatedPreparation;

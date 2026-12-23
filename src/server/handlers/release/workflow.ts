@@ -4,9 +4,11 @@ import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-t
 import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
-import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { spliceOid } from '@/discovery/domain/editing/text-edits.ts';
+import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
+import { compactEdit, expandEdit, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -30,10 +32,12 @@ import { declaredManifestTargets } from '@/release/domain/cancellation.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { checkArtifactBudget, stageEdits } from '@/release/domain/freeze-edits.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
 import { managedReleaseForObservedTag, resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
 import {
+	isSubmissionEdit,
 	preparedFilesMatchingPlan,
 	workflowRunReleaseStartRefusal,
 } from '@/release/domain/planning/workflow-run-release-rules.ts';
@@ -323,6 +327,7 @@ export const workflowEndpoints = {
 				deadline,
 				context.startedAt + timing.observationMs,
 			);
+			const plan = registered.preparation?.plan;
 			if (registered.operation === releaseOperation) yield* context.service.prepareJsr(registered);
 			const warnings = (repository?.diagnostics ?? []).filter(entry => configurationWarningCodes.includes(entry.code));
 			const annotations = warnings.map(entry => ({
@@ -337,7 +342,7 @@ export const workflowEndpoints = {
 				...plannedPublicationUrls(registered),
 				configurationWarnings: [...new Set(annotations.map(entry => entry.message))],
 				configurationWarningAnnotations: annotations,
-				plan: registered.preparation?.plan,
+				plan: plan && { ...plan, edits: plan.edits.map(compactEdit) },
 				resolvedInputs: registered.resolvedInputs,
 				package: registered.package,
 				draftRelease: registered.draftRelease,
@@ -381,34 +386,107 @@ export const workflowEndpoints = {
 		Effect.gen(function*() {
 			const execution = yield* boundExecution(context, input.executionId);
 			const { gateway, store } = context.service;
-			const plan = execution.preparation?._tag === 'Delegated' ? execution.preparation.plan : undefined;
-			if (execution.operation !== prepareOperation || !plan) {
+			const preparation = execution.preparation;
+			if (execution.operation !== prepareOperation || preparation?._tag !== 'Delegated') {
 				return yield* precondition('Execution has no preparation plan');
 			}
-			const source = yield* repositorySnapshot(
-				gateway,
-				execution.repository,
-				execution.repositoryId,
-				execution.sourceSha,
-				plan.edits.map(edit => edit.path),
+			const { plan } = preparation;
+			const source = yield* gateway.snapshotSource(execution.repository, execution.repositoryId, execution.sourceSha);
+			const paths = source.entries.filter(entry => entry.type === 'blob' && entry.mode !== '120000').map(entry =>
+				entry.path
 			);
+			if (plan.edits.some(edit => !paths.includes(edit.path))) {
+				return yield* precondition('Version file missing or not a regular file');
+			}
+			// Plans predating frozen lockfiles need discovery to determine which lockfiles were in scope.
 			const prepared = yield* preparedFilesMatchingPlan(
 				plan,
-				input.files.map(file => ({ path: file.path, after: file.content })),
-				Object.keys(source.files),
+				input.files.map(file => 'content' in file ? { path: file.path, after: file.content } : file),
+				plan.lockfiles ? paths : Object.keys((yield* buildSnapshot(source, plan.edits.map(edit => edit.path))).files),
+				// Reconstruct the same proven input on initial submit, checkpoint retry and result replay.
+				preparation.byteExact
+					? undefined
+					: new Map(source.entries.map(item => [item.path, item.sha])),
 			);
-			if (!prepared.length) return { unchanged: true };
-			const token = yield* gateway.token(execution.repository, execution.repositoryId);
+			yield* checkArtifactBudget(prepared);
+			const artifacts = context.service.artifacts(execution.repositoryId, execution.id);
 			const edits: Edit[] = [];
 			for (const file of prepared) {
-				const before = (yield* gateway.file(execution.repository, file.path, execution.sourceSha, token)) ?? '';
-				edits.push({ path: file.path, before, after: file.after });
+				if ('before' in file) {
+					edits.push(file);
+					continue;
+				}
+				if ('artifact' in file) {
+					// The pinned tree already identifies the entire input to this replacement.
+					const entry = source.entries.find(item => item.path === file.path);
+					if (
+						!entry?.sha || entry.type !== 'blob' || !['100644', '100755'].includes(entry.mode)
+						|| entry.size === undefined || entry.size > maxVersionFileBytes
+					) {
+						return yield* precondition('Missing or unsupported lockfile source');
+					}
+					const { oid } = yield* artifacts.inspect(file.artifact);
+					edits.push({
+						path: file.path,
+						before: '',
+						after: '',
+						splice: {
+							beforeOid: entry.sha,
+							afterOid: oid,
+							size: entry.size,
+							offset: 0,
+							remove: entry.size,
+							insert: '',
+							artifact: file.artifact,
+						},
+					});
+					continue;
+				}
+				const blob = source.versionBlob?.(file.path);
+				if ('splice' in file && blob && (preparation.byteExact || !preparation.edits)) {
+					const { splice } = file;
+					if (
+						splice.artifact || splice.size !== blob.size || splice.beforeOid !== blob.oid
+						|| (yield* spliceOid(blob, splice)) !== splice.afterOid
+					) {
+						return yield* precondition('Prepared lockfile differs from the pinned source or claimed result');
+					}
+					edits.push({ path: file.path, before: '', after: '', splice });
+					continue;
+				}
+				const before = yield* source.read(file.path);
+				if (before === null) return yield* precondition('Planned lockfile is missing from the source revision');
+				// Only a lockfile the plan left for the runner can supply its own replacement.
+				const after = 'splice' in file
+					? yield* Effect.try({
+						try: () => expandEdit({ ...file, before: '', after: '' }, before).after,
+						catch: error => precondition(String(error)),
+					})
+					: file.after;
+				edits.push(compactEdit({ path: file.path, before, after }));
 			}
+			// An empty retry must still match a previous submission and return its saved result.
+			if (!edits.some(isSubmissionEdit) && !preparation.result && !preparation.edits?.some(isSubmissionEdit)) {
+				return { unchanged: true };
+			}
+			// Historical checkpoints can predate artifact storage and today's limits.
+			const legacy = preparation.edits && !preparation.edits.some(edit => edit.splice?.artifact);
+			const staged = legacy ? undefined : yield* stageEdits(edits, plan.largeFiles);
+			if (staged?.uploads.length) {
+				yield* context.service.coordinators.reserveUploads(
+					execution.repositoryId,
+					execution.id,
+					context.identity,
+					staged.uploads,
+				);
+				yield* staged.persist(artifacts.put);
+			}
+			const submission = staged?.edits ?? edits;
 			const result = yield* context.service.coordinators.prepared(
 				execution.repositoryId,
 				execution.id,
 				context.identity,
-				edits,
+				submission,
 			);
 			const audit = store.audit(runAttemptActor(context.identity), 'execution.prepared', result.url)
 				.pipe(logRecovered('execution.prepared-audit-failed', { executionId: execution.id }));

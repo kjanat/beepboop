@@ -1,3 +1,5 @@
+import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
@@ -12,7 +14,8 @@ import {
 	ReleaseCommits,
 } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
-import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { compactEdit, digestText } from '@/domain/compact-edit.ts';
+import type { ArtifactRef, ArtifactUpload } from '@/domain/edit-splice.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
@@ -23,6 +26,7 @@ import { domainError, precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
+import { readDefaultBranch } from '@/github/repositories.ts';
 import { classifyRun } from '@/github/run-state.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
@@ -41,6 +45,7 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
+import { checkArtifactBudget, freezeEdits } from '@/release/domain/freeze-edits.ts';
 import {
 	executionId,
 	managedReleaseForObservedTag,
@@ -50,11 +55,43 @@ import {
 } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
+import { isSubmissionEdit } from '@/release/domain/planning/workflow-run-release-rules.ts';
 import { preparationRequest } from '@/release/domain/preparation-request.ts';
 import { releasePublicationCommit } from '@/release/domain/refs.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
+
+function orderedSubmission(edits: readonly Edit[]) {
+	return edits.map(compactEdit).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+function inlineArtifact(edit: Edit): ArtifactRef | undefined {
+	if (edit.splice) return edit.splice.artifact;
+	return { digest: createHash('sha256').update(edit.after).digest('hex'), size: Buffer.byteLength(edit.after) };
+}
+
+function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[]): boolean {
+	const previous = orderedSubmission(stored);
+	if (structurallyEqual(previous, incoming)) return true;
+	// Older Contents reads stripped a BOM from inline sources.
+	// Only the coordinator's pinned input may differ. The submitted output
+	// must still match exactly, including its BOM and any compact splice.
+	const repaired = stored.map(edit => {
+		if (edit.splice) return edit;
+		const retry = incoming.find(file => file.path === edit.path);
+		if (!retry) return edit;
+		const splice = retry.splice;
+		if (
+			splice?.artifact && splice.offset === 0 && splice.remove === splice.size
+			&& structurallyEqual(inlineArtifact(edit), splice.artifact) && digestText(edit.after) === splice.afterOid
+			&& (digestText(edit.before) === splice.beforeOid || digestText(`\uFEFF${edit.before}`) === splice.beforeOid)
+		) return retry;
+		const candidate = compactEdit({ ...edit, before: `\uFEFF${edit.before}` });
+		return structurallyEqual(candidate, retry) ? candidate : edit;
+	});
+	return structurallyEqual(orderedSubmission(repaired), incoming);
+}
 
 function awaitingParentRun(parent: Execution): boolean {
 	return parent.runId !== undefined && (parent.state === 'running' || (parent.state === 'uncertain' && !parent.github));
@@ -62,6 +99,11 @@ function awaitingParentRun(parent: Execution): boolean {
 
 export class RunCallbacks extends Context.Service<RunCallbacks, {
 	readonly register: (id: string, identity: RunIdentity, deadline: number) => Effect.Effect<Execution, DomainError>;
+	readonly reserveUploads: (
+		id: string,
+		identity: RunIdentity,
+		uploads: ArtifactUpload[],
+	) => Effect.Effect<void, DomainError>;
 	readonly prepared: (
 		id: string,
 		identity: RunIdentity,
@@ -305,6 +347,46 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						checked => lock.serialized(registerOnce(id, identity, checked, deadline)),
 						checked => Effect.sync(() => queued.delete(checked)),
 					),
+				// Charge bytes before any R2 write. The coordinator lock makes concurrent
+				// reservations atomic. A failed request can retry the same bytes.
+				reserveUploads: Effect.fnUntraced(function*(id: string, identity: RunIdentity, uploads: ArtifactUpload[]) {
+					const { execution } = yield* bindRun(id, identity, {
+						_tag: 'SameRun',
+						mismatch: 'Preparation run identity mismatch',
+					});
+					const preparation = execution.preparation;
+					if (
+						execution.operation !== prepareOperation || preparation?._tag !== 'Delegated'
+						|| execution.state !== 'running' || execution.releaseCancelledBy
+					) {
+						return yield* precondition('Expected a running delegated preparation');
+					}
+					const reserved = new Map(preparation.uploads?.map(upload => [upload.path, upload]));
+					const { runId, runAttempt } = identity;
+					let changed = false;
+					for (const { path, artifact } of uploads) {
+						const saved = preparation.edits?.find(edit => edit.path === path);
+						const previous = reserved.get(path);
+						const bound = previous?.runId === runId && previous.runAttempt === runAttempt;
+						if (preparation.edits || bound) {
+							const expected = saved ? inlineArtifact(saved) : bound ? previous.artifact : undefined;
+							if (!structurallyEqual(expected, artifact)) {
+								return yield* precondition('Preparation upload changed; retry with the original bytes');
+							}
+							continue;
+						}
+						// A new bound attempt may regenerate different bytes. Keep charging
+						// the previous reservation: its R2 write may still be in flight.
+						let priorBytes = previous?.priorBytes ?? 0;
+						if (previous && !structurallyEqual(previous.artifact, artifact)) priorBytes += previous.artifact.size;
+						reserved.set(path, { path, artifact, runId, runAttempt, priorBytes });
+						changed = true;
+					}
+					if (!changed) return;
+					const next = [...reserved.values()];
+					yield* checkArtifactBudget([...preparation.plan.edits, ...next]);
+					yield* executions.put({ ...execution, preparation: { ...preparation, uploads: next } });
+				}),
 				prepared: Effect.fnUntraced(function*(id: string, identity: RunIdentity, edits: Edit[]) {
 					const { execution } = yield* bindRun(id, identity, {
 						_tag: 'SameRun',
@@ -314,30 +396,31 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					if (execution.operation !== prepareOperation || preparation?._tag !== 'Delegated') {
 						return yield* precondition('Preparation run identity mismatch');
 					}
-					const ordered = [...edits].sort((a, b) => a.path.localeCompare(b.path));
-					if (preparation.edits && !structurallyEqual(preparation.edits, ordered)) {
+					const ordered = orderedSubmission(edits);
+					if (preparation.edits && !matchesSubmission(preparation.edits, ordered)) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
 					if (preparation.result) return preparation.result;
-					const edited = { ...preparation, edits: ordered };
+					// The storage budget applies when first accepting edits. A matching
+					// historical submission can still need to reconcile a saved Git head.
+					// Journal unchanged locks too. Release start verifies their contents
+					// at the selected commit, while only changes go to the Git writer.
+					const edited = preparation.edits
+						? preparation
+						: { ...preparation, uploads: undefined, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
 					const submitting: Execution = { ...execution, preparation: edited };
-					yield* executions.put(submitting);
-					const source = yield* repositorySnapshot(
-						gateway,
-						execution.repository,
-						execution.repositoryId,
-						execution.sourceSha,
-						// Submitted locks were checked against this tree and read before submission.
-						// Their contents need not consume the discovery budget again.
-						preparation.plan.edits.map(edit => edit.path),
-					);
+					if (!preparation.edits) yield* executions.put(submitting);
+					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;
+					const token = yield* gateway.token(name, repoId, { contents: 'read' });
+					const defaultBranch = yield* readDefaultBranch(gateway, name, token);
+					const source = { repository: { name, id: repoId, defaultBranch }, sha };
 					const submitted = yield* writer.submit(preparationRequest(submitting, edited, source, {
 						branch: `release/${execution.stream}/${execution.id}`,
 						title: `chore(release): prepare ${execution.version ?? 'release set'}`,
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						edits: ordered,
+						edits: ordered.filter(isSubmissionEdit),
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;

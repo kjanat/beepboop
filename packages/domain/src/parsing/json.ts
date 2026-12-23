@@ -6,6 +6,19 @@ export type Json = string | number | boolean | null | Json[] | { [key: string]: 
 
 const width = 80;
 
+export function jsonBom(source: string): string {
+	return source.startsWith('\uFEFF') ? '\uFEFF' : '';
+}
+
+/** Keep parser offsets aligned with the original file, including its UTF-8 BOM. */
+export function jsonSource(source: string): string {
+	return jsonBom(source) ? ` ${source.slice(1)}` : source;
+}
+
+export function parseJsonFile(source: string): unknown {
+	return JSON.parse(jsonSource(source));
+}
+
 export function json(value: unknown): Result.Result<Json, DomainError> {
 	if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
 		return Result.succeed(value);

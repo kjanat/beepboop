@@ -248,7 +248,7 @@ export class PushReleaseStarts {
 				repository.name,
 				repository.id,
 				commit,
-				(stream.versionFiles ?? []).map(rule => rule.path),
+				stream.versionFiles,
 			);
 			if (commit === repository.sha) return snapshot;
 			const released = discover(snapshot, repository.configuration.managers);
@@ -564,7 +564,7 @@ export class PushReleaseStarts {
 					repository.name,
 					repository.id,
 					repository.sha,
-					(stream.versionFiles ?? []).map(rule => rule.path),
+					stream.versionFiles,
 				));
 			const publishing = releaseExecutions.some(run =>
 				run.trigger.kind === 'release' && !run.releaseSet

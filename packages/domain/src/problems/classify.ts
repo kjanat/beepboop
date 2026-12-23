@@ -1,4 +1,5 @@
 import { Effect, Result, Schema } from 'effect';
+import { parseJsonFile } from '@/domain/parsing/json.ts';
 import type { ApiError } from '@/domain/problems/domain-error.ts';
 import { apiError, DomainError, messageOf } from '@/domain/problems/domain-error.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
@@ -61,7 +62,7 @@ export function fromSync<A>(run: () => A): Effect.Effect<A, DomainError> {
 }
 
 export function fromJson(source: string): Effect.Effect<unknown, DomainError> {
-	return fromSync((): unknown => JSON.parse(source));
+	return fromSync(() => parseJsonFile(source));
 }
 
 export function recover<B, E, R2>(handler: (error: DomainError) => Effect.Effect<B, E, R2>) {

@@ -8,7 +8,7 @@ import { deprecatedKeyDiagnostics, resolveConfiguration } from '@/domain/configu
 import type { Configuration } from '@/domain/configuration/schema.ts';
 import { configurationDiagnostics, configurationProblem } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
-import { fromSync } from '@/domain/problems/classify.ts';
+import { fromJson } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -134,7 +134,7 @@ export class RepositoryCatalog {
 				));
 			if (document) {
 				yield* Effect.gen({ self: this }, function*() {
-					const raw = yield* fromSync((): unknown => JSON.parse(document));
+					const raw = yield* fromJson(document);
 					const resolved = yield* resolveConfiguration(raw, this.sources.preset);
 					discovered.configuration = resolved.configuration;
 					discovered.presetShas = resolved.presetShas;

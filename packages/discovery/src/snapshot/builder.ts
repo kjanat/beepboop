@@ -1,5 +1,6 @@
 import { Effect, Result } from 'effect';
 import { goMainSources } from '@/discovery/domain/analysis/binary-candidates.ts';
+import { linePattern } from '@/discovery/domain/editing/text-edits.ts';
 import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { pkgbuildFile } from '@/discovery/domain/managers/pkgbuild.ts';
 import { nestedUvMembers, workspaceMembers } from '@/discovery/domain/managers/workspaces.ts';
@@ -15,11 +16,13 @@ import {
 import { directoryFlagPattern, selectorFlagPattern } from '@/discovery/domain/release-graph/cli-flags.ts';
 import { literalPrefix } from '@/discovery/domain/release-graph/workflows.ts';
 import { isLockfile, managerNames, managerSpec } from '@/domain/catalog.ts';
+import { inlineEditLimit } from '@/domain/compact-edit.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
-import type { Snapshot } from '@/domain/inventory.ts';
+import type { Edit, Snapshot, VersionBlob } from '@/domain/inventory.ts';
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import type { VersionFile } from '@/domain/version-files.ts';
 import { tagQueries } from '@/domain/version-tags.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
 import { isUnsupportedFile } from '@/github/contents.ts';
@@ -256,12 +259,26 @@ function referencedScripts(
 	);
 }
 
+// The immutable tree already proves the result for each compact edit.
+// Discovery may still need a manifest's contents for package selection.
+export function buildPreparedSnapshot(source: SnapshotSource, edits: readonly Edit[]) {
+	const versionBlobs = new Map<string, VersionBlob>();
+	const paths: string[] = [];
+	for (const { path, splice } of edits) {
+		const blob = splice && repositoryRelativePath(path) && source.versionBlob?.(path);
+		if (blob) versionBlobs.set(path, blob);
+		else paths.push(path);
+	}
+	return buildSnapshot(source, paths).pipe(Effect.map(snapshot => ({ ...snapshot, versionBlobs })));
+}
+
 export function buildSnapshot(
 	source: SnapshotSource,
-	extraPaths: readonly string[] = [],
+	requestedFiles: readonly string[] | readonly VersionFile[] = [],
 	readLocks = false,
 ): Effect.Effect<Snapshot, DomainError> {
 	return Effect.gen(function*() {
+		const extraPaths = requestedFiles.map(file => typeof file === 'string' ? file : file.path);
 		if (extraPaths.some(path => !repositoryRelativePath(path))) return yield* precondition('Unsafe version file path');
 		const blobs = source.entries.filter(entry => entry.type === 'blob' && entry.mode !== '120000').map(entry =>
 			entry.path
@@ -294,7 +311,22 @@ export function buildSnapshot(
 					),
 				{ concurrency: ioConcurrency, discard: true },
 			);
-		yield* readAll(fetched);
+		// Discovery, manifest adapters and lockfile planning need actual contents.
+		// Defer only sources requested exclusively by line-local version rules.
+		const versionBlobs = new Map<string, VersionBlob>();
+		if (source.versionBlob) {
+			const eligible = new Set(extraPaths);
+			for (const file of requestedFiles) {
+				if (typeof file === 'string') eligible.delete(file);
+				else if (!linePattern(file)) eligible.delete(file.path);
+			}
+			for (const path of eligible) {
+				if (content(path) || marker(path) || script.test(path) || recipe.test(path)) continue;
+				const blob = source.versionBlob(path);
+				if (blob && blob.size >= inlineEditLimit) versionBlobs.set(path, blob);
+			}
+		}
+		yield* readAll(fetched.filter(path => !versionBlobs.has(path)));
 		const requested = new Set(fetched);
 		for (;;) {
 			const member = workspaceMembers(path => read.get(path), [...read.keys()]);
@@ -387,6 +419,7 @@ export function buildSnapshot(
 		const unreadLockfiles = [...blank].filter(isLockfile);
 		return {
 			repository: source.repository,
+			...(versionBlobs.size ? { versionBlobs } : {}),
 			...(unreadLockfiles.length ? { unreadLockfiles } : {}),
 			...(readLockfiles ? { readLockfiles } : {}),
 			sha: source.sha,

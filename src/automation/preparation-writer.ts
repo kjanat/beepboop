@@ -11,7 +11,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { retryTransient } from '@/kernel/http/retry.ts';
 import { preparationCheckpoint, preparationFinished } from '@/release/domain/execution/execution.ts';
-import type { Execution } from '@/release/domain/execution/types.ts';
+import type { Execution, PackedCommit } from '@/release/domain/execution/types.ts';
 import { pendingAutoMerge } from '@/release/domain/execution-facts.ts';
 import type { PreparationRequest } from '@/release/domain/preparation-request.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
@@ -30,7 +30,8 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 	static readonly layer = Layer.effect(
 		PreparationWriter,
 		Effect.gen(function*() {
-			const { gateway } = yield* Automation;
+			const automation = yield* Automation;
+			const { gateway } = automation;
 			const executions = yield* Executions;
 			const lock = yield* CoordinatorLock;
 			const background = yield* Background;
@@ -79,17 +80,30 @@ export class PreparationWriter extends Context.Service<PreparationWriter, {
 			const write = (request: PreparationRequest): Effect.Effect<PreparationSubmission, DomainError> =>
 				Effect.gen(function*() {
 					const latest = yield* Ref.make(request.execution);
-					const checkpoint = (head: string) =>
-						Ref.updateAndGet(latest, execution => preparationCheckpoint(execution, head)).pipe(
+					const readArtifact = automation.artifacts(request.execution.repositoryId, request.execution.id).bytes;
+					const checkpoint = (head: string, packed?: PackedCommit) =>
+						Ref.updateAndGet(latest, execution => preparationCheckpoint(execution, head, packed)).pipe(
 							Effect.flatMap(executions.put),
 						);
 					const result = yield* Match.valueTags(request, {
 						CommitVersion: ({ snapshot, message, edits, head }) =>
-							commitVersion(gateway, snapshot, message, edits, head, checkpoint),
+							commitVersion(gateway, snapshot, message, edits, head, checkpoint, undefined, readArtifact),
 						ResumePullRequest: ({ snapshot, branch, title, body, head }) =>
 							resumePreparation(gateway, snapshot, branch, title, body, head).pipe(Effect.map(opened)),
 						OpenPullRequest: ({ snapshot, branch, title, body, edits, coAuthored }) =>
-							pullRequest(gateway, { snapshot, branch, title, body, edits, checkpoint, coAuthored }).pipe(
+							pullRequest(gateway, {
+								snapshot,
+								branch,
+								title,
+								body,
+								edits,
+								readArtifact,
+								checkpoint,
+								coAuthored,
+								createdAt: request.execution.createdAt,
+								packedHead: request.preparation.head,
+								packed: request.preparation.packed,
+							}).pipe(
 								Effect.map(opened),
 							),
 					});

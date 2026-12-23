@@ -8,6 +8,7 @@ import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { excluded, publishable, registry } from '@/domain/package-publication.ts';
+import { jsonSource, parseJsonFile } from '@/domain/parsing/json.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -57,12 +58,12 @@ function editManifest(before: string, changes: readonly ManifestChange[]): strin
 	const indent = jsonIndent(before);
 	const formattingOptions = { insertSpaces: !indent.startsWith('\t'), tabSize: indent.length };
 	return changes.reduce(
-		(text, [path, value]) => applyEdits(text, modify(text, [...path], value, { formattingOptions })),
+		(text, [path, value]) => applyEdits(text, modify(jsonSource(text), [...path], value, { formattingOptions })),
 		before,
 	);
 }
 function insertedVersion(before: string, version: string): string {
-	const properties = parseTree(before)?.children ?? [];
+	const properties = parseTree(jsonSource(before))?.children ?? [];
 	const anchor = properties.find(property => property.children?.[0]?.value === 'name') ?? properties.at(-1);
 	const eol = before.includes('\r\n') ? '\r\n' : '\n';
 	const line = `${eol}${jsonIndent(before)}"version": ${JSON.stringify(version)}`;
@@ -125,7 +126,7 @@ export const npmDiscoverer: DiscovererOf<'npm'> = {
 	editVersion({ source, before, version, packages }) {
 		return Effect.gen(function*() {
 			if (source.kind !== 'file' || !source.file || !source.key) return yield* precondition('Invalid version source');
-			const data = yield* fromSync(() => object(JSON.parse(before)));
+			const data = yield* fromSync(() => object(parseJsonFile(before)));
 			const pins = pinnedDependencies(
 				data,
 				['dependencies', 'optionalDependencies', 'peerDependencies'],
@@ -149,7 +150,7 @@ export const npmDiscoverer: DiscovererOf<'npm'> = {
 			) {
 				const before = changed.get(path) ?? original;
 				const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
-				const pins = pinnedDependencies(object(JSON.parse(before)), sections, packages, version);
+				const pins = pinnedDependencies(object(parseJsonFile(before)), sections, packages, version);
 				if (pins.length) changed.set(path, editManifest(before, pins));
 			}
 		}),

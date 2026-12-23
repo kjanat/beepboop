@@ -1,5 +1,6 @@
 import { Effect, Result, Schema } from 'effect';
 import { discover } from '@/discovery/domain/discover.ts';
+import { matchesSnapshotOutput } from '@/domain/compact-edit.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
@@ -96,7 +97,7 @@ export function compileReleaseSet(preparation: Execution, snapshot: Snapshot): E
 			return yield* precondition('Prepared repository identity changed');
 		}
 		for (const edit of plan.edits) {
-			if (snapshot.files[edit.path] !== edit.after) {
+			if (!matchesSnapshotOutput(edit, snapshot)) {
 				return yield* precondition(`Prepared content changed: ${edit.path}`);
 			}
 		}

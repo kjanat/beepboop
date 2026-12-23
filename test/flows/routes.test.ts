@@ -128,6 +128,8 @@ test('the route table answers every path the old router answered, and nothing el
 		'POST /api/workflow/publish/claim',
 		'POST /api/workflow/publish/report',
 		'GET /schema/targets.v1.json',
+		'GET /api/workflow/preparation-artifact',
+		'PUT /api/workflow/preparation-artifact',
 	]);
 	expect(legacy.filter(entry => !served.has(entry))).toEqual([]);
 	for (const entry of legacy) {

@@ -4,10 +4,11 @@ import { listRefs } from '@kjanat/effect-octokit/refs';
 import { Effect, Exit } from 'effect';
 import type { GraphQL } from 'effect/graphql';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
+import type { ArtifactRef } from '@/domain/edit-splice.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
+import type { Edit } from '@/domain/inventory.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { upstream } from '@/domain/problems/domain-error.ts';
+import { DomainError, upstream } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
@@ -20,12 +21,14 @@ import type { RevisionFiles, SnapshotSource } from '@/github/contents.ts';
 import { readFile, readPublicJsonFile, revisionFiles, snapshotSource } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { ensureIssue, mergeCommit } from '@/github/issues.ts';
+import { packFailure } from '@/github/pack-failure.ts';
 import { copyReleaseAsset } from '@/github/releases.ts';
 import { contains, defaultRevision, repositoryId } from '@/github/repositories.ts';
 import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
 import { repositorySchema } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
 import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
+import { prepareThinPack } from '@/github/thin-pack.ts';
 import type { GitHubAuth, GitHubRead } from '@/github/transport.ts';
 import {
 	GitHubRejection,
@@ -33,7 +36,9 @@ import {
 	githubRequests,
 	gitRepository,
 	readEndpoint,
+	restBlob,
 	restRepository,
+	scanBlob,
 } from '@/github/transport.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
@@ -53,6 +58,41 @@ export class RepositoryGateway {
 	gitRemote(repository: string, token: string) {
 		return gitRepository(this.transport, repository, token);
 	}
+	preparePack(
+		name: string,
+		token: string,
+		base: string,
+		edits: Edit[],
+		message: string,
+		author: string,
+		read?: (ref: ArtifactRef) => Effect.Effect<Uint8Array, DomainError>,
+	): Effect.Effect<
+		{ head: string; push: (ref: string, oldOid: string) => Effect.Effect<void, DomainError> },
+		DomainError
+	> {
+		const fetchImpl = this.transport;
+		return Effect.tryPromise({
+			try: signal =>
+				prepareThinPack({
+					url: `https://github.com/${name}.git`,
+					token,
+					base,
+					edits,
+					message,
+					author,
+					signal,
+					fetchImpl,
+					readArtifact: read ? ref => Effect.runPromise(read(ref), { signal }) : undefined,
+				}),
+			catch: error => error instanceof DomainError ? error : packFailure(error, token),
+		}).pipe(Effect.map(pack => ({
+			head: pack.head,
+			push: (ref: string, oldOid: string) => Effect.tryPromise({
+				try: signal => pack.push(ref, oldOid, signal),
+				catch: error => error instanceof DomainError ? error : packFailure(error, token),
+			}),
+		})));
+	}
 	readonly supportsBootstrap = (revision: string) => publishedBootstrapSupport(this.transport, revision);
 	readonly resolveAction = (repository: string) => latestActionRef(this.transport, repository);
 
@@ -68,6 +108,20 @@ export class RepositoryGateway {
 					: Effect.void
 			),
 		);
+	}
+	scanBlob(
+		token: string,
+		name: string,
+		oid: string,
+		size: number,
+		consume: (chunk: Uint8Array) => Effect.Effect<void, DomainError>,
+	): Effect.Effect<void, DomainError> {
+		const scan = this.api.scanBlob ?? scanBlob(this.transport);
+		return this.authenticated(token, scan(token, name, oid, size, consume));
+	}
+	rawBlob(token: string, name: string, oid: string, size: number): Effect.Effect<string, DomainError> {
+		const read = this.api.rawBlob ?? restBlob(this.transport);
+		return this.authenticated(token, read(token, name, oid, size));
 	}
 	endpoint<R extends Route>(token: GitHubAuth, route: R, ...args: ArgumentsOf<R>) {
 		return this.authenticated(token, this.api.endpoint(token, route, ...args));

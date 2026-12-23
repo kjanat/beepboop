@@ -294,6 +294,9 @@ test('the application layer uses explicitly supplied database, GitHub, HTTP and 
 				get AUTOMATION(): never {
 					throw new Error('Unused durable binding');
 				},
+				get PREPARATION_ARTIFACTS(): never {
+					throw new Error('Unused preparation bucket');
+				},
 				get NOTIFICATION_QUEUE(): never {
 					throw new Error('Unused queue binding');
 				},

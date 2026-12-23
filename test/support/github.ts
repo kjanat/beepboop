@@ -273,6 +273,11 @@ export class FakeGitHub {
 				tree: entries.sort((a, b) => a.path.localeCompare(b.path)),
 			});
 		});
+		this.route('GET', new RegExp(`^${repo}/git/blobs/([0-9a-f]{40})$`), match => {
+			const bytes = this.repository(match[1]).blobs.get(match[2] ?? '');
+			if (!bytes) throw new HttpError(404, 'Blob not found');
+			return new Response(Uint8Array.from(bytes));
+		});
 		this.route('GET', new RegExp(`^${repo}/contents/(.+)$`), (match, url) => {
 			const repository = this.repository(match[1]);
 			const commit = this.resolve(repository, url.searchParams.get('ref') ?? repository.defaultBranch);
@@ -888,13 +893,16 @@ ${message}`;
 			) return new Response('Repository not found.', { status: 401 });
 		}
 		if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/info/refs')) {
-			return new Response(`\
+			return new Response(
+				`\
 000eversion 2
 0013ls-refs=unborn
 0017object-format=sha1
-0000`, {
-				headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
-			});
+0000`,
+				{
+					headers: { 'content-type': 'application/x-git-upload-pack-advertisement' },
+				},
+			);
 		}
 		if (request.method !== 'POST' || request.headers.get('git-protocol') !== 'version=2') {
 			return new Response(null, { status: 400 });

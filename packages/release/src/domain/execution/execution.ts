@@ -34,6 +34,7 @@ import type {
 	Execution,
 	ExecutionIn,
 	ExecutionState,
+	PackedCommit,
 	PreparationPlan,
 	ReleaseReference,
 	ReleaseStarted,
@@ -337,8 +338,10 @@ export function approvedByMerge(execution: Execution): Execution {
 export function withPublications(execution: Execution, publications: Publication[]): Execution {
 	return { ...execution, publications };
 }
-export function preparationCheckpoint(execution: Execution, head: string): Execution {
-	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, head } } : execution;
+export function preparationCheckpoint(execution: Execution, head: string, packed?: PackedCommit): Execution {
+	if (!execution.preparation) return execution;
+	const { packed: _previous, ...preparation } = execution.preparation;
+	return { ...execution, preparation: { ...preparation, head, ...(packed ? { packed } : {}) } };
 }
 export function preparationFinished(execution: Execution, result: PreparationResult): Execution {
 	return execution.preparation ? { ...execution, preparation: { ...execution.preparation, result } } : execution;

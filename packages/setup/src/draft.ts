@@ -20,7 +20,7 @@ import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, selectorKey } from '@/domain/package-identity.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import { formatJson, json } from '@/domain/parsing/json.ts';
+import { formatJson, json, jsonBom } from '@/domain/parsing/json.ts';
 import { defaultPreset } from '@/domain/preset.ts';
 import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromJson, fromPromise, toDomainError } from '@/domain/problems/classify.ts';
@@ -975,7 +975,7 @@ function drafted(
 		// Do not reformat an unchanged configuration simply to make a PR.
 		const after = structurallyEqual(stored, configurationToWrite)
 			? before
-			: formatJson(yield* Effect.fromResult(json(configurationToWrite)));
+			: jsonBom(before) + formatJson(yield* Effect.fromResult(json(configurationToWrite)));
 		if (after !== before) edits.unshift({ path: configurationPath, before, after });
 		const prior = baseline.prior
 			? { url: baseline.prior.url, superseded: !!before && baseline.prior.content !== before }

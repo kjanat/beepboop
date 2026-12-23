@@ -13,6 +13,7 @@
 		"effect": "^4.1.2",
 		"git-up": "^9.0.0",
 		"github-up": "0.2.0",
+		"ply": "https://codeload.github.com/ivarvong/ply/tar.gz/19912563f540228593df0c489082e5e2508e21e4",
 		"tweetnacl-sealedbox-js": "^1.2.0"
 	}
 }

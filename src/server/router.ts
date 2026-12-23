@@ -14,11 +14,14 @@ import { domainError, notFound } from '@/domain/problems/domain-error.ts';
 import { authPages } from '@/server/auth-pages.ts';
 import { endpoints } from '@/server/handlers/index.ts';
 import type { Endpoint } from '@/server/handlers/kit.ts';
+import { preparationArtifact } from '@/server/handlers/release/preparation-artifact.ts';
 import { githubWebhook } from '@/server/handlers/webhook.ts';
 import { requestBody } from '@/server/request-body.ts';
 
+type RawMethod = Method | 'PUT';
+
 interface RawRoute {
-	methods: readonly Method[];
+	methods: readonly RawMethod[];
 	serve(request: Request, service: AutomationService): Effect.Effect<Response, DomainError>;
 }
 
@@ -29,6 +32,7 @@ export const rawRoutes: ReadonlyMap<string, RawRoute> = new Map<string, RawRoute
 	}],
 	['/schema/targets.v1.json', { methods: ['GET'], serve: () => Effect.sync(() => Response.json(targetsSchema)) }],
 	['/schema/v1.json', { methods: ['GET'], serve: () => Effect.sync(() => Response.json(schema)) }],
+	['/api/workflow/preparation-artifact', { methods: ['GET', 'PUT'], serve: preparationArtifact }],
 	['/webhooks/github', { methods: ['POST'], serve: githubWebhook }],
 ]);
 
@@ -46,7 +50,7 @@ export function resolve(method: string, path: string): RouteId | undefined {
 	return [...(table.get(path) ?? [])].find(([candidate]) => candidate === method)?.[1];
 }
 
-function methodNotAllowed(allowed: readonly Method[]) {
+function methodNotAllowed(allowed: readonly RawMethod[]) {
 	return domainError({ code: 'method-not-allowed', allowed: [...allowed] });
 }
 

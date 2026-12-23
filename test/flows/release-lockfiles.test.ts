@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
 import { Effect } from 'effect';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
+import { compactEdit, expandEdit, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { planLockfileEdits, planLocks } from '@/release/domain/planning/lockfiles.ts';
@@ -306,8 +307,18 @@ name = "ignored"
 	expect(planLockfileEdits(incomplete, edits, ['app/uv.lock'])).toEqual(['app/uv.lock']);
 });
 
-test('managed Cargo lock rewrite must fit the GitHub Contents read limit', () => {
+test('managed Cargo lock rewrites can cross the Contents API limit and recover by blob ID', () => {
 	const lock = widgetLock + '#' + 'a'.repeat(1_048_576 - widgetLock.length - 2) + '\n';
+	const input = snapshot({ 'Cargo.toml': widgetCrate, 'Cargo.lock': lock });
+	const edits = bump(input, 'Cargo.toml', '1.10.0');
+	expect(planLockfileEdits(input, edits, ['Cargo.lock'])).toEqual([]);
+	const edit = compactEdit(defined(edits.find(edit => edit.path === 'Cargo.lock')));
+	expect(edit.splice?.size).toBe(1_048_576);
+	expect(expandEdit(edit, lock).after === lock.replace('1.0.0', '1.10.0')).toBe(true);
+});
+
+test('managed Cargo lock rewrite must fit the immutable blob read limit', () => {
+	const lock = widgetLock + '#' + 'a'.repeat(maxVersionFileBytes - widgetLock.length - 2) + '\n';
 	const input = snapshot({ 'Cargo.toml': widgetCrate, 'Cargo.lock': lock });
 	const edits = bump(input, 'Cargo.toml', '1.10.0');
 	expect(planLockfileEdits(input, edits, ['Cargo.lock'])).toEqual(['Cargo.lock']);

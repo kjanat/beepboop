@@ -3,7 +3,9 @@ import { resolveJavascriptDirectory, updateJavascriptLock } from '@/discovery/do
 import { inWorkspace, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
 import { packageManifests } from '@/discovery/domain/managers/package-json.ts';
 import { managerNames, managerSpec } from '@/domain/catalog.ts';
+import { maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { Edit, Snapshot } from '@/domain/inventory.ts';
+import { parseJsonFile } from '@/domain/parsing/json.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
@@ -318,8 +320,8 @@ function inspectLocks(
 			? updateUvLock(path, before, edits)
 			: updateJavascriptLock(path, before, edits, snapshot.files, defer);
 		if (after === undefined) continue;
-		// Managed preparation reads the edited file back through GitHub Contents.
-		if (after !== before && new TextEncoder().encode(after).length > 1_048_576) {
+		// Recovery must also be able to read the resulting blob.
+		if (after !== before && new TextEncoder().encode(after).length > maxVersionFileBytes) {
 			unread.add(path);
 			continue;
 		}
@@ -355,7 +357,7 @@ function constraintsChanged(edit: Edit) {
 	const manifest = lockfileManagers.find(spec => spec.manifests.some(pattern => pattern.test(edit.path)));
 	if (!manifest) return false;
 	function constraints(text: string) {
-		const parsed = packageJson.test(edit.path) ? object(JSON.parse(text)) : tomlTable(text);
+		const parsed = packageJson.test(edit.path) ? object(parseJsonFile(text)) : tomlTable(text);
 		if (!parsed) return;
 		const data = object(parsed);
 		const project = object(data.project);

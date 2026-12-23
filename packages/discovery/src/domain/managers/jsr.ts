@@ -5,6 +5,7 @@ import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
 import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
 import { jsrManifest, jsrPackageNamePattern } from '@/domain/catalog.ts';
 import { registry } from '@/domain/package-publication.ts';
+import { jsonBom, jsonSource } from '@/domain/parsing/json.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import { fileProblem } from '@/domain/problems/diagnostics.ts';
 import { fileSource } from '@/domain/version-tags.ts';
@@ -31,7 +32,7 @@ export const jsrDiscoverer: DiscovererOf<'jsr'> = {
 		for (const path of manifests.values()) {
 			const source = snapshot.files[path] ?? '';
 			const errors: ParseError[] = [];
-			const manifest = object(parse(source, errors, { allowTrailingComma: true }));
+			const manifest = object(parse(jsonSource(source), errors, { allowTrailingComma: true }));
 			const deno = re2(/(?:^|\/)deno\.jsonc?$/).test(path);
 			if (deno && !errors.length && manifest.name === undefined) continue;
 			inventory.managers = ['jsr'];
@@ -62,11 +63,14 @@ export const jsrDiscoverer: DiscovererOf<'jsr'> = {
 	ownsVersionSource: source =>
 		source.kind === 'file' && source.key === 'version' && re2(/(?:^|\/)(?:jsr|deno)\.jsonc?$/).test(source.file),
 	editVersion({ before, version }) {
-		const indent = jsonIndent(before);
+		// Inserting a missing property can reformat the whole first line.
+		const bom = jsonBom(before);
+		const source = before.slice(bom.length);
+		const indent = jsonIndent(source);
 		return fromSync(() =>
-			applyEdits(
-				before,
-				modify(before, ['version'], version, {
+			bom + applyEdits(
+				source,
+				modify(source, ['version'], version, {
 					formattingOptions: { insertSpaces: !indent.startsWith('\t'), tabSize: indent.length },
 				}),
 			)

@@ -7,6 +7,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { parseSemVer } from '@/domain/version.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
+import { snapshotBudget } from '@/release/domain/freeze-edits.ts';
 import { planLocks } from '@/release/domain/planning/lockfiles.ts';
 
 export function fileEdits(
@@ -31,9 +32,10 @@ export const planVersionFiles = Effect.fn('planVersionFiles')(function*(
 ): Effect.fn.Return<ReleasePlan, DomainError> {
 	const version = yield* Effect.fromResult(parseSemVer(target));
 	const files = { ...snapshot.files };
-	yield* applyVersionFiles(snapshot, files, rules, { release: version });
+	const streamed = yield* applyVersionFiles(snapshot, files, rules, { release: version });
 	const edits = yield* fileEdits(snapshot.files, Object.entries(files));
 	const diagnostics: string[] = [];
+	edits.push(...streamed);
 	const candidates = Object.keys(snapshot.files).filter(isLockfile);
 	const { lockfiles, lockfilePreparation } = yield* planLocks(
 		snapshot,
@@ -45,6 +47,7 @@ export const planVersionFiles = Effect.fn('planVersionFiles')(function*(
 		_tag: 'Release',
 		lockfiles,
 		version,
+		...(yield* snapshotBudget(snapshot.files, edits, snapshot.versionBlobs)),
 		sourceSha: snapshot.sha,
 		packages: [],
 		...(lockfilePreparation ? { lockfilePreparation } : {}),

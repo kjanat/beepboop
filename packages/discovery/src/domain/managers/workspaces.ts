@@ -1,5 +1,6 @@
 import { Result } from 'effect';
 import { inWorkspace, object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { parseJsonFile } from '@/domain/parsing/json.ts';
 import { yaml } from '@/domain/parsing/yaml.ts';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 import { re2 } from '@/kernel/text/re2.ts';
@@ -56,7 +57,7 @@ export function cargoMembers(read: Read, paths: readonly string[]): (path: strin
 
 export function workspaceMembers(read: Read, paths: readonly string[]): (path: string) => boolean {
 	const cargo = cargoMembers(read, paths);
-	const npm = Result.try(() => object(JSON.parse(read('package.json') ?? '{}')));
+	const npm = Result.try(() => object(parseJsonFile(read('package.json') ?? '{}')));
 	const workspaces = Result.isSuccess(npm) ? npm.success.workspaces : undefined;
 	const pnpm = yaml(read('pnpm-workspace.yaml') ?? read('pnpm-workspace.yml') ?? '{}');
 	const uv = object(object(object(tomlTable(read('pyproject.toml'))?.tool).uv).workspace);

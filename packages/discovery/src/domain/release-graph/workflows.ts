@@ -28,6 +28,7 @@ import type { ActionRole } from '@/discovery/domain/workflow-analysis/beepboop-a
 import { actionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { jsonSource } from '@/domain/parsing/json.ts';
 import { githubActionsYaml, yaml } from '@/domain/parsing/yaml.ts';
 import { isWorkflowPath } from '@/domain/workflow-path.ts';
 import { escapeRegExp, within } from '@/kernel/text/patterns.ts';
@@ -328,7 +329,7 @@ const taskTables = new WeakMap<Snapshot, Map<string, TaskTable>>();
 const cargoAliases = new WeakMap<Snapshot, Map<string, Task>>();
 function jsoncObject(source: string): Record<string, unknown> | undefined {
 	const errors: ParseError[] = [];
-	const value = object(parseJsonc(source, errors, { allowTrailingComma: true }));
+	const value = object(parseJsonc(jsonSource(source), errors, { allowTrailingComma: true }));
 	return errors.length ? undefined : value;
 }
 function miseTaskNames(entry: unknown): string[] {

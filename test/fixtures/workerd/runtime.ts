@@ -27,6 +27,7 @@ const runtime = new Miniflare(convertV4MiniflareOptions({
 	compatibilityFlags: cloudflare.worker.compatibilityFlags,
 	durableObjects: { PROBE: 'Probe', AUTOMATION: { className: 'RegistrationCoordinator', useSQLite: true } },
 	d1Databases: ['DB'],
+	r2Buckets: ['PREPARATION_ARTIFACTS'],
 	bindings: {
 		OWNER_ID: '2',
 		GITHUB_APP_ID: '1',
@@ -62,8 +63,9 @@ try {
 	// Leave time for Miniflare to reap Workerd before the parent terminates Node.
 	const signal = AbortSignal.timeout(12_000);
 	const responses = await Promise.all(
-		['action-ref', 'archive', 'redirect', 'precondition', 'upstream', 'defect', 'malformed', 'registration'].map(async kind => {
-			const response = await runtime.dispatchFetch(`https://probe.test/${kind}`, { signal });
+		['action-ref', 'archive', 'redirect', 'precondition', 'upstream', 'defect', 'malformed', 'registration', 'r2'].map(async kind => {
+			const init = kind === 'r2' ? { method: 'PUT', body: 'π'.repeat(600_000) } : {};
+			const response = await runtime.dispatchFetch(`https://probe.test/${kind}`, { ...init, signal });
 			return { kind, status: response.status, body: await response.json() };
 		}),
 	);

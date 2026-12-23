@@ -7,7 +7,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import type { Actor } from '@/domain/audit.ts';
 import { releaseAutomationEvent } from '@/domain/automation-events.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
-import type { Snapshot } from '@/domain/inventory.ts';
+import type { Edit, Snapshot } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, notFound, precondition } from '@/domain/problems/domain-error.ts';
@@ -21,6 +21,7 @@ import { parseVersionRequest } from '@/domain/version-request.ts';
 import { capabilitySentence, releasable, releaseCapability, startRefusal } from '@/release/domain/capability.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution, ReleasePlan, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
+import { reviewEdits } from '@/release/domain/freeze-edits.ts';
 import { planIdentity } from '@/release/domain/identity-keys.ts';
 import { createReleasePreparation } from '@/release/domain/managed.ts';
 import { selectedReleasePackages } from '@/release/domain/planning/managers.ts';
@@ -60,8 +61,8 @@ function ready(service: AutomationService, repositoryId: number): Effect.Effect<
 	return readyRepository(service, repositoryId, 'Repository not configured');
 }
 
-function reviewed<P extends object>({ plan, planId }: { plan: P; planId: string }): P & { planId: string } {
-	return { ...plan, planId };
+function reviewed<P extends { edits: Edit[] }>({ plan, planId }: { plan: P; planId: string }) {
+	return reviewEdits(plan.edits).pipe(Effect.map(edits => ({ ...plan, edits, planId })));
 }
 
 function configured(
@@ -90,7 +91,7 @@ function current(
 			repository.name,
 			repository.id,
 			undefined,
-			(stream.versionFiles ?? []).map(rule => rule.path),
+			stream.versionFiles,
 			// Configured workflows regenerate locks. Only explicit version files are exact edits there.
 			!stream.prepare.workflow,
 		);
@@ -274,7 +275,7 @@ export function beginRelease(
 					sourceSha: repository.sha,
 					version: plan.version,
 				})
-				: createReleasePreparation(repository, name, plan, started)
+				: createReleasePreparation(repository, name, plan, started, id => service.artifacts(repository.id, id).put)
 		);
 		execution.initiatedBy = actor;
 		if (started) execution.started = started;
@@ -290,11 +291,13 @@ export const releaseEndpoints = {
 		routes.releasesPlan,
 		(input, context) =>
 			releasePlan(input, context).pipe(
-				Effect.map(({ selection, selected, plan, planId }) => ({
-					...reviewed({ plan, planId }),
-					starts: startRefusal(selection.stream, plan, selection.repository.inventory, selected)
-						=== undefined,
-				})),
+				Effect.flatMap(({ selection, selected, plan, planId }) =>
+					reviewed({ plan, planId }).pipe(Effect.map(preview => ({
+						...preview,
+						starts: startRefusal(selection.stream, plan, selection.repository.inventory, selected)
+							=== undefined,
+					})))
+				),
 			),
 	),
 	releasesPrepare: admin(routes.releasesPrepare, (input, context) =>
@@ -317,7 +320,8 @@ export const releaseEndpoints = {
 		})),
 	releasesPlanSet: admin(
 		routes.releasesPlanSet,
-		(input, context) => setPlan(input, context).pipe(Effect.map(set => ({ ...reviewed(set), starts: false }))),
+		(input, context) =>
+			setPlan(input, context).pipe(Effect.flatMap(reviewed), Effect.map(set => ({ ...set, starts: false }))),
 	),
 	releasesPrepareSet: admin(routes.releasesPrepareSet, (input, context) =>
 		Effect.gen(function*() {
@@ -326,7 +330,13 @@ export const releaseEndpoints = {
 				return yield* conflict('stale-revision', 'Preview source revision changed');
 			}
 			if (input.planId !== planId) return yield* conflict('stale-plan', 'Release plan changed; preview it again');
-			const execution = yield* createReleasePreparation(repository, input.stream, plan);
+			const execution = yield* createReleasePreparation(
+				repository,
+				input.stream,
+				plan,
+				undefined,
+				id => context.service.artifacts(repository.id, id).put,
+			);
 			execution.initiatedBy = context.adminActor;
 			yield* context.service.store.audit(context.adminActor, 'execution.prepare-set', execution.id);
 			return executionViewOf(yield* context.service.enqueue(repository, execution));

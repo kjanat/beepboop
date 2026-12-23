@@ -69,6 +69,7 @@ test('setup refuses a repository configuration file whose stated field has the w
 
 test('setup writes the chosen settings under their readable names over a file with the earlier names', async () => {
 	const snapshot = widgetSnapshot(configurationWithEarlierNames);
+	snapshot.files[configurationPath] = `\uFEFF${snapshot.files[configurationPath]}`;
 	const plan = await Effect.runPromise(previewSetup(
 		snapshot,
 		discover(snapshot),
@@ -88,7 +89,9 @@ test('setup writes the chosen settings under their readable names over a file wi
 		await resolvedRepositoryConfiguration(snapshot),
 	));
 	const edit = plan.edits.find(entry => entry.path === configurationPath);
-	const proposed: unknown = JSON.parse(edit?.after ?? '{}');
+	expect(edit?.before).toBe(snapshot.files[configurationPath]);
+	expect(edit?.after.startsWith('\uFEFF')).toBe(true);
+	const proposed: unknown = JSON.parse(edit?.after.slice(1) ?? '{}');
 	expect(proposed).toMatchObject({
 		streams: {
 			main: {

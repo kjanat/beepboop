@@ -246,6 +246,67 @@ cover every selected occurrence, including changes to the number of matches.
 Rules become part of the immutable preparation plan. Version-only edits use the same lockfile planning as package releases.
 A change that needs new dependency resolutions requires a preparation workflow.
 
+### Large version files
+
+Use the same rules for large UTF-8 files. For example, a parser can store
+its minor version as an integer.
+
+```json
+{
+  "path": "src/parser.c",
+  "format": "text",
+  "pattern": "^ +\\.minor_version = (?<version>[0-9]+),$",
+  "template": "{minor}"
+}
+```
+
+Beepboop reads large files by immutable Git blob ID and checks their size,
+UTF-8 encoding and Git identity. Each source and result can be up to 4 MiB.
+A snapshot can read up to 8 MiB of files larger than 1 MiB in total.
+
+For large text files used only by anchored, line-local rules like the one above,
+the Worker scans blocks and retains a window around the changes. If the result
+changes length, Git needs that length before hashing, so the Worker streams the
+pinned blob a second time. The scanner counts UTF-16 code
+units, as JavaScript strings do. It falls back to the bounded whole-document
+editor for other patterns, lines that do not fit a 16,384-unit block, or
+changes spanning more than the 65,536-unit window.
+
+For files of at least 32 KiB, the plan records a UTF-8 byte offset, removal
+length, original size and both Git blob IDs. Small replacements stay inline.
+Replacements of at least 32 KiB, or smaller ones that would overflow the
+512 KiB edit list, go into [private R2 storage](deployment.md#retain-preparation-artifacts)
+when preparation starts. The journal records the size and SHA-256 digest.
+The source commit pins the original blobs and file modes. Preview shows an
+excerpt without creating R2 or Git objects.
+
+With `prepare.strategy` set to `managed`, an optional workflow can use
+`actions/prepare` in `apply` mode, refresh lockfiles, then run `submit`. The
+action stages the changes on disk and verifies the source and result before
+replacing checkout files. Submit reports Git IDs for planned splices. Only
+lockfiles selected for regeneration may supply their own changes. The action
+compares them on disk and streams large replacements to R2 through the Worker
+using the workflow identity and execution ID. The Worker verifies uploaded
+bytes before accepting the submission. Before any upload, the coordinator reserves
+the path, digest and size against the preparation's 8 MiB artifact budget,
+including planned replacements. Within a workflow attempt, retries must upload the
+same bytes for that path. Before submission, a newly bound attempt may
+regenerate different bytes within the remaining budget. Earlier reservations
+still count because an interrupted upload may finish later. The JSON request limit remains 1 MiB.
+
+Version PRs with compact edits use [Ply](https://github.com/ivarvong/ply/tree/19912563f540228593df0c489082e5e2508e21e4)
+to send a thin pack with blob and tree deltas. Bun pins the MIT-licensed source
+archive by commit and integrity hash. `patches/ply.patch` selects its TypeScript
+entry point and reconciles stream types with the Worker declarations. No dependency
+build script is required. GitHub API calls still handle rules and pull requests.
+
+The push uses the expected ref and a checkpointed commit ID. A retry checks the
+remote ref first, rebuilds an absent commit deterministically and refuses a
+different branch head. Smart HTTP commits are unsigned. Direct version commits
+and PR branches requiring signatures use GitHub's commit API instead, which
+requires materializing one result at a time. The Worker verifies each uploaded
+blob ID and sends the tree endpoint only the IDs for these large files.
+
 ## Durable release coordination
 
 Starting a new release set creates one Cloudflare Workflow instance, identified

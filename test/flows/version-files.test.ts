@@ -1,20 +1,27 @@
 import { expect, spyOn, test } from 'bun:test';
 import { RE2 } from '@kjanat/re2-wasm';
+import { TestPreparationBucket } from '@root/test/support/preparation-bucket.ts';
 import { Cause, Effect, Exit, Result } from 'effect';
 import { TestClock } from 'effect/testing';
+import { preparationArtifacts } from '@/automation/preparation-artifacts.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
+import { compactEdit, expandEdit, matchesOutput, reviewEdit } from '@/domain/compact-edit.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { re2Pattern, versionFileSchema } from '@/domain/version-files.ts';
-import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
+import { decodeSync, encodeSync, safeDecode } from '@/kernel/schema/structs.ts';
+import { decodeExecutionV1, executionSchema } from '@/release/adapters/codecs/execution-v1.ts';
+import { preparationCheckpoint } from '@/release/domain/execution/execution.ts';
+import { freezeEdits, reviewEdits, stageEdits } from '@/release/domain/freeze-edits.ts';
 import { planIdentity } from '@/release/domain/identity-keys.ts';
 import { createReleasePreparation } from '@/release/domain/managed.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import { planReleaseSet } from '@/release/domain/planning/plan.ts';
+import { preparationRequest } from '@/release/domain/preparation-request.ts';
 
 const literal = { path: 'README.md', format: 'text', prefix: 'version="', suffix: '"' };
 const pattern = { path: 'README.md', format: 'text', pattern: 'version="(?<version>[^"\\n]+)"' };
@@ -44,10 +51,13 @@ const changelog = `\
 `;
 
 const rotatedChangelog = changelog
-	.replace('## [Unreleased]', `\
+	.replace(
+		'## [Unreleased]',
+		`\
 ## [Unreleased]\r
 \r
-## [1.1.0] - 2026-06-14`)
+## [1.1.0] - 2026-06-14`,
+	)
 	.replace(
 		`[Unreleased]: ${comparison}tool-v1.0.0...HEAD`,
 		`\
@@ -294,8 +304,7 @@ function pnpmVersionPreparation(options: {
 	const sha = 'a'.repeat(40);
 	const files = {
 		'package.json': '{"version":"1.0.0","dependencies":{"tool":"1.0.0"}}\n',
-		'pnpm-lock.yaml':
-			`\
+		'pnpm-lock.yaml': `\
 lockfileVersion: '9.0'
 importers:
   .: { dependencies: { tool: { specifier: 1.0.0, version: 1.0.0 } } }
@@ -477,7 +486,9 @@ test('version templates write SemVer components independently in parser metadata
 		.replace('.patch_version = 12', '.patch_version = 3');
 	const plan = await Effect.runPromise(planVersionFiles(snapshotOf({ [path]: before }), '2.10.3-rc.1+build.2', rules));
 	expect(plan.edits).toEqual([{ path, before, after }]);
-	const prepared = await Effect.runPromise(planVersionFiles(snapshotOf({ [path]: after }), '2.10.3-rc.1+build.2', rules));
+	const prepared = await Effect.runPromise(
+		planVersionFiles(snapshotOf({ [path]: after }), '2.10.3-rc.1+build.2', rules),
+	);
 	expect(prepared.edits).toEqual([]);
 });
 
@@ -497,7 +508,9 @@ test('version templates share component expansion across structured and literal 
 	];
 	const plan = await Effect.runPromise(planVersionFiles(snapshotOf(files), '0.12.0-rc.1+build.2', rules));
 	expect(Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after]))).toEqual(
-		Object.fromEntries(Object.entries(files).map(([path, value]) => [path, value.replace('old', 'v0.12.0:0.12.0-rc.1+build.2')])),
+		Object.fromEntries(
+			Object.entries(files).map(([path, value]) => [path, value.replace('old', 'v0.12.0:0.12.0-rc.1+build.2')]),
+		),
 	);
 });
 
@@ -659,7 +672,7 @@ test('unexpected scanner exceptions remain defects and leave the file unchanged'
 		const scanner = spyOn(RE2.prototype, 'exec').mockImplementation(() => {
 			throw bug;
 		});
-		let exit: Exit.Exit<void, unknown>;
+		let exit: Exit.Exit<unknown, unknown>;
 		try {
 			exit = Effect.runSyncExit(effect);
 		} finally {
@@ -769,8 +782,7 @@ helper = "1"
 name = "helper"
 version = "1.0.0"
 `,
-			'Cargo.lock':
-				`\
+			'Cargo.lock': `\
 version = 4
 [[package]]
 name = "app"
@@ -793,3 +805,153 @@ version = "1.0.0"
 		expect(delegated.edits.map(edit => edit.path)).toEqual(['vendor/helper/Cargo.toml']);
 	},
 );
+
+test('a large version file survives managed preview, storage, and a pending Git push', async () => {
+	const path = 'src/parser.c';
+	const before = '\uFEFF/* 🐝 */\n'.repeat(100_000) + '  .minor_version = 9,\n';
+	const after = before.replace('9,', '10,');
+	const root = snapshotOf({ [path]: before });
+	const rules = [
+		decodeSync(versionFileSchema, {
+			path,
+			format: 'text',
+			pattern: '^ *\\.minor_version = (?<version>[0-9]+),',
+			template: '{minor}',
+		}),
+	];
+	const ready = await Effect.runPromise(
+		requireReady({
+			...root.repository,
+			sha: root.sha,
+			configuration: decodeSync(configurationSchema, { streams: { main: { versionFiles: rules } } }),
+			inventory: discover(root, ['workflow']),
+			access: { kind: 'active' },
+			presetShas: {},
+			diagnostics: [],
+			updatedAt: 0,
+		}),
+	);
+	const plan = await Effect.runPromise(planVersionFiles(root, '1.10.0', rules));
+	const preview = plan.edits.map(reviewEdit);
+	expect(preview[0]?.before).toContain('.minor_version = 9');
+	expect(preview[0]?.after).toContain('.minor_version = 10');
+	expect(JSON.stringify(preview).length).toBeLessThan(1024);
+	const execution = await Effect.runPromise(createReleasePreparation(ready, defaultStreamName, plan));
+	const packed = { author: 'bot <bot@example.com> 123 +0000', message: 'Version' };
+	const checkpoint = preparationCheckpoint(execution, 'c'.repeat(40), packed);
+	const stored = JSON.stringify(encodeSync(executionSchema, checkpoint));
+	expect(stored.length).toBeLessThan(8192);
+	const recovered = decodeExecutionV1(JSON.parse(stored));
+	const prep = recovered.preparation;
+	if (prep?._tag !== 'Managed') throw new Error('Expected managed preparation');
+	expect(prep.byteExact).toBe(true);
+	expect(prep.packed).toEqual(packed);
+	const signed = preparationCheckpoint(recovered, 'd'.repeat(40)).preparation;
+	if (signed?._tag !== 'Managed') throw new Error('Expected replacement checkpoint');
+	expect(signed.packed).toBeUndefined();
+	expect(preparationRequest(recovered, signed, root, { ...signed, edits: signed.plan.edits })._tag).toBe(
+		'ResumePullRequest',
+	);
+	expect(preparationRequest(recovered, prep, root, { ...prep, edits: prep.plan.edits })._tag).toBe('OpenPullRequest');
+	expect(await Effect.runPromise(planIdentity(prep.plan, ready))).toBe(
+		await Effect.runPromise(planIdentity(plan, ready)),
+	);
+	const [edit] = prep.plan.edits;
+	if (!edit?.splice) throw new Error('Missing splice');
+	expect(expandEdit(edit, before).after === after).toBe(true);
+	expect(matchesOutput(edit, after)).toBe(true);
+	expect(matchesOutput(edit, before)).toBe(false);
+	expect(() => expandEdit(edit, before + ' ')).toThrow('changed since planning');
+	const splice = edit.splice;
+	expect(() => expandEdit({ ...edit, splice: { ...splice, insert: '11' } }, before)).toThrow('output mismatch');
+	const bucket = new TestPreparationBucket();
+	const wide = { ...plan, edits: [{ path, before, after: 'start' + after + 'end' }] };
+	const id = await Effect.runPromise(planIdentity(wide, ready));
+	const review = await Effect.runPromise(reviewEdits(wide.edits));
+	expect(JSON.stringify(review).length).toBeLessThan(4096);
+	expect(review[0]?.splice?.artifact).toBeDefined();
+	expect(review[0]?.after.startsWith('start')).toBe(true);
+	expect(review[0]?.after.endsWith('end')).toBe(true);
+	const managed = await Effect.runPromise(
+		createReleasePreparation(
+			ready,
+			defaultStreamName,
+			wide,
+			undefined,
+			executionId => preparationArtifacts(bucket, ready.id, executionId).put,
+		),
+	);
+	const saved = managed.preparation?.plan;
+	if (!saved) throw new Error('Missing saved plan');
+	expect(saved.edits[0]?.splice).toEqual(review[0]?.splice);
+	expect(bucket.objects.size).toBe(1);
+	expect(await Effect.runPromise(planIdentity(saved, ready))).toBe(id);
+});
+
+test('compact edits retain complete UTF-8 characters and bound widely separated changes', async () => {
+	const prefix = 'x'.repeat(32768);
+	const before = prefix + 'é界', after = prefix + 'ê界';
+	const edit = compactEdit({ path: 'VERSION', before, after });
+	expect(edit.splice?.insert).toBe('ê');
+	expect(expandEdit(edit, before).after).toBe(after);
+	const middle = 'a'.repeat(524288);
+	const changes = [{ path: 'VERSION', before: 'a' + middle + 'a', after: 'b' + middle + 'b' }];
+	const bucket = new TestPreparationBucket();
+	const store = preparationArtifacts(bucket, 123, 'execution');
+	const frozen = await Effect.runPromise(freezeEdits(changes, undefined, store.put));
+	expect(JSON.stringify(frozen).length).toBeLessThan(512);
+	const artifact = frozen[0]?.splice?.artifact;
+	if (!artifact) throw new Error('Expected an external replacement');
+	expect((await Effect.runPromise(store.text(artifact))) === changes[0]?.after).toBe(true);
+});
+
+test('large-file budget counts final bytes once per path, including unchanged snapshot files', async () => {
+	const mib = 1_048_576;
+	const before = 'version="1.0.0"'.padEnd(2 * mib);
+	const root = snapshotOf({
+		'README.md': before,
+		'other/package.json': ' '.repeat(2 * mib),
+		'CHANGELOG.md': 'é'.repeat(2 * mib),
+		'inline.md': ' '.repeat(mib),
+	});
+	const rules = [decodeSync(versionFileSchema, literal)];
+	const plan = await Effect.runPromise(planVersionFiles(root, '1.0.1', rules));
+	expect(plan.edits).toHaveLength(1);
+	const lock = compactEdit({ path: 'package-lock.json', before, after: before + 'x' });
+	await expect(Effect.runPromise(freezeEdits([...plan.edits, lock], plan.largeFiles))).rejects.toThrow('8 MiB');
+	await expect(Effect.runPromise(planVersionFiles(root, '1.0.10', rules))).rejects.toThrow('8 MiB');
+	const edit = compactEdit({ path: '0', before, after: before + 'x' });
+	const four = Array.from({ length: 4 }, (_, i) => ({ ...edit, path: String(i) }));
+	await expect(Effect.runPromise(freezeEdits(four))).rejects.toThrow('8 MiB');
+});
+
+test('enforce the aggregate artifact budget even when every file is at the inline file limit', async () => {
+	const edits = Array.from({ length: 9 }, (_, i) => ({ path: String(i), before: 'a', after: 'b'.repeat(1_048_576) }));
+	await expect(Effect.runPromise(freezeEdits(edits))).rejects.toThrow('artifacts exceed 8 MiB');
+});
+
+test('only newly externalized edits reserve uploads when a digest is already planned', async () => {
+	const edit = { path: 'a', before: 'old', after: 'z'.repeat(900_000) };
+	const staged = await Effect.runPromise(stageEdits([edit]));
+	const next = await Effect.runPromise(stageEdits([...staged.edits, { ...edit, path: 'b' }]));
+	const artifact = staged.edits[0]?.splice?.artifact;
+	if (!artifact) throw new Error('Missing planned artifact');
+	expect(next.uploads).toEqual([{ path: 'b', artifact }]);
+});
+
+test('aggregate compaction keeps the actual version change in preview', async () => {
+	const padding = 'x'.repeat(15000);
+	const edits = Array.from({ length: 10 }, (_, index) => ({
+		path: String(index),
+		before: padding + '1.0.0' + padding,
+		after: padding + '1.0.1' + padding,
+	}));
+	const review = await Effect.runPromise(reviewEdits(edits));
+	const stored = await Effect.runPromise(stageEdits(edits));
+	expect(review.map(edit => edit.splice)).toEqual(stored.edits.map(edit => edit.splice));
+	for (const edit of review) {
+		expect(edit.splice?.artifact).toBeDefined();
+		expect(edit.before).toContain('1.0.0');
+		expect(edit.after).toContain('1.0.1');
+	}
+});

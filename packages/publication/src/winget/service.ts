@@ -3,7 +3,7 @@ import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts'
 import { wingetActor } from '@/domain/audit.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { countSchema, decode, looseSchema, shaSchema, text, textSchema } from '@/domain/parsing/schema-result.ts';
-import { fromPromise, fromSync, recover } from '@/domain/problems/classify.ts';
+import { fromJson, fromPromise, fromSync, recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -187,9 +187,7 @@ export class WinGetService {
 			const version = tag.slice(policy.tagPrefix.length);
 			const snapshot = yield* repositorySnapshot(self.gateway, repo.name, repo.id, tag, [policy.config]);
 			const source = yield* Effect.fromResult(text(snapshot.files[policy.config]));
-			const configuration = yield* Effect.fromResult(
-				decode(winGetConfiguration, yield* fromSync((): unknown => JSON.parse(source))),
-			);
+			const configuration = yield* Effect.fromResult(decode(winGetConfiguration, yield* fromJson(source)));
 			const assets = yield* readEndpoint(
 				self.gateway,
 				releaseAssets,

@@ -7,6 +7,7 @@ import type {
 	RegistryOutcome,
 	RegistryState,
 } from '@/domain/destinations.ts';
+import type { spliceSchema } from '@/domain/edit-splice.ts';
 import type { PackagePublication } from '@/domain/package-publication.ts';
 import type { PresetRevisions } from '@/domain/preset-revision.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
@@ -20,7 +21,15 @@ export interface HookReference {
 	path: string;
 	ref: string;
 }
+/** A version-only path whose bytes can be verified without retaining the whole source. */
+export interface VersionBlob {
+	readonly oid: string;
+	readonly size: number;
+	scan(consume: (chunk: Uint8Array) => Effect.Effect<void, DomainError>): Effect.Effect<void, DomainError>;
+	readonly read: Effect.Effect<string, DomainError>;
+}
 export interface Snapshot {
+	versionBlobs?: ReadonlyMap<string, VersionBlob>;
 	repository: { id: number; name: string; defaultBranch: string };
 	sha: string;
 	files: Record<string, string>;
@@ -76,6 +85,7 @@ export interface Inventory {
 	publicationOrder: string[];
 }
 export interface Edit {
+	splice?: typeof spliceSchema.Type;
 	path: string;
 	before: string;
 	after: string;

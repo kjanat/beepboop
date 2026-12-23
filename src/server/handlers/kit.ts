@@ -130,7 +130,7 @@ export function elevated<Q extends ProvenContract, S extends Contract>(
 	};
 }
 
-function identify(context: Context, allowPullRequestTarget = false): Effect.Effect<RunIdentity, DomainError> {
+export function identify(context: Context, allowPullRequestTarget = false): Effect.Effect<RunIdentity, DomainError> {
 	return workflowIdentity(
 		context.request,
 		context.env.APPLICATION_ORIGIN,
