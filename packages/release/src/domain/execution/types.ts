@@ -3,6 +3,7 @@ import type { Actor, AuditAction } from '@/domain/audit.ts';
 import type { AutomationEventKind } from '@/domain/automation-events.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
+import type { ArtifactUpload } from '@/domain/edit-splice.ts';
 import type { ExecutionApprover } from '@/domain/execution-approvers.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
@@ -115,6 +116,7 @@ export type ManagedPreparation = PreparationProgress & {
 export type DelegatedPreparation = PreparationProgress & {
 	_tag: 'Delegated';
 	plan: PreparationPlan;
+	uploads?: ArtifactUpload[];
 	edits?: Edit[];
 };
 export type Preparation = ManagedPreparation | DelegatedPreparation;

@@ -32,7 +32,7 @@ import { declaredManifestTargets } from '@/release/domain/cancellation.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { checkArtifactBudget, freezeEdits } from '@/release/domain/freeze-edits.ts';
+import { checkArtifactBudget, stageEdits } from '@/release/domain/freeze-edits.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
 import { managedReleaseForObservedTag, resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { taggedVersion } from '@/release/domain/observation/classify.ts';
@@ -471,7 +471,17 @@ export const workflowEndpoints = {
 			}
 			// Historical checkpoints can predate artifact storage and today's limits.
 			const legacy = preparation.edits && !preparation.edits.some(edit => edit.splice?.artifact);
-			const submission = legacy ? edits : yield* freezeEdits(edits, plan.largeFiles, artifacts.put);
+			const staged = legacy ? undefined : yield* stageEdits(edits, plan.largeFiles);
+			if (staged?.uploads.length) {
+				yield* context.service.coordinators.reserveUploads(
+					execution.repositoryId,
+					execution.id,
+					context.identity,
+					staged.uploads,
+				);
+				yield* staged.persist(artifacts.put);
+			}
+			const submission = staged?.edits ?? edits;
 			const result = yield* context.service.coordinators.prepared(
 				execution.repositoryId,
 				execution.id,

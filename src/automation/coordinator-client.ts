@@ -6,6 +6,7 @@ import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import { approvalReadinessSchema } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
+import type { ArtifactUpload } from '@/domain/edit-splice.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { ExecutionState } from '@/domain/execution-states.ts';
@@ -55,6 +56,7 @@ export interface CoordinatorRpc {
 	execution(id: ExecutionId): Promise<unknown>;
 	enqueue(execution: Execution, inferredFromRef?: string): Promise<unknown>;
 	register(id: ExecutionId, identity: RunIdentity, deadline: number, signal: AbortSignal): Promise<unknown>;
+	reserveUploads(id: ExecutionId, identity: RunIdentity, uploads: ArtifactUpload[]): Promise<unknown>;
 	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<unknown>;
 	report(id: ExecutionId, identity: RunIdentity, publications: Publication[], artifacts: Artifact[]): Promise<unknown>;
 	refs(
@@ -157,6 +159,12 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		identity: RunIdentity,
 		deadline: number,
 	) => Effect.Effect<Execution, DomainError>;
+	readonly reserveUploads: (
+		repositoryId: number,
+		id: ExecutionId,
+		identity: RunIdentity,
+		uploads: ArtifactUpload[],
+	) => Effect.Effect<void, DomainError>;
 	readonly prepared: (
 		repositoryId: number,
 		id: ExecutionId,
@@ -376,6 +384,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(executionSchema, repositoryId, rpc => rpc.enqueue(execution, inferredFromRef)),
 			register: (repositoryId, id, identity, deadline) =>
 				call(executionSchema, repositoryId, (rpc, signal) => rpc.register(id, identity, deadline, signal)),
+			reserveUploads: (repositoryId, id, identity, uploads) =>
+				send(repositoryId, rpc => rpc.reserveUploads(id, identity, uploads)),
 			prepared: (repositoryId, id, identity, edits) =>
 				call(preparationResultSchema, repositoryId, rpc => rpc.prepared(id, identity, edits)),
 			report: (repositoryId, id, identity, publications, artifacts) =>

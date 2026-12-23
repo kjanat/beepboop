@@ -13,6 +13,7 @@ import {
 } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
 import { compactEdit } from '@/domain/compact-edit.ts';
+import type { ArtifactUpload } from '@/domain/edit-splice.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
@@ -42,7 +43,7 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import { mergeArtifacts, resolveInputs } from '@/release/domain/execution/outputs.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
-import { freezeEdits } from '@/release/domain/freeze-edits.ts';
+import { checkArtifactBudget, freezeEdits } from '@/release/domain/freeze-edits.ts';
 import {
 	executionId,
 	managedReleaseForObservedTag,
@@ -85,6 +86,11 @@ function awaitingParentRun(parent: Execution): boolean {
 
 export class RunCallbacks extends Context.Service<RunCallbacks, {
 	readonly register: (id: string, identity: RunIdentity, deadline: number) => Effect.Effect<Execution, DomainError>;
+	readonly reserveUploads: (
+		id: string,
+		identity: RunIdentity,
+		uploads: ArtifactUpload[],
+	) => Effect.Effect<void, DomainError>;
 	readonly prepared: (
 		id: string,
 		identity: RunIdentity,
@@ -328,6 +334,37 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						checked => lock.serialized(registerOnce(id, identity, checked, deadline)),
 						checked => Effect.sync(() => queued.delete(checked)),
 					),
+				// Charge bytes before any R2 write. The coordinator lock makes concurrent
+				// reservations atomic. A failed request can retry the same bytes.
+				reserveUploads: Effect.fnUntraced(function*(id: string, identity: RunIdentity, uploads: ArtifactUpload[]) {
+					const { execution } = yield* bindRun(id, identity, {
+						_tag: 'SameRun',
+						mismatch: 'Preparation run identity mismatch',
+					});
+					const preparation = execution.preparation;
+					if (
+						execution.operation !== prepareOperation || preparation?._tag !== 'Delegated'
+						|| execution.state !== 'running' || execution.releaseCancelledBy
+					) {
+						return yield* precondition('Expected a running delegated preparation');
+					}
+					const reserved = new Map(preparation.uploads?.map(upload => [upload.path, upload]));
+					const initial = reserved.size;
+					for (const upload of uploads) {
+						const prior = preparation.edits
+							? preparation.edits.find(edit => edit.path === upload.path)?.splice?.artifact
+							: reserved.get(upload.path)?.artifact;
+						if (prior || preparation.edits) {
+							if (prior?.digest !== upload.artifact.digest || prior.size !== upload.artifact.size) {
+								return yield* precondition('Preparation upload changed; retry with the original bytes');
+							}
+						} else reserved.set(upload.path, upload);
+					}
+					if (reserved.size === initial) return;
+					const next = [...reserved.values()];
+					yield* checkArtifactBudget([...preparation.plan.edits, ...next]);
+					yield* executions.put({ ...execution, preparation: { ...preparation, uploads: next } });
+				}),
 				prepared: Effect.fnUntraced(function*(id: string, identity: RunIdentity, edits: Edit[]) {
 					const { execution } = yield* bindRun(id, identity, {
 						_tag: 'SameRun',
@@ -348,7 +385,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					// at the selected commit, while only changes go to the Git writer.
 					const edited = preparation.edits
 						? preparation
-						: { ...preparation, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
+						: { ...preparation, uploads: undefined, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
 					const submitting: Execution = { ...execution, preparation: edited };
 					if (!preparation.edits) yield* executions.put(submitting);
 					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;

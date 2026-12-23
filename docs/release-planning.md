@@ -285,8 +285,11 @@ replacing checkout files. Submit reports Git IDs for planned splices. Only
 lockfiles selected for regeneration may supply their own changes. The action
 compares them on disk and streams large replacements to R2 through the Worker
 using the workflow identity and execution ID. The Worker verifies uploaded
-bytes before accepting the submission. Each edit list may reference up to
-8 MiB of artifacts. The JSON request limit remains 1 MiB.
+bytes before accepting the submission. Before any upload, the coordinator reserves
+the path, digest and size against the preparation's 8 MiB artifact budget,
+including planned replacements. Concurrent retries can only upload the same
+bytes for that path. A failed transfer keeps its reservation so it can resume
+with the same content. The JSON request limit remains 1 MiB.
 
 Version PRs with compact edits use [Ply](https://github.com/ivarvong/ply/tree/19912563f540228593df0c489082e5e2508e21e4)
 to send a thin pack with blob and tree deltas. Bun pins the MIT-licensed source

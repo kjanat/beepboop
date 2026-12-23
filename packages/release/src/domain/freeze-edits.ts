@@ -118,7 +118,10 @@ export const stageEdits = Effect.fnUntraced(
 				}
 			}
 		});
-		return { edits: frozen, persist };
+		const uploads = frozen.flatMap(({ path, splice }) =>
+			splice?.artifact && pending.has(splice.artifact.digest) ? [{ path, artifact: splice.artifact }] : []
+		);
+		return { edits: frozen, persist, uploads };
 	},
 );
 

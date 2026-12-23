@@ -30,6 +30,7 @@ import type { ApprovalReadiness } from '@/domain/approval-readiness.ts';
 import type { Actor } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
+import type { ArtifactUpload } from '@/domain/edit-splice.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
@@ -431,6 +432,13 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 				executionId: execution.id,
 				repositoryId: execution.repositoryId,
 			},
+		);
+	}
+	reserveUploads(id: ExecutionId, identity: RunIdentity, uploads: ArtifactUpload[]): Promise<void> {
+		return this.serial(
+			RunCallbacks.use(callbacks => callbacks.reserveUploads(id, identity, uploads)),
+			'coordinator.reserveUploads',
+			{ executionId: id },
 		);
 	}
 	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<PreparationResult> {

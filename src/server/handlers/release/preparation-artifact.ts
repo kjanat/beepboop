@@ -63,10 +63,7 @@ export const preparationArtifact = Effect.fnUntraced(function*(request: Request,
 		return yield* precondition('Expected a nonempty preparation artifact of at most 4 MiB with Content-Length');
 	}
 	const artifact = { digest, size };
-	const accepted = preparation.edits?.find(edit => edit.path === path);
-	if (preparation.edits && accepted?.splice?.artifact?.digest !== digest) {
-		return yield* precondition('Submitted preparation changed; create a new preparation');
-	}
+	yield* service.coordinators.reserveUploads(execution.repositoryId, execution.id, identity, [{ path, artifact }]);
 	yield* store.upload(request.body, artifact);
 	return Response.json({ artifact });
 });

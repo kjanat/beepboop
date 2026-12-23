@@ -32,6 +32,8 @@ commit. Its apply and submit steps expect whole files and cannot process splices
 Beepboop stores large replacement text and uploaded lockfiles under
 `v1/<repository ID>/<base64url execution ID>/<SHA-256>` in R2. It verifies the
 checksum on conditional writes and reads. GitHub retains the original blobs.
+The deployment CLI can create the named bucket when provisioning is enabled
+and the build identity has R2 creation rights. Otherwise, create it before deploying.
 
 Keep the bucket bound across deployments and preserve it alongside coordinator
 backups. An object can still be needed after a push or a failed attempt. Do not

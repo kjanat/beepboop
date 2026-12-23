@@ -3,7 +3,7 @@ import { approvalCheck } from '@/domain/approval-readiness.ts';
 import { parseActor } from '@/domain/audit.ts';
 import { automationEventKinds } from '@/domain/automation-events.ts';
 import { managerNameSchema } from '@/domain/configuration/schema.ts';
-import { spliceSchema } from '@/domain/edit-splice.ts';
+import { artifactUploadSchema, spliceSchema } from '@/domain/edit-splice.ts';
 import { executionApprovers } from '@/domain/execution-approvers.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import { approvalRequest } from '@/domain/execution-state-groups.ts';
@@ -197,6 +197,7 @@ const preparationSchema: Schema.Codec<Preparation, unknown> = Schema.Union([
 	mutableStruct({
 		_tag: Schema.Literal('Delegated'),
 		plan,
+		uploads: Schema.optional(mutableArray(artifactUploadSchema)),
 		edits: Schema.optional(mutableArray(edit)),
 		...preparationProgress,
 	}),

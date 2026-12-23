@@ -444,3 +444,47 @@ test('OIDC lockfile upload is scoped to the bound run and keeps bytes outside th
 	expect(JSON.stringify(persisted)).toContain(artifact.digest);
 	expect((await submit()).body).toEqual(result.body);
 });
+
+test('concurrent and retried uploads reserve storage before writing to R2', async () => {
+	const { repository, executionId, run, prepare, edits } = await beginVersionCommit('regenerate');
+	const path = 'package-lock.json';
+	const token = await world.runToken(runIdentity(repository, run, 'prepare.yml'));
+	const upload = (body: string) => world.handle(new Request(
+		origin + '/api/workflow/preparation-artifact?' + new URLSearchParams({
+			executionId,
+			path,
+			digest: createHash('sha256').update(body).digest('hex'),
+		}),
+		{
+			method: 'PUT',
+			headers: { authorization: 'Bearer ' + token, 'content-length': String(body.length) },
+			body,
+		},
+	));
+	const inputs = ['a'.repeat(40000), 'b'.repeat(40000)];
+	const results = await Promise.all(inputs.map(upload));
+	expect(results.map(r => r.status).sort()).toEqual([200, 422]);
+	const accepted = defined(inputs[results.findIndex(r => r.status === 200)]);
+	expect((await upload(accepted)).status).toBe(200);
+	expect(world.artifacts.objects.size).toBe(1);
+	// The older JSON path can also externalize bytes. It shares the reservation.
+	const conflicting = await prepare('/api/workflow/prepared', {
+		executionId,
+		files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), { path, content: 'c'.repeat(40000) }],
+	});
+	expect(conflicting.status).toBe(422);
+	expect(world.artifacts.objects.size).toBe(1);
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = 'execution:' + executionId;
+	const execution = decodeExecutionV1(await storage.get(key));
+	const prep = execution.preparation;
+	if (prep?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	expect(prep.uploads).toHaveLength(1);
+	const uploads = ['one/bun.lock', 'two/bun.lock'].map((path, i) => ({
+		path,
+		artifact: { size: 4 * 1024 * 1024, digest: String(i).repeat(64) },
+	}));
+	await storage.put(key, { ...execution, preparation: { ...prep, uploads } });
+	expect((await upload('d'.repeat(40000))).status).toBe(422);
+	expect(world.artifacts.objects.size).toBe(1);
+});
