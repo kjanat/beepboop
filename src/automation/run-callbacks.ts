@@ -441,7 +441,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						edits: ordered.filter(isSubmissionEdit),
+						// Resume a packed checkpoint with the edits that produced it, not the retry transport.
+						edits: (preparation.packed && preparation.edits ? preparation.edits : ordered).filter(isSubmissionEdit),
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;

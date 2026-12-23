@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
@@ -9,8 +9,11 @@ import { only, prepareRelease, releaseExecutions } from '@root/test/support/rele
 import { passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
+import { Effect } from 'effect';
 import { workflowBeginView } from '@/contract/views.ts';
 import { compactEdit, digestText, expandEdit, matchesOutput } from '@/domain/compact-edit.ts';
+import { upstream } from '@/domain/problems/domain-error.ts';
+import { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 
@@ -26,6 +29,7 @@ async function beginVersionCommit(
 	lockPadding = '',
 	changelogPadding = '',
 	parserPrefix = '',
+	viaPr = false,
 ) {
 	const regenerate = source === 'regenerate';
 	const manifest = source === 'manifest';
@@ -50,9 +54,9 @@ async function beginVersionCommit(
 			...(regenerate ? [{ path: 'package.json', format: 'json', key: ['version'] }] : []),
 		],
 		startFrom: [{ via: 'action', workflow: 'start-release.yml' }],
-		prepare: { workflow: { file: 'prepare.yml' }, versionLands: 'via-direct-commit' },
+		prepare: { workflow: { file: 'prepare.yml' }, versionLands: viaPr ? 'via-version-pr' : 'via-direct-commit' },
 		release: {
-			publishWhen: 'version-commit-pushed',
+			publishWhen: viaPr ? 'version-pr-merged' : 'version-commit-pushed',
 			workflow: { file: 'publish.yml', refs: { phase: 'version', prefix: 'v' }, publications: packages },
 		},
 	};
@@ -597,6 +601,64 @@ test.each(['inline', 'splice', 'artifact'])(
 		expect(world.artifacts.objects.size).toBe(writes);
 	},
 );
+
+test('an inline retry resumes a packed version PR checkpoint created from a lockfile upload', async () => {
+	const { repository, executionId, prepare, edits, run } = await beginVersionCommit('regenerate', '', '', '', true);
+	const path = 'package-lock.json';
+	const after = '{"version":"0.7.0","lockfileVersion":3,"packages":{"":{"version":"0.7.0"}}}';
+	const branch = 'release/main/' + executionId;
+	repository.refs.set('heads/' + branch, world.github.head(repository));
+	const files = edits.map(edit => ({ path: edit.path, content: edit.after }));
+	const { sha: packedHead } = world.github.push(
+		repository,
+		{ ...Object.fromEntries(files.map(file => [file.path, file.content])), [path]: after },
+		'Prepared release',
+		branch,
+	);
+	repository.refs.delete('heads/' + branch);
+	const artifact = { digest: createHash('sha256').update(after).digest('hex'), size: Buffer.byteLength(after) };
+	const upload = await world.handle(new Request(
+		origin + '/api/workflow/preparation-artifact?'
+			+ new URLSearchParams({ executionId, path, digest: artifact.digest }),
+		{
+			method: 'PUT',
+			headers: {
+				authorization: 'Bearer ' + await world.runToken(runIdentity(repository, run, 'prepare.yml')),
+				'content-length': String(artifact.size),
+			},
+			body: after,
+		},
+	));
+	expect(upload.status).toBe(200);
+	let pushes = 0;
+	const pack = spyOn(RepositoryGateway.prototype, 'preparePack').mockImplementation((_name, _token, _base, packedEdits) => {
+		expect(packedEdits.find(edit => edit.path === path)?.splice?.artifact).toEqual(artifact);
+		return Effect.succeed({
+			head: packedHead,
+			push: ref =>
+				Effect.gen(function*() {
+					if (++pushes === 1) return yield* upstream('github', 'lost connection before pushing');
+					repository.refs.set(ref.replace('refs/', ''), packedHead);
+				}),
+		});
+	});
+	const submit = (lock: object) => prepare('/api/workflow/prepared', {
+		executionId,
+		files: [...files, { path, ...lock }],
+	});
+	try {
+		expect((await submit({ artifact })).status).toBe(502);
+		const storage = world.coordinators.instance(String(repository.id)).storage;
+		const pending = decodeExecutionV1(await storage.get('execution:' + executionId)).preparation;
+		expect(pending?.head).toBe(packedHead);
+		expect(repository.pulls).toHaveLength(0);
+		expect((await submit({ content: after })).status).toBe(200);
+		expect(one(repository.pulls, 'version PR').head.sha).toBe(packedHead);
+		expect(pushes).toBe(2);
+	} finally {
+		pack.mockRestore();
+	}
+});
 
 test('an outstanding upload cannot be replaced by an inline submission while R2 is writing', async () => {
 	const { repository, executionId, prepare, edits, run, head } = await beginVersionCommit('regenerate');
