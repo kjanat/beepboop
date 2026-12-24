@@ -313,6 +313,72 @@ test('a legacy inline submission restores the verified source BOM before any Git
 	expect(world.github.file(repository, 'VERSION', world.github.head(repository))).toBe('version="0.7.0"\n');
 });
 
+test('a packed retry rebuilds the checkpoint with the verified source BOM', async () => {
+	const { repository, executionId, prepare, edits, head } = await beginVersionCommit(
+		'legacy',
+		'',
+		'x'.repeat(33_000),
+		'',
+		true,
+	);
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = `execution:${executionId}`;
+	const execution = decodeExecutionV1(await storage.get(key));
+	const preparation = execution.preparation;
+	if (preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	const legacy = edits.map(edit =>
+		edit.path === 'VERSION' ? { ...edit, before: edit.before.slice(1), after: edit.after.slice(1) } : edit
+	);
+	expect(legacy.some(edit => edit.splice)).toBe(true);
+	const old = { ...preparation, plan: { ...preparation.plan, edits: legacy }, edits: legacy };
+	delete old.byteExact;
+	await storage.put(key, { ...execution, preparation: old });
+	const branch = 'release/main/' + executionId;
+	repository.refs.set('heads/' + branch, head.sha);
+	const { sha: packedHead } = world.github.push(
+		repository,
+		Object.fromEntries(legacy.map(edit => [
+			edit.path,
+			edit.splice ? expandEdit(edit, defined(world.github.file(repository, edit.path, head.sha))).after : edit.after,
+		])),
+		'Prepared release',
+		branch,
+	);
+	repository.refs.delete('heads/' + branch);
+	let pushes = 0;
+	const pack = spyOn(RepositoryGateway.prototype, 'preparePack').mockImplementation(
+		(_name, _token, _base, packedEdits) => {
+			expect(packedEdits.find(edit => edit.path === 'VERSION')?.before).toBe('\uFEFFversion="0.6.1"\n');
+			return Effect.succeed({
+				head: packedHead,
+				push: ref =>
+					Effect.gen(function*() {
+						if (++pushes === 1) return yield* upstream('github', 'lost connection before pushing');
+						repository.refs.set(ref.replace('refs/', ''), packedHead);
+					}),
+			});
+		},
+	);
+	const submit = () => prepare('/api/workflow/prepared', {
+		executionId,
+		files: legacy.map(edit =>
+			edit.splice ? { path: edit.path, oid: edit.splice.afterOid } : { path: edit.path, content: edit.after }
+		),
+	});
+	try {
+		expect((await submit()).status).toBe(502);
+		const saved = decodeExecutionV1(await storage.get(key)).preparation;
+		if (saved?._tag !== 'Delegated') throw new Error('Expected a saved preparation');
+		expect(saved.head).toBe(packedHead);
+		expect(saved.edits?.find(edit => edit.path === 'VERSION')?.before).toBe('\uFEFFversion="0.6.1"\n');
+		expect((await submit()).status).toBe(200);
+		expect(one(repository.pulls, 'version PR').head.sha).toBe(packedHead);
+		expect(pushes).toBe(2);
+	} finally {
+		pack.mockRestore();
+	}
+});
+
 test('a saved inline submission with an unchanged lockfile can be replayed after compaction', async () => {
 	const { repository, executionId, prepare, head, edits } = await beginVersionCommit(
 		'regenerate',
@@ -639,8 +705,17 @@ test('a splice retry uses accepted inline edits before the version PR has a chec
 	const pack = spyOn(RepositoryGateway.prototype, 'preparePack');
 	try {
 		const files = edits.map(edit => ({ path: edit.path, content: edit.after }));
-		const splice = { beforeOid: digestText(before), afterOid: digestText(after), offset: 0, remove: before.length, size: before.length, insert: after };
-		expect((await prepare('/api/workflow/prepared', { executionId, files: [...files, { path, splice }] })).status).toBe(200);
+		const splice = {
+			beforeOid: digestText(before),
+			afterOid: digestText(after),
+			offset: 0,
+			remove: before.length,
+			size: before.length,
+			insert: after,
+		};
+		expect((await prepare('/api/workflow/prepared', { executionId, files: [...files, { path, splice }] })).status).toBe(
+			200,
+		);
 		expect(pack).not.toHaveBeenCalled();
 	} finally {
 		pack.mockRestore();
@@ -677,17 +752,19 @@ test('a missing accepted lockfile can be restored before an inline retry resumes
 	));
 	expect((await upload(after, artifact.digest)).status).toBe(200);
 	let pushes = 0;
-	const pack = spyOn(RepositoryGateway.prototype, 'preparePack').mockImplementation((_name, _token, _base, packedEdits) => {
-		expect(packedEdits.find(edit => edit.path === path)?.splice?.artifact).toEqual(artifact);
-		return Effect.succeed({
-			head: packedHead,
-			push: ref =>
-				Effect.gen(function*() {
-					if (++pushes === 1) return yield* upstream('github', 'lost connection before pushing');
-					repository.refs.set(ref.replace('refs/', ''), packedHead);
-				}),
-		});
-	});
+	const pack = spyOn(RepositoryGateway.prototype, 'preparePack').mockImplementation(
+		(_name, _token, _base, packedEdits) => {
+			expect(packedEdits.find(edit => edit.path === path)?.splice?.artifact).toEqual(artifact);
+			return Effect.succeed({
+				head: packedHead,
+				push: ref =>
+					Effect.gen(function*() {
+						if (++pushes === 1) return yield* upstream('github', 'lost connection before pushing');
+						repository.refs.set(ref.replace('refs/', ''), packedHead);
+					}),
+			});
+		},
+	);
 	const submit = (lock: object) => prepare('/api/workflow/prepared', {
 		executionId,
 		files: [...files, { path, ...lock }],
@@ -723,7 +800,9 @@ test('a failed JSON lockfile upload can be completed over binary transport witho
 		throw new Error('R2 write interrupted');
 	});
 	try {
-		expect((await prepare('/api/workflow/prepared', { executionId, files: [...files, { path, content: body }] })).status)
+		expect(
+			(await prepare('/api/workflow/prepared', { executionId, files: [...files, { path, content: body }] })).status,
+		)
 			.toBe(502);
 	} finally {
 		put.mockRestore();
@@ -732,7 +811,8 @@ test('a failed JSON lockfile upload can be completed over binary transport witho
 	if (pending?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
 	expect(pending.uploads).toEqual([expect.objectContaining({ path, artifact, afterOid: digestText(body) })]);
 	const upload = await world.handle(new Request(
-		origin + '/api/workflow/preparation-artifact?' + new URLSearchParams({ executionId, path, digest: artifact.digest }),
+		origin + '/api/workflow/preparation-artifact?'
+			+ new URLSearchParams({ executionId, path, digest: artifact.digest }),
 		{
 			method: 'PUT',
 			headers: {

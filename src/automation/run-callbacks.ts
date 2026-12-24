@@ -385,9 +385,11 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 							}
 							// A binary retry can fill this exact reservation but cannot change its output identity.
 							if (afterOid && previous.afterOid !== afterOid) {
-								return yield* precondition(previous.afterOid
-									? 'Preparation upload changed; retry with the original bytes'
-									: 'Stored preparation upload has no verified output ID; retry in a new workflow attempt');
+								return yield* precondition(
+									previous.afterOid
+										? 'Preparation upload changed; retry with the original bytes'
+										: 'Stored preparation upload has no verified output ID; retry in a new workflow attempt',
+								);
 							}
 							continue;
 						}
@@ -440,10 +442,13 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					// historical submission can still need to reconcile a saved Git head.
 					// Journal unchanged locks too. Release start verifies their contents
 					// at the selected commit, while only changes go to the Git writer.
-					const accepted = preparation.edits ?? (yield* freezeEdits(ordered, preparation.plan.largeFiles));
-					const edited = preparation.edits ? preparation : { ...preparation, uploads: undefined, edits: accepted };
+					const accepted = replay ?? (yield* freezeEdits(ordered, preparation.plan.largeFiles));
+					// Journal verified source repairs before building a checkpoint so every push uses the same edits.
+					const edited = accepted === preparation.edits
+						? preparation
+						: { ...preparation, uploads: replay ? preparation.uploads : undefined, edits: accepted };
 					const submitting: Execution = { ...execution, preparation: edited };
-					if (!preparation.edits) yield* executions.put(submitting);
+					if (edited !== preparation) yield* executions.put(submitting);
 					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;
 					const token = yield* gateway.token(name, repoId, { contents: 'read' });
 					const defaultBranch = yield* readDefaultBranch(gateway, name, token);
@@ -454,8 +459,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						// Preserve the accepted transport. Before a checkpoint, use any verified legacy BOM repair.
-						edits: (preparation.head || preparation.packed ? accepted : replay ?? accepted).filter(isSubmissionEdit),
+						edits: accepted.filter(isSubmissionEdit),
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;
