@@ -292,6 +292,27 @@ test('a legacy planned source keeps its verified BOM across checkpoint and resul
 	expect(repository.commits.size).toBe(count);
 });
 
+test('a legacy inline submission restores the verified source BOM before any Git checkpoint', async () => {
+	const { repository, executionId, prepare, edits } = await beginVersionCommit('legacy');
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = `execution:${executionId}`;
+	const execution = decodeExecutionV1(await storage.get(key));
+	const preparation = execution.preparation;
+	if (preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	const legacy = edits.map(edit =>
+		edit.path === 'VERSION' ? { ...edit, before: edit.before.slice(1), after: edit.after.slice(1) } : edit
+	);
+	const old = { ...preparation, plan: { ...preparation.plan, edits: legacy }, edits: legacy };
+	delete old.byteExact;
+	await storage.put(key, { ...execution, preparation: old });
+	const reply = await prepare('/api/workflow/prepared', {
+		executionId,
+		files: legacy.map(edit => ({ path: edit.path, content: edit.after })),
+	});
+	expect(reply.status).toBe(200);
+	expect(world.github.file(repository, 'VERSION', world.github.head(repository))).toBe('version="0.7.0"\n');
+});
+
 test('a saved inline submission with an unchanged lockfile can be replayed after compaction', async () => {
 	const { repository, executionId, prepare, head, edits } = await beginVersionCommit(
 		'regenerate',

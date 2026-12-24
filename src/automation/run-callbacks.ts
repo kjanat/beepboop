@@ -69,9 +69,10 @@ function outputOid(edit: Edit) {
 	return edit.splice?.afterOid ?? digestText(edit.after);
 }
 
-function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[], planned: readonly Edit[]): boolean {
+function matchSubmission(stored: Edit[], incoming: readonly Edit[], planned: readonly Edit[]): Edit[] | undefined {
 	const previous = orderedSubmission(stored);
-	if (structurallyEqual(previous, incoming)) return true;
+	if (structurallyEqual(previous, incoming)) return stored;
+	const repairs = new Map<string, Edit>();
 	// Only regenerated locks can change transport. Both IDs come from the
 	// pinned tree and the verified output, independently of the wire format.
 	const repaired = stored.map(edit => {
@@ -83,15 +84,21 @@ function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[], p
 			const before = retry.splice?.beforeOid ?? digestText(retry.before);
 			if (
 				before === (edit.splice?.beforeOid ?? digestText(edit.before))
-				|| (!edit.splice && before === digestText(`\uFEFF${edit.before}`))
 			) return retry;
+			if (!edit.splice && before === digestText(`\uFEFF${edit.before}`)) {
+				repairs.set(edit.path, { ...edit, before: `\uFEFF${edit.before}` });
+				return retry;
+			}
 		}
 		if (edit.splice) return edit;
 		// Older Contents reads stripped a BOM from inline sources.
-		const candidate = compactEdit({ ...edit, before: `\uFEFF${edit.before}` });
-		return structurallyEqual(candidate, retry) ? candidate : edit;
+		const candidate = { ...edit, before: `\uFEFF${edit.before}` };
+		if (!structurallyEqual(compactEdit(candidate), retry)) return edit;
+		repairs.set(edit.path, candidate);
+		return candidate;
 	});
-	return structurallyEqual(orderedSubmission(repaired), incoming);
+	if (!structurallyEqual(orderedSubmission(repaired), incoming)) return undefined;
+	return repairs.size ? stored.map(edit => repairs.get(edit.path) ?? edit) : stored;
 }
 
 function awaitingParentRun(parent: Execution): boolean {
@@ -406,7 +413,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Preparation run identity mismatch');
 					}
 					const ordered = orderedSubmission(edits);
-					if (preparation.edits && !matchesSubmission(preparation.edits, ordered, preparation.plan.edits)) {
+					const replay = preparation.edits && matchSubmission(preparation.edits, ordered, preparation.plan.edits);
+					if (preparation.edits && !replay) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
 					}
 					// Recheck reservations inside the same serialized operation that
@@ -446,8 +454,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						// The accepted edits determine the writer strategy, even before a checkpoint exists.
-						edits: accepted.filter(isSubmissionEdit),
+						// Preserve the accepted transport. Before a checkpoint, use any verified legacy BOM repair.
+						edits: (preparation.head || preparation.packed ? accepted : replay ?? accepted).filter(isSubmissionEdit),
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;
