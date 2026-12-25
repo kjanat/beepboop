@@ -121,7 +121,9 @@ export const stageEdits = Effect.fnUntraced(
 			}
 		});
 		const uploads = frozen.flatMap(({ path, splice }, index) =>
-			splice?.artifact && !compact[index]?.splice?.artifact ? [{ path, artifact: splice.artifact }] : []
+			splice?.artifact && !compact[index]?.splice?.artifact
+				? [{ path, artifact: splice.artifact, afterOid: splice.afterOid }]
+				: []
 		);
 		return { edits: frozen, persist, uploads };
 	},

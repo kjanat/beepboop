@@ -1,5 +1,3 @@
-import { Buffer } from 'node:buffer';
-import { createHash } from 'node:crypto';
 import { Clock, Context, Effect, Layer } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { GitHubReleases } from '@/automation/github-releases.ts';
@@ -14,8 +12,9 @@ import {
 	ReleaseCommits,
 } from '@/automation/release-commits.ts';
 import { Automation } from '@/automation/service.ts';
+import { isLockfile } from '@/domain/catalog.ts';
 import { compactEdit, digestText } from '@/domain/compact-edit.ts';
-import type { ArtifactRef, ArtifactUpload } from '@/domain/edit-splice.ts';
+import type { ArtifactUpload } from '@/domain/edit-splice.ts';
 import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
@@ -66,31 +65,40 @@ function orderedSubmission(edits: readonly Edit[]) {
 	return edits.map(compactEdit).sort((a, b) => a.path.localeCompare(b.path));
 }
 
-function inlineArtifact(edit: Edit): ArtifactRef | undefined {
-	if (edit.splice) return edit.splice.artifact;
-	return { digest: createHash('sha256').update(edit.after).digest('hex'), size: Buffer.byteLength(edit.after) };
+function outputOid(edit: Edit) {
+	return edit.splice?.afterOid ?? digestText(edit.after);
 }
 
-function matchesSubmission(stored: readonly Edit[], incoming: readonly Edit[]): boolean {
+function matchSubmission(stored: Edit[], incoming: readonly Edit[], planned: readonly Edit[]): Edit[] | undefined {
 	const previous = orderedSubmission(stored);
-	if (structurallyEqual(previous, incoming)) return true;
-	// Older Contents reads stripped a BOM from inline sources.
-	// Only the coordinator's pinned input may differ. The submitted output
-	// must still match exactly, including its BOM and any compact splice.
+	if (structurallyEqual(previous, incoming)) return stored;
+	const repairs = new Map<string, Edit>();
+	// Only regenerated locks can change transport. Both IDs come from the
+	// pinned tree and the verified output, independently of the wire format.
 	const repaired = stored.map(edit => {
-		if (edit.splice) return edit;
 		const retry = incoming.find(file => file.path === edit.path);
 		if (!retry) return edit;
-		const splice = retry.splice;
 		if (
-			splice?.artifact && splice.offset === 0 && splice.remove === splice.size
-			&& structurallyEqual(inlineArtifact(edit), splice.artifact) && digestText(edit.after) === splice.afterOid
-			&& (digestText(edit.before) === splice.beforeOid || digestText(`\uFEFF${edit.before}`) === splice.beforeOid)
-		) return retry;
-		const candidate = compactEdit({ ...edit, before: `\uFEFF${edit.before}` });
-		return structurallyEqual(candidate, retry) ? candidate : edit;
+			isLockfile(edit.path) && !planned.some(file => file.path === edit.path) && outputOid(edit) === outputOid(retry)
+		) {
+			const before = retry.splice?.beforeOid ?? digestText(retry.before);
+			if (
+				before === (edit.splice?.beforeOid ?? digestText(edit.before))
+			) return retry;
+			if (!edit.splice && before === digestText(`\uFEFF${edit.before}`)) {
+				repairs.set(edit.path, { ...edit, before: `\uFEFF${edit.before}` });
+				return retry;
+			}
+		}
+		if (edit.splice) return edit;
+		// Older Contents reads stripped a BOM from inline sources.
+		const candidate = { ...edit, before: `\uFEFF${edit.before}` };
+		if (!structurallyEqual(compactEdit(candidate), retry)) return edit;
+		repairs.set(edit.path, candidate);
+		return candidate;
 	});
-	return structurallyEqual(orderedSubmission(repaired), incoming);
+	if (!structurallyEqual(orderedSubmission(repaired), incoming)) return undefined;
+	return repairs.size ? stored.map(edit => repairs.get(edit.path) ?? edit) : stored;
 }
 
 function awaitingParentRun(parent: Execution): boolean {
@@ -119,7 +127,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 	static readonly layer = Layer.effect(
 		RunCallbacks,
 		Effect.gen(function*() {
-			const { gateway } = yield* Automation;
+			const automation = yield* Automation;
+			const { gateway } = automation;
 			const executions = yield* Executions;
 			const writer = yield* PreparationWriter;
 			const commits = yield* ReleaseCommits;
@@ -361,17 +370,26 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					) {
 						return yield* precondition('Expected a running delegated preparation');
 					}
+					// No new writes after acceptance, even when admission races submission.
+					if (preparation.edits) {
+						return yield* precondition('Submission already accepted; retry to verify the saved output');
+					}
 					const reserved = new Map(preparation.uploads?.map(upload => [upload.path, upload]));
 					const { runId, runAttempt } = identity;
 					let changed = false;
-					for (const { path, artifact } of uploads) {
-						const saved = preparation.edits?.find(edit => edit.path === path);
+					for (const { path, artifact, afterOid } of uploads) {
 						const previous = reserved.get(path);
-						const bound = previous?.runId === runId && previous.runAttempt === runAttempt;
-						if (preparation.edits || bound) {
-							const expected = saved ? inlineArtifact(saved) : bound ? previous.artifact : undefined;
-							if (!structurallyEqual(expected, artifact)) {
+						if (previous?.runId === runId && previous.runAttempt === runAttempt) {
+							if (!structurallyEqual(previous.artifact, artifact)) {
 								return yield* precondition('Preparation upload changed; retry with the original bytes');
+							}
+							// A binary retry can fill this exact reservation but cannot change its output identity.
+							if (afterOid && previous.afterOid !== afterOid) {
+								return yield* precondition(
+									previous.afterOid
+										? 'Preparation upload changed; retry with the original bytes'
+										: 'Stored preparation upload has no verified output ID; retry in a new workflow attempt',
+								);
 							}
 							continue;
 						}
@@ -379,7 +397,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						// the previous reservation: its R2 write may still be in flight.
 						let priorBytes = previous?.priorBytes ?? 0;
 						if (previous && !structurallyEqual(previous.artifact, artifact)) priorBytes += previous.artifact.size;
-						reserved.set(path, { path, artifact, runId, runAttempt, priorBytes });
+						reserved.set(path, { path, artifact, runId, runAttempt, priorBytes, afterOid });
 						changed = true;
 					}
 					if (!changed) return;
@@ -397,19 +415,40 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						return yield* precondition('Preparation run identity mismatch');
 					}
 					const ordered = orderedSubmission(edits);
-					if (preparation.edits && !matchesSubmission(preparation.edits, ordered)) {
+					const replay = preparation.edits && matchSubmission(preparation.edits, ordered, preparation.plan.edits);
+					if (preparation.edits && !replay) {
 						return yield* precondition('Submitted preparation changed; create a new preparation');
+					}
+					// Recheck reservations inside the same serialized operation that
+					// accepts the edits. An inline or splice submission can race a PUT.
+					for (const reservation of preparation.uploads ?? []) {
+						if (reservation.runId !== identity.runId || reservation.runAttempt !== identity.runAttempt) continue;
+						const edit = ordered.find(edit => edit.path === reservation.path);
+						if (!edit) return yield* precondition('Missing reserved preparation path');
+						const splice = edit.splice;
+						if (
+							!reservation.afterOid && splice && splice.remove === splice.size
+							&& structurallyEqual(splice.artifact, reservation.artifact)
+						) continue;
+						// JSON staging can reserve just an insert. Binary uploads reserve the complete output.
+						const oid = reservation.afterOid
+							?? (yield* automation.artifacts(execution.repositoryId, execution.id).inspect(reservation.artifact)).oid;
+						if (outputOid(edit) !== oid) {
+							return yield* precondition('Submitted lockfile differs from the reserved upload');
+						}
 					}
 					if (preparation.result) return preparation.result;
 					// The storage budget applies when first accepting edits. A matching
 					// historical submission can still need to reconcile a saved Git head.
 					// Journal unchanged locks too. Release start verifies their contents
 					// at the selected commit, while only changes go to the Git writer.
-					const edited = preparation.edits
+					const accepted = replay ?? (yield* freezeEdits(ordered, preparation.plan.largeFiles));
+					// Journal verified source repairs before building a checkpoint so every push uses the same edits.
+					const edited = accepted === preparation.edits
 						? preparation
-						: { ...preparation, uploads: undefined, edits: yield* freezeEdits(ordered, preparation.plan.largeFiles) };
+						: { ...preparation, uploads: replay ? preparation.uploads : undefined, edits: accepted };
 					const submitting: Execution = { ...execution, preparation: edited };
-					if (!preparation.edits) yield* executions.put(submitting);
+					if (edited !== preparation) yield* executions.put(submitting);
 					const { repository: name, repositoryId: repoId, sourceSha: sha } = execution;
 					const token = yield* gateway.token(name, repoId, { contents: 'read' });
 					const defaultBranch = yield* readDefaultBranch(gateway, name, token);
@@ -420,7 +459,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						body: `Source: ${execution.sourceSha}\nPreparation execution: ${execution.id}\n\n${
 							preparationBody(submitting)
 						}`,
-						edits: ordered.filter(isSubmissionEdit),
+						edits: accepted.filter(isSubmissionEdit),
 					}));
 					yield* executions.put(preparationFinished(submitted.execution, submitted.result));
 					return submitted.result;
