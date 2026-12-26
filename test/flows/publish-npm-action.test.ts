@@ -16,15 +16,14 @@ test('npm tarball inspection verifies the exact tested bytes and package identit
 		join(directory, 'package.json'),
 		JSON.stringify({ name: '@example/tool', version: '1.2.3', description: 'test package', license: 'MIT' }),
 	);
-	const result = Bun.spawnSync(['npm', 'pack', '--json', '--offline', '--ignore-scripts'], {
+	const result = Bun.spawnSync(['npm', 'pack', '--offline', '--ignore-scripts'], {
 		cwd: directory,
 		stdout: 'pipe',
 		stderr: 'pipe',
 	});
 	expect(result.exitCode).toBe(0);
-	const [{ filename, integrity }] = JSON.parse(result.stdout.toString()) as [{ filename: string; integrity: string }];
-	const path = join(directory, filename);
-	expect(integrity).toBe(`sha512-${createHash('sha512').update(readFileSync(path)).digest('base64')}`);
+	const path = join(directory, 'example-tool-1.2.3.tgz');
+	const integrity = `sha512-${createHash('sha512').update(readFileSync(path)).digest('base64')}`;
 	expect(await Effect.runPromise(inspectTarball(path, integrity))).toMatchObject({
 		name: '@example/tool',
 		version: '1.2.3',

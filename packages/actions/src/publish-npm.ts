@@ -18,7 +18,9 @@ const packageName = Schema.String.check(Schema.makeFilter(value => npmPackageNam
 	expected: 'an npm package name',
 }));
 const integrity = Schema.String.check(matchesPattern(/^sha512-[A-Za-z0-9+/]{86}==$/));
-const packResult = Schema.Tuple([mutableStruct({ name: packageName, version: semVer, integrity })]);
+const packedPackage = mutableStruct({ name: packageName, version: semVer, integrity });
+// npm 11 returns an array; npm 12 keys the same metadata by package name.
+const packResult = Schema.Union([Schema.Tuple([packedPackage]), Schema.Record(Schema.String, packedPackage)]);
 
 export const inspectTarball = Effect.fnUntraced(function*(file: string, expected: string) {
 	const path = resolve(file);
@@ -39,7 +41,13 @@ export const inspectTarball = Effect.fnUntraced(function*(file: string, expected
 		{ cwd: '.' },
 	);
 	if (result.code !== 0) return yield* fail(`npm pack exited ${result.code}\n${result.output.trim()}`);
-	const [packed] = yield* Effect.fromResult(attempt(() => decodeSync(packResult, JSON.parse(result.stdout))));
+	const entries = yield* Effect.fromResult(
+		attempt(() => Object.values(decodeSync(packResult, JSON.parse(result.stdout)))),
+	);
+	const [packed] = entries;
+	if (entries.length !== 1 || !packed) {
+		return yield* fail(`Expected one package from npm pack for ${path}, got ${entries.length}`);
+	}
 	if (expected !== packed.integrity) {
 		return yield* fail(`${path} has integrity ${packed.integrity}, expected ${expected}`);
 	}
