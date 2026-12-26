@@ -12,6 +12,7 @@ export const entrypoints = [
 	'generate-winget',
 	'prepare',
 	'publish',
+	'publish-npm',
 	'pull-request',
 	'refs',
 	'upload-release-assets',

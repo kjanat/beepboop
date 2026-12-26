@@ -3,6 +3,7 @@ import { Effect, Result } from 'effect';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Outcome } from '@/domain/publication-outcomes.ts';
+import { bareSemverPattern, compareVersions } from '@/domain/semver.ts';
 import { parseSemVer } from '@/domain/version.ts';
 import { ResponseReadError, responseJson, responseText, scopedResponse } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -20,6 +21,18 @@ export interface RegistryEntry {
 	readonly version: string;
 	readonly digest: string;
 	readonly withdrawn: boolean;
+}
+export function registryEntryMatches(
+	publication: Pick<Publication, 'name' | 'version' | 'digest'>,
+	entry: RegistryEntry | undefined,
+): entry is RegistryEntry {
+	return !!entry && entry.name === publication.name && entry.version === publication.version && !entry.withdrawn
+		&& !!entry.digest && (!publication.digest || publication.digest === entry.digest);
+}
+export function distTagMatches(version: string, current: unknown, allowNewer = false): boolean {
+	return current === version
+		|| (allowNewer && typeof current === 'string' && bareSemverPattern.test(current)
+			&& bareSemverPattern.test(version) && compareVersions(current, version) > 0);
 }
 export function registryRequest(
 	request: Fetcher,
@@ -91,17 +104,17 @@ export function verifyRegistry(
 		if (missing) return missing;
 		const body: unknown = yield* responseJson(response);
 		const entry = decode(body);
-		if (
-			!entry || entry.name !== publication.name || entry.version !== publication.version || entry.withdrawn
-			|| !entry.digest || (publication.digest && publication.digest !== entry.digest)
-		) {
+		if (!registryEntryMatches(publication, entry)) {
 			return result.rejected();
 		}
 		if (distTagsUrl) {
 			const tagged = yield* registryRequest(request, distTagsUrl);
 			if (!tagged.ok) return result.pending();
 			const tags: unknown = yield* responseJson(tagged);
-			if (!tags || typeof tags !== 'object' || Reflect.get(tags, publication.distTag ?? '') !== publication.version) {
+			if (
+				!tags || typeof tags !== 'object'
+				|| !distTagMatches(publication.version, Reflect.get(tags, publication.distTag ?? ''))
+			) {
 				return result.pending();
 			}
 		}

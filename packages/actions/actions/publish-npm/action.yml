@@ -1,0 +1,71 @@
+name: Publish an npm tarball
+description: Publish a tested tarball to npm with bootstrap credentials or trusted publishing and verify its integrity and dist-tag.
+inputs:
+  tarball:
+    description: Path to the tested npm tarball
+    required: true
+  integrity:
+    description: SHA-512 SRI emitted by npm pack for the tested tarball
+    required: true
+  dist-tag:
+    description: npm distribution tag
+    default: latest
+  backfill-tag:
+    description: Optional tag for a new version older than the current distribution tag
+  allow-newer:
+    description: Accept an existing matching version when the requested dist-tag points to a newer version
+    default: "false"
+  service:
+    description: Beepboop service origin for bootstrap credentials
+outputs:
+  name:
+    description: Published package name
+    value: ${{ steps.plan.outputs.name }}
+  version:
+    description: Published package version
+    value: ${{ steps.plan.outputs.version }}
+  dist-tag:
+    description: Distribution tag used for publication or verification
+    value: ${{ steps.plan.outputs.dist-tag }}
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/packages/actions/actions/deps/bun
+    - name: Check tarball and registry
+      id: plan
+      shell: bash
+      env:
+        TARBALL: ${{ inputs.tarball }}
+        INTEGRITY: ${{ inputs.integrity }}
+        DIST_TAG: ${{ inputs.dist-tag }}
+        BACKFILL_TAG: ${{ inputs.backfill-tag }}
+        ALLOW_NEWER: ${{ inputs.allow-newer }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/publish-npm.ts" plan
+    - name: Get bootstrap credentials
+      if: steps.plan.outputs.bootstrap == 'true'
+      id: credentials
+      uses: $/packages/actions/actions/credentials
+      with:
+        registry: ${{ steps.plan.outputs.registry }}
+        publisher: npm
+        service: ${{ inputs.service }}
+    - name: Publish
+      if: steps.plan.outputs.published == 'false'
+      shell: bash
+      env:
+        DIST_TAG: ${{ steps.plan.outputs.dist-tag }}
+        TARBALL: ${{ steps.plan.outputs.tarball }}
+        REGISTRY_OPTION: ${{ steps.plan.outputs.registry-option }}
+        NODE_AUTH_TOKEN: ${{ fromJSON(steps.credentials.outputs.auth || '{}').NODE_AUTH_TOKEN }}
+      run: npm --prefix "${RUNNER_TEMP}" publish --registry=https://registry.npmjs.org/ "${REGISTRY_OPTION}" --access public --provenance --ignore-scripts --tag "${DIST_TAG}" "${TARBALL}"
+    - name: Verify published package
+      shell: bash
+      env:
+        PACKAGE_NAME: ${{ steps.plan.outputs.name }}
+        VERSION: ${{ steps.plan.outputs.version }}
+        INTEGRITY: ${{ inputs.integrity }}
+        DIST_TAG: ${{ steps.plan.outputs.dist-tag }}
+        ALLOW_NEWER: ${{ inputs.allow-newer }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/publish-npm.ts" verify

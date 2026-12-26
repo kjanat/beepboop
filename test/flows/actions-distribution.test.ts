@@ -169,7 +169,7 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 	expect(gitOutput(dir, ['show', `${commit}:README.md`])).toBe('one');
 	const tree = gitOutput(dir, ['ls-tree', '-r', '--format=%(objectmode) %(path)', `${commit}:actions`]).split('\n');
 	expect(tree).toContain('100644 begin/action.yml');
-	const scripts = ['client', 'prepare', 'publish', 'pull-request', 'refs', 'upload-release-assets'];
+	const scripts = ['client', 'prepare', 'publish', 'publish-npm', 'pull-request', 'refs', 'upload-release-assets'];
 	for (const name of [...scripts, 'generate-homebrew', 'generate-scoop', 'generate-winget']) {
 		const mode = name.startsWith('generate-') ? '100755' : '100644';
 		expect(tree).toContain(`${mode} runtime/${name}.ts`);

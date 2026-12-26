@@ -12,6 +12,7 @@ inputs and outputs for that action.
 | [begin](begin/README.md)               | Connect the current workflow run to an execution and get its release context.          |
 | [prepare](prepare/README.md)           | Apply a version plan and submit the changes, optionally running generators in between. |
 | [publish](publish/README.md)           | Build and publish Cargo, npm and PyPI packages in dependency order.                    |
+| [publish-npm](publish-npm/README.md)   | Publish and verify a tested npm tarball without a Beepboop execution.                  |
 | [report](report/README.md)             | Record publications and artifacts produced by custom steps.                            |
 | [publish-refs](publish-refs/README.md) | Push the version tag or move the configured major and minor aliases.                   |
 
