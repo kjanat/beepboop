@@ -14,6 +14,12 @@ import { publishKinds } from '@/publication/domain/publish-kinds.ts';
 export function runHolder(runId: number, runAttempt: number): string {
 	return `${runId}:${runAttempt}`;
 }
+
+export function heldByEarlierAttempt(holder: string, runId: number, runAttempt: number): boolean {
+	const attempt = Number(holder.split(':')[1]);
+	return Number.isSafeInteger(attempt) && attempt > 0 && attempt < runAttempt && holder === runHolder(runId, attempt);
+}
+
 export const leaseDuration = 15 * 60_000;
 export const rateLimitAttempts = 5;
 

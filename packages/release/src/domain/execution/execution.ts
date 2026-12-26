@@ -285,10 +285,24 @@ export function settle(execution: Execution, runSucceeded: boolean): ExecutionIn
 		? { ...inState(execution, state), reason: runFailedNote }
 		: inState(execution, state);
 }
+/** A successful rerun response or a newer GitHub attempt confirms the pending request. */
+export function confirmCapacityRetry(execution: Execution, observedAttempt?: number): Execution {
+	const attempt = execution.pendingCapacityRetry;
+	if (attempt === undefined || (observedAttempt !== undefined && observedAttempt <= attempt)) return execution;
+	return {
+		...execution,
+		capacityRetryAttempts: [...(execution.capacityRetryAttempts ?? []), attempt],
+		pendingCapacityRetry: undefined,
+		notBefore: undefined,
+	};
+}
+
 /** Settle the publication lifecycle without discarding the provider's outcome. */
 export function settleRun(execution: Execution, result: RunOutcome): Execution {
 	const prior = execution.github && githubRunLabel(execution.github);
 	const { reason: priorReason, ...observed } = { ...execution, github: result.observation };
+	// A newer attempt may have started outside Beepboop during the capacity delay.
+	if (execution.github?.kind === 'runner-unassigned') delete observed.notBefore;
 	const kept = prior && priorReason?.startsWith(prior) ? undefined : priorReason;
 	const next: Execution = { ...observed, ...(kept === undefined ? {} : { reason: kept }) };
 	if (!result.observation.completed) {

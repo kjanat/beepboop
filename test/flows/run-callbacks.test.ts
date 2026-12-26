@@ -225,6 +225,11 @@ jobs:
 	await expect(coordinator.register(observed.id, identity)).rejects.toMatchObject({
 		problem: { code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' },
 	});
+	expect(finished.attempt).toBe(1);
+	world.advance(60_000);
+	await expect(coordinator.register(observed.id, identity)).rejects.toMatchObject({
+		problem: { code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' },
+	});
 	expect(await coordinator.execution(release.id)).toMatchObject({ state: 'uncertain', runId: parentRun.id });
 	expect(finished.attempt).toBe(2);
 	finished.status = 'completed';

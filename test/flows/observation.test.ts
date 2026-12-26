@@ -371,7 +371,7 @@ test('a placeholder manifest version is verified at the release version', async 
 
 async function complete(
 	repository: Repository,
-	run: Pick<Run, 'id' | 'event' | 'attempt' | 'createdAt'> & { branch: string; conclusion: string; path?: string },
+	run: Pick<Run, 'id' | 'event' | 'attempt' | 'createdAt' | 'jobs'> & { branch: string; conclusion: string; path?: string },
 ): Promise<Execution[]> {
 	const path = run.path ?? '.github/workflows/release.yml';
 	const existing = repository.runs.find(entry => entry.id === run.id);
@@ -383,6 +383,7 @@ async function complete(
 		repository.runs.push({
 			id: run.id,
 			createdAt: run.createdAt,
+			jobs: run.jobs,
 			path,
 			event: run.event,
 			headSha: world.github.head(repository),
@@ -488,6 +489,33 @@ test.each([
 		).toEqual(expected.sort((left, right) => left.id.localeCompare(right.id)));
 	},
 );
+
+for (const lostResponse of [false, true]) {
+	test(`an observed tag run confirms a capacity retry after a ${lostResponse ? 'lost' : 'successful'} response`, async () => {
+		if (lostResponse) {
+			world.network.serve('api.github.com', async request => {
+				const response = await world.github.handle(request);
+				return request.url.endsWith('/rerun-failed-jobs') ? Response.json({}, { status: 502 }) : response;
+			});
+		}
+		const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'] } }");
+		await adopt(repository);
+		const branch = 'widget-v1.2.0';
+		repository.refs.set(`tags/${branch}`, world.github.head(repository));
+		const failed = { id: 9001, branch, event: 'push', conclusion: 'failure' };
+		await complete(repository, {
+			...failed,
+			attempt: 1,
+			jobs: [{ name: 'Build', status: 'completed', conclusion: 'cancelled', runner_id: 0, steps: [] }],
+		});
+		await world.wait(60_000);
+		expect(world.github.run(repository, failed.id).attempt).toBe(2);
+		const now = Date.now();
+		const [second] = await complete(repository, { ...failed, attempt: 2 });
+		expect(second).toMatchObject({ state: 'running', capacityRetryAttempts: [1], notBefore: now + 120_000 });
+		expect(second?.pendingCapacityRetry).toBeUndefined();
+	});
+}
 
 test('a re-run attempt records its own outcome', async () => {
 	const repository = npmRelease('widget', '1.2.0', "{ push: { tags: ['widget-v*'] } }");
