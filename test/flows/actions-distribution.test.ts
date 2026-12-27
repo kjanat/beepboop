@@ -109,6 +109,9 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 	using work = mkdtempDisposableSync(join(tmpdir(), 'beepboop-actions-'));
 	using repo = checkout(join(work.path, 'origin'), {
 		'packages/actions/actions/begin/action.yml': begin,
+		'packages/actions/actions/publish/action.yml': await Bun.file(
+			join(import.meta.dir, '../../packages/actions/actions/publish/action.yml'),
+		).text(),
 		'package.json': await Bun.file(join(import.meta.dir, '../../package.json')).text(),
 	});
 	const { dir, sha } = repo;
