@@ -3,16 +3,15 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Effect, Schema } from 'effect';
 import type { Environment } from '@/actions/protocol.ts';
-import { attempt, fail, required } from '@/actions/protocol.ts';
+import { attempt, executionIdFrom, fail, required } from '@/actions/protocol.ts';
 import { npmPackageNamePattern } from '@/domain/catalog.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { semVer } from '@/domain/version.ts';
 import { writeOutputTo } from '@/host/github-output.ts';
-import { runMain } from '@/host/main.ts';
 import { decodeSync, matchesPattern, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { NpmPublicationTarget } from '@/publication/registries/npm-publication.ts';
 import { planNpmPublication, verifyNpmPublication } from '@/publication/registries/npm-publication.ts';
-import { command } from '@/publication/runner/publish.ts';
+import { command, npmPublishCommand } from '@/publication/runner/publish.ts';
 
 const packageName = Schema.String.check(Schema.makeFilter(value => npmPackageNamePattern.test(value), {
 	expected: 'an npm package name',
@@ -62,11 +61,23 @@ const publicationOptions = mutableStruct({
 	ALLOW_NEWER: Schema.Literals(['true', 'false']),
 });
 
-export const main = Effect.fnUntraced(function*(mode: string | undefined, environment: Environment) {
+export const standaloneNpm = Effect.fnUntraced(function*(mode: string | undefined, environment: Environment) {
+	if (mode === 'npm-publish') {
+		const name = yield* Effect.fromResult(attempt(() => decodeSync(packageName, environment.PACKAGE_NAME)));
+		const distTag = yield* Effect.fromResult(attempt(() => decodeSync(textSchema, environment.DIST_TAG)));
+		const tarball = yield* Effect.fromResult(required(environment, 'TARBALL'));
+		const prefix = environment.RUNNER_TEMP || tmpdir();
+		const result = yield* command(npmPublishCommand([tarball], distTag, true, { name, prefix }), { cwd: prefix });
+		if (result.code !== 0) return yield* fail(`npm publish exited ${result.code}`);
+		return;
+	}
 	const options = yield* Effect.fromResult(attempt(() => decodeSync(publicationOptions, environment)));
 	const distTag = options.DIST_TAG;
 	const allowNewer = options.ALLOW_NEWER === 'true';
 	if (mode === 'plan') {
+		if (executionIdFrom(environment) || environment.NPM_TARBALLS) {
+			return yield* fail('tarball cannot be combined with a Beepboop execution or npm-tarballs');
+		}
 		const tarball = yield* Effect.fromResult(required(environment, 'TARBALL'));
 		const packed = yield* inspectTarball(tarball, options.INTEGRITY);
 		const bootstrap = yield* Effect.fromResult(
@@ -81,7 +92,6 @@ export const main = Effect.fnUntraced(function*(mode: string | undefined, enviro
 			bootstrap: bootstrap === 'true',
 			...(environment.BACKFILL_TAG ? { backfillTag: environment.BACKFILL_TAG } : {}),
 		});
-		const scope = packed.name.startsWith('@') ? packed.name.slice(0, packed.name.indexOf('/')) : undefined;
 		const outputs = {
 			name: packed.name,
 			version: packed.version,
@@ -89,7 +99,6 @@ export const main = Effect.fnUntraced(function*(mode: string | undefined, enviro
 			'dist-tag': plan.distTag,
 			published: String(plan.published),
 			bootstrap: String(plan.bootstrap),
-			'registry-option': `--${scope ? `${scope}:registry` : 'registry'}=https://registry.npmjs.org/`,
 			registry: JSON.stringify({ ecosystem: 'npm', access: 'write', package: packed.name }),
 		};
 		for (const [name, value] of Object.entries(outputs)) {
@@ -117,5 +126,3 @@ export const main = Effect.fnUntraced(function*(mode: string | undefined, enviro
 	}
 	return yield* fail('Expected plan or verify');
 });
-
-if (import.meta.main) await runMain(main(process.argv[2], process.env));

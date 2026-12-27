@@ -11,6 +11,25 @@ eachDirectory('beepboop-publish-npm-', created => {
 	directory = created;
 });
 
+test('the publish entry point rejects mixing a standalone tarball with a managed execution', () => {
+	const result = Bun.spawnSync([
+		'bun',
+		join(import.meta.dir, '../../packages/actions/src/publish.ts'),
+		'plan',
+	], {
+		env: {
+			...process.env,
+			EXECUTION_ID: 'managed-release',
+			TARBALL: 'does-not-exist.tgz',
+			INTEGRITY: `sha512-${'A'.repeat(86)}==`,
+			DIST_TAG: 'latest',
+			ALLOW_NEWER: 'false',
+		},
+	});
+	expect(result.exitCode).toBe(1);
+	expect(result.stderr.toString()).toContain('tarball cannot be combined with a Beepboop execution');
+});
+
 test.each([
 	['1.2.3', '1.2.3'],
 	['1.2.3-rc.1+build.7', '1.2.3-rc.1'],

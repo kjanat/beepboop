@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { Clock, Effect, Schema } from 'effect';
 import type { Environment, Invalid } from '@/actions/protocol.ts';
 import { attempt, executionIdFrom, fail, required } from '@/actions/protocol.ts';
+import { standaloneNpm } from '@/actions/publish-npm.ts';
 import { call, serviceOrigin } from '@/actions/session.ts';
 import { githubSecretNamePattern } from '@/domain/credential-names.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
@@ -24,6 +25,7 @@ export function credentialEnvironmentInput(environment: Environment): string {
 export const main: Effect.Effect<void, Invalid | RunnerFailure> = Effect.gen(function*() {
 	const clock = yield* Clock.Clock;
 	const environment = process.env;
+	if (environment.INTEGRITY) return yield* fail('integrity requires a standalone tarball');
 	const origin = yield* serviceOrigin;
 	const executionId = yield* Effect.fromResult(
 		required({ EXECUTION_ID: executionIdFrom(environment) }, 'EXECUTION_ID'),
@@ -49,4 +51,4 @@ export const main: Effect.Effect<void, Invalid | RunnerFailure> = Effect.gen(fun
 	yield* requireAll(entries);
 });
 
-if (import.meta.main) await runMain(main);
+if (import.meta.main) await runMain(process.argv[2] ? standaloneNpm(process.argv[2], process.env) : main);

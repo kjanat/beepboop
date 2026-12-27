@@ -256,17 +256,37 @@ function publishCommand(
 		return { command: ['uv', 'publish', '--check-url', 'https://pypi.org/simple/', ...artifact.files], cwd: '.' };
 	}
 	return {
-		command: [
-			'npm',
-			'publish',
-			...artifact.files,
-			'--access',
-			'public',
-			...(pkg.distTag ? ['--tag', pkg.distTag] : []),
-			...(provenance ? ['--provenance'] : []),
-		],
+		command: npmPublishCommand(artifact.files, pkg.distTag, provenance),
 		cwd: dirname(pkg.manifest),
 	};
+}
+
+export function npmPublishCommand(
+	files: string[],
+	distTag: string | undefined,
+	provenance: boolean,
+	standalone?: { name: string; prefix: string },
+): string[] {
+	const registry = 'https://registry.npmjs.org/';
+	const scope = standalone?.name.startsWith('@') ? standalone.name.split('/')[0] : undefined;
+	return [
+		'npm',
+		'publish',
+		...files,
+		'--access',
+		'public',
+		...(distTag ? ['--tag', distTag] : []),
+		...(provenance ? ['--provenance'] : []),
+		...(standalone
+			? [
+				'--prefix',
+				standalone.prefix,
+				`--registry=${registry}`,
+				...(scope ? [`--${scope}:registry=${registry}`] : []),
+				'--ignore-scripts',
+			]
+			: []),
+	];
 }
 
 const httpDate = String.raw`, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT`;
