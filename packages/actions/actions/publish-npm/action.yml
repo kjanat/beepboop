@@ -15,6 +15,9 @@ inputs:
   allow-newer:
     description: Accept an existing matching version when the requested dist-tag points to a newer version
     default: "false"
+  bootstrap:
+    description: Allow a first public publication using a Beepboop credential
+    default: "false"
   service:
     description: Beepboop service origin for bootstrap credentials
 outputs:
@@ -42,6 +45,7 @@ runs:
         DIST_TAG: ${{ inputs.dist-tag }}
         BACKFILL_TAG: ${{ inputs.backfill-tag }}
         ALLOW_NEWER: ${{ inputs.allow-newer }}
+        BOOTSTRAP: ${{ inputs.bootstrap }}
       run: bun "${GITHUB_ACTION_PATH}/../runtime/publish-npm.ts" plan
     - name: Get bootstrap credentials
       if: steps.plan.outputs.bootstrap == 'true'
@@ -58,7 +62,7 @@ runs:
         DIST_TAG: ${{ steps.plan.outputs.dist-tag }}
         TARBALL: ${{ steps.plan.outputs.tarball }}
         REGISTRY_OPTION: ${{ steps.plan.outputs.registry-option }}
-        NODE_AUTH_TOKEN: ${{ fromJSON(steps.credentials.outputs.auth || '{}').NODE_AUTH_TOKEN }}
+        npm_config_//registry.npmjs.org/:_authToken: ${{ fromJSON(steps.credentials.outputs.auth || '{}').NODE_AUTH_TOKEN }}
       run: npm --prefix "${RUNNER_TEMP}" publish --registry=https://registry.npmjs.org/ "${REGISTRY_OPTION}" --access public --provenance --ignore-scripts --tag "${DIST_TAG}" "${TARBALL}"
     - name: Verify published package
       shell: bash

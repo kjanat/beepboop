@@ -1,14 +1,16 @@
 import { Effect, Schema } from 'effect';
 import { npmPackageNamePattern } from '@/domain/catalog.ts';
 import { DomainError, invalidRequest, precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { downloadFailure } from '@/domain/problems/download.ts';
 import { bareSemverPattern, compareVersions } from '@/domain/semver.ts';
 import { errorMessage } from '@/kernel/errors/refusal.ts';
-import { responseJson } from '@/kernel/http/body.ts';
+import { responseJson, responseText } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { platformFetch } from '@/kernel/http/fetcher.ts';
 import { decodeWith } from '@/kernel/schema/decode.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { matchesPattern, mutableStruct, refined } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import { distTagMatches, registryEntryMatches, registryRequest } from '@/publication/registries/verification.ts';
 
 export const npmVersionEntry = mutableStruct({
@@ -34,6 +36,7 @@ const npmPublicationTarget = mutableStruct({
 	distTag: Schema.NonEmptyString,
 	backfillTag: Schema.optional(Schema.NonEmptyString),
 	allowNewer: Schema.Boolean,
+	bootstrap: Schema.optional(Schema.Boolean),
 });
 export type NpmPublicationTarget = Decoded<typeof npmPublicationTarget>;
 
@@ -56,7 +59,15 @@ const metadata = Effect.fnUntraced(
 		}).pipe(Effect.mapError(error => npmLookupFailure(name, error.cause ?? error)));
 		if (response.status === 404) return undefined;
 		if (!response.ok) {
-			return yield* upstream('registry', `Could not read npm registry metadata for ${name} (HTTP ${response.status})`);
+			const failure = upstream(
+				'registry',
+				`Could not read npm registry metadata for ${name} (HTTP ${response.status})`,
+			);
+			const detail = yield* responseText(response, { maxBytes: 2048 }).pipe(
+				Effect.map(body => body.replace(re2(/\bnpm_[A-Za-z0-9]*/g), '[REDACTED]').trim()),
+				Effect.catchTag('ResponseReadError', error => Effect.succeed(errorMessage(error.cause))),
+			);
+			return yield* detail ? downloadFailure(detail, failure) : failure;
 		}
 		const body = yield* responseJson(response).pipe(Effect.mapError(error => npmLookupFailure(name, error.cause)));
 		const decoded = yield* decodeWith(packument, body, error => npmLookupFailure(name, error));
@@ -121,7 +132,14 @@ export const planNpmPublication = Effect.fnUntraced(
 			return yield* precondition('The backfill dist-tag must differ from the requested dist-tag');
 		}
 		const found = yield* metadata(target.name, request);
-		if (!found) return { published: false, bootstrap: true, distTag: target.distTag };
+		if (!found) {
+			if (!target.bootstrap) {
+				return yield* precondition(
+					`npm returned 404 for ${target.name}. Check the package name and visibility, or set bootstrap: 'true' for its first public publication.`,
+				);
+			}
+			return { published: false, bootstrap: true, distTag: target.distTag };
+		}
 		const advanced = yield* advancedTag(target, found, target.distTag);
 		if (Object.hasOwn(found.versions, target.version)) {
 			// Prefer a completed explicit backfill on retries. Otherwise strict mode

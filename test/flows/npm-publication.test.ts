@@ -27,7 +27,7 @@ function registry(
 }
 const published = { [target.version]: entry() };
 
-test('only a confirmed npm package 404 permits bootstrap', async () => {
+test('a registry 404 requires explicit bootstrap opt-in', async () => {
 	let requests = 0, cancellations = 0;
 	const request: Fetcher = async (url, init) => {
 		requests++;
@@ -44,13 +44,16 @@ test('only a confirmed npm package 404 permits bootstrap', async () => {
 			{ status: 404 },
 		);
 	};
-	expect(await Effect.runPromise(planNpmPublication(target, request))).toEqual({
+	await expect(Effect.runPromise(planNpmPublication(target, request))).rejects.toThrow(
+		'Check the package name and visibility',
+	);
+	expect(await Effect.runPromise(planNpmPublication({ ...target, bootstrap: true }, request))).toEqual({
 		published: false,
 		bootstrap: true,
 		distTag: 'latest',
 	});
-	expect(requests).toBe(1);
-	expect(cancellations).toBe(1);
+	expect(requests).toBe(2);
+	expect(cancellations).toBe(2);
 	await expect(Effect.runPromise(verifyNpmPublication(target, request))).rejects.toThrow('is not published');
 });
 
@@ -72,6 +75,19 @@ test('npm registry transport, HTTP and response failures do not imply absence', 
 	})));
 	expect(Result.isFailure(result) && result.failure.cause).toBe(cause);
 	expect(Result.isFailure(result) && result.failure.message).toContain(cause.message);
+});
+
+test('npm HTTP errors preserve bounded registry diagnostics with secrets removed', async () => {
+	const response = await Effect.runPromise(Effect.result(planNpmPublication(target, async () =>
+		new Response(
+			'Rate limit exceeded. npm_secret https://registry.npmjs.org/help?token=secret ' + 'x'.repeat(2048) + 'end marker',
+			{ status: 429 },
+		))));
+	if (!Result.isFailure(response)) throw new Error('Expected npm lookup to fail');
+	expect(response.failure.message).toContain('HTTP 429');
+	expect(response.failure.message).toContain('Rate limit exceeded.');
+	expect(response.failure.message).toContain('https://registry.npmjs.org/help');
+	expect(response.failure.message).not.toMatch(/secret|end marker/);
 });
 
 test('an unpublished version of an existing package uses its requested channel', async () => {

@@ -11,10 +11,13 @@ eachDirectory('beepboop-publish-npm-', created => {
 	directory = created;
 });
 
-test('npm tarball inspection verifies the exact tested bytes and package identity', async () => {
+test.each([
+	['1.2.3', '1.2.3'],
+	['1.2.3-rc.1+build.7', '1.2.3-rc.1'],
+])('npm tarball %s verifies against published version %s', async (version, publishedVersion) => {
 	writeFileSync(
 		join(directory, 'package.json'),
-		JSON.stringify({ name: '@example/tool', version: '1.2.3', description: 'test package', license: 'MIT' }),
+		JSON.stringify({ name: '@example/tool', version, description: 'test package', license: 'MIT' }),
 	);
 	const result = Bun.spawnSync(['npm', 'pack', '--offline', '--ignore-scripts'], {
 		cwd: directory,
@@ -22,11 +25,11 @@ test('npm tarball inspection verifies the exact tested bytes and package identit
 		stderr: 'pipe',
 	});
 	expect(result.exitCode).toBe(0);
-	const path = join(directory, 'example-tool-1.2.3.tgz');
+	const path = join(directory, `example-tool-${version}.tgz`);
 	const integrity = `sha512-${createHash('sha512').update(readFileSync(path)).digest('base64')}`;
 	expect(await Effect.runPromise(inspectTarball(path, integrity))).toMatchObject({
 		name: '@example/tool',
-		version: '1.2.3',
+		version: publishedVersion,
 		integrity,
 		path,
 	});

@@ -12,7 +12,6 @@ earlier jobs:
 - uses: actions/setup-node@v7
   with:
     node-version: "26"
-    registry-url: https://registry.npmjs.org
 - uses: kjanat/beepboop/actions/publish-npm@v1
   with:
     tarball: dist/widget-1.2.3.tgz
@@ -20,12 +19,20 @@ earlier jobs:
     dist-tag: latest
 ```
 
-The action reads the package name, version and integrity using npm itself,
-compares the integrity with the build output, and checks the public npm
-registry. It requests a scoped Beepboop credential only if the package does
-not exist yet; otherwise publication uses npm trusted publishing. Grant the
-workflow write access to the package before the first publication. It publishes
-with provenance and ignores lifecycle scripts.
+For an existing public package, register the calling GitHub repository and
+workflow as the package's trusted publisher in npm. The job's `id-token: write`
+permission only lets it request the OIDC token; it does not configure npm trust.
+
+For a first public publication, set `bootstrap: 'true'`, store an eligible npm
+write token in Beepboop, and grant the workflow access to that package. See
+[credential setup](../credentials/README.md#authenticate-a-registry-step).
+An anonymous 404 can also mean the package is private; this action is for
+public packages. Once the first publication succeeds, configure trusted
+publishing and remove the bootstrap input and the Beepboop grant. Revoke the
+npm token if previously issued access must end immediately.
+
+The action verifies the tarball against the build's integrity output and
+publishes with provenance and lifecycle scripts disabled.
 
 An existing version is never republished. Its registry digest and distribution
 tag must match. A conflicting immutable version requires a new release version.
@@ -48,6 +55,7 @@ verifies any version that was published in the meantime.
 | `dist-tag`     | No       | `latest` | Intended npm dist-tag.                              |
 | `backfill-tag` | No       |          | Alternative tag for an older unpublished version.   |
 | `allow-newer`  | No       | `false`  | Accept a tag that has advanced.                     |
+| `bootstrap`    | No       | `false`  | Allow bootstrap on a registry 404.                  |
 | `service`      | No       |          | Override the Beepboop service origin for bootstrap. |
 
 Outputs: `name`, `version` and `dist-tag`.

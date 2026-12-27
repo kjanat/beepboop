@@ -51,7 +51,9 @@ export const inspectTarball = Effect.fnUntraced(function*(file: string, expected
 	if (expected !== packed.integrity) {
 		return yield* fail(`${path} has integrity ${packed.integrity}, expected ${expected}`);
 	}
-	return { ...packed, path };
+	// npm's publisher drops SemVer build metadata from the registry version.
+	const [version = packed.version] = packed.version.split('+', 1);
+	return { ...packed, version, path };
 });
 
 const publicationOptions = mutableStruct({
@@ -67,12 +69,16 @@ export const main = Effect.fnUntraced(function*(mode: string | undefined, enviro
 	if (mode === 'plan') {
 		const tarball = yield* Effect.fromResult(required(environment, 'TARBALL'));
 		const packed = yield* inspectTarball(tarball, options.INTEGRITY);
+		const bootstrap = yield* Effect.fromResult(
+			attempt(() => decodeSync(Schema.Literals(['true', 'false']), environment.BOOTSTRAP ?? 'false')),
+		);
 		const plan = yield* planNpmPublication({
 			name: packed.name,
 			version: packed.version,
 			digest: packed.integrity,
 			distTag,
 			allowNewer,
+			bootstrap: bootstrap === 'true',
 			...(environment.BACKFILL_TAG ? { backfillTag: environment.BACKFILL_TAG } : {}),
 		});
 		const scope = packed.name.startsWith('@') ? packed.name.slice(0, packed.name.indexOf('/')) : undefined;
