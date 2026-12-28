@@ -31,6 +31,12 @@ export class RunBinder extends Context.Service<RunBinder, {
 					if (!workflow || execution.preparation?._tag === 'Managed') {
 						return yield* precondition('Execution has no workflow binding');
 					}
+					// A capacity delay leaves the execution active, but its GitHub attempt is over.
+					if (
+						execution.runId === identity.runId
+						&& (execution.capacityRetryAttempts?.includes(identity.runAttempt)
+							|| (execution.github?.kind === 'runner-unassigned' && identity.runAttempt === execution.runAttempt))
+					) return yield* precondition('Stale run attempt');
 					if (expectation._tag !== 'NewRun') yield* WorkflowRunGuard.require(execution, identity, expectation);
 					return { execution, workflow };
 				}),

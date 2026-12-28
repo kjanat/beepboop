@@ -112,6 +112,24 @@ Open the execution page to watch each workflow and publication. Use the
 links there to confirm the package versions, tags, and GitHub release. A
 successful workflow and a verified publication are separate results.
 
+## Automatic retries
+
+When a workflow fails and none of its unsuccessful jobs received a runner,
+Beepboop retries the failed jobs after 1, 2, 4, 8, 16 and 32 minutes. Each
+delay starts when Beepboop observes the failure. The six retries apply to
+one GitHub run across all its jobs. They leave the three automatic retries
+for retryable publication failures available.
+
+If GitHub times out or returns a server error, Beepboop checks the run
+again before requesting another rerun. A new attempt confirms the pending
+request and counts once toward the six retries. A rejected request does
+not consume a retry.
+
+A cancelled workflow, a mix of assigned and unassigned failures, or missing
+runner evidence does not qualify for a capacity retry. If retries run out,
+use **Retry** on the Beepboop execution page so the execution can accept
+the new attempt.
+
 ## Recover a release
 
 Open the execution that needs attention. Check whether it is waiting for
