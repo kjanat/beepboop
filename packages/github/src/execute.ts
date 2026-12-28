@@ -115,7 +115,7 @@ export const execute = Effect.fn('GitHub.request')(function*<A>(
 				}
 				if (status >= 500 && safeRead) return Effect.fail(new ServerError({ message }));
 				return Effect.fail(
-					status >= 500
+					status >= 500 || status === 408
 						? upstream('github', message)
 						: domainError({ code: 'precondition', diagnostics: [preconditionDiagnostic(message)] }, message),
 				);
