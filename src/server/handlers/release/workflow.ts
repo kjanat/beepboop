@@ -10,7 +10,7 @@ import { spliceOid } from '@/discovery/domain/editing/text-edits.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
-import { compactEdit, expandEdit, maxVersionFileBytes } from '@/domain/compact-edit.ts';
+import { compactEdit, digestText, expandEdit, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
@@ -471,7 +471,14 @@ export const workflowEndpoints = {
 						if (expected.size !== file.artifact.size || expected.digest !== file.artifact.digest) {
 							return yield* precondition('Replay differs from the saved lockfile');
 						}
-						edits.push(saved);
+						if (!saved.splice && digestText(saved.before) !== entry.sha) {
+							// Recover a BOM stripped by old Contents reads only when the pinned blob proves it.
+							const before = `\uFEFF${saved.before}`;
+							if (digestText(before) !== entry.sha) {
+								return yield* precondition('Cannot verify saved lockfile source');
+							}
+							edits.push({ ...saved, before });
+						} else edits.push(saved);
 						continue;
 					}
 					const { oid } = yield* artifacts.inspect(file.artifact);

@@ -313,6 +313,49 @@ test('a legacy inline submission restores the verified source BOM before any Git
 	expect(world.github.file(repository, 'VERSION', world.github.head(repository))).toBe('version="0.7.0"\n');
 });
 
+test('an artifact retry repairs a legacy lockfile BOM before the first Git checkpoint', async () => {
+	const bom = '\uFEFF';
+	const { repository, executionId, prepare, head, edits, run } = await beginVersionCommit('regenerate', bom);
+	const path = 'package-lock.json';
+	const before = defined(world.github.file(repository, path, head.sha)).slice(bom.length);
+	const after = before.replaceAll('1.0.0', '0.7.0');
+	const artifact = { digest: createHash('sha256').update(after).digest('hex'), size: Buffer.byteLength(after) };
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	const key = 'execution:' + executionId;
+	const saved = decodeExecutionV1(await storage.get(key));
+	if (saved.preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	const old = { ...saved.preparation, edits: [...edits, { path, before, after }] };
+	delete old.byteExact;
+	await storage.put(key, { ...saved, preparation: old });
+	const uploaded = await world.handle(new Request(
+		origin + '/api/workflow/preparation-artifact?'
+			+ new URLSearchParams({ executionId, path, digest: artifact.digest }),
+		{
+			method: 'PUT',
+			headers: {
+				authorization: 'Bearer ' + await world.runToken(runIdentity(repository, run, 'prepare.yml')),
+				'content-length': String(artifact.size),
+			},
+			body: after,
+		},
+	));
+	expect(uploaded.status).toBe(200);
+	const submit = (digest: string) => prepare('/api/workflow/prepared', {
+		executionId,
+		files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), {
+			path,
+			artifact: { ...artifact, digest },
+		}],
+	});
+	expect((await submit('e'.repeat(64))).status).toBe(422);
+	expect(world.github.head(repository)).toBe(head.sha);
+	expect((await submit(artifact.digest)).status).toBe(200);
+	expect(world.github.file(repository, path, world.github.head(repository))).toBe(after);
+	const repaired = decodeExecutionV1(await storage.get(key)).preparation;
+	if (repaired?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+	expect(repaired.edits?.find(edit => edit.path === path)?.before).toBe(bom + before);
+});
+
 test('a packed retry rebuilds the checkpoint with the verified source BOM', async () => {
 	const { repository, executionId, prepare, edits, head } = await beginVersionCommit(
 		'legacy',
@@ -833,7 +876,7 @@ test('a failed JSON lockfile upload can be completed over binary transport witho
 test.each(['binary', 'legacy JSON'] as const)(
 	'an untyped %s reservation does not admit a partial insert',
 	async transport => {
-		const { repository, executionId, prepare, edits, run, head } = await beginVersionCommit('regenerate');
+		const { api, repository, executionId, prepare, edits, run, head } = await beginVersionCommit('regenerate');
 		const path = 'package-lock.json';
 		const before = defined(world.github.file(repository, path, head.sha));
 		const after = before.replace('1.0.0', 'z'.repeat(40000));
@@ -889,15 +932,23 @@ test.each(['binary', 'legacy JSON'] as const)(
 		expect(saved.preparation.uploads).toEqual([{ path, artifact, runId: run.id, runAttempt: 1, priorBytes: 0 }]);
 		const rejected = await submit(prepare, { content: after });
 		expect(rejected.status).toBe(422);
-		expect(JSON.stringify(rejected.body)).toContain('new attempt');
+		expect(JSON.stringify(rejected.body)).toContain('use Retry in the Beepboop dashboard');
 		expect(world.github.head(repository)).toBe(head.sha);
 
 		if (transport === 'binary') {
 			expect((await submit(prepare, { artifact })).status).toBe(200);
 			expect(world.github.file(repository, path, world.github.head(repository))).toBe(splice.insert);
 		} else {
-			await storage.put(key, { ...saved, runAttempt: 2 });
-			const retry = bearer(world, await world.runToken({ ...identity, attempt: 2 }));
+			run.status = 'completed';
+			run.conclusion = 'failure';
+			expect((await world.workflowRun(repository, run, 'failure', 'workflow_dispatch')).status).toBe(202);
+			await world.wait(16_000);
+			expect((await only(api, 'prepare')).state).toBe('failed');
+			expect((await api('/api/executions/recover', { id: executionId, recovery: 'retry' })).status).toBe(200);
+			expect(run.attempt).toBe(2);
+			run.status = 'in_progress';
+			const retry = bearer(world, await world.runToken({ ...identity, attempt: run.attempt }));
+			expect((await retry('/api/workflow/begin', { executionId })).status).toBe(200);
 			expect((await submit(retry, { content: after })).status).toBe(200);
 			expect(world.github.file(repository, path, world.github.head(repository))).toBe(after);
 		}
