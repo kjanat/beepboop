@@ -388,7 +388,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 								return yield* precondition(
 									previous.afterOid
 										? 'Preparation upload changed; retry with the original bytes'
-										: 'Stored preparation upload has no verified output ID; retry in a new workflow attempt',
+										: `Stored preparation upload for ${path} has no verified output ID. Re-run the preparation workflow to submit the change in a new attempt.`,
 								);
 							}
 							continue;

@@ -830,6 +830,80 @@ test('a failed JSON lockfile upload can be completed over binary transport witho
 		.toBe(200);
 });
 
+test.each(['binary', 'legacy JSON'] as const)(
+	'an untyped %s reservation does not admit a partial insert',
+	async transport => {
+		const { repository, executionId, prepare, edits, run, head } = await beginVersionCommit('regenerate');
+		const path = 'package-lock.json';
+		const before = defined(world.github.file(repository, path, head.sha));
+		const after = before.replace('1.0.0', 'z'.repeat(40000));
+		const splice = defined(compactEdit({ path, before, after }).splice);
+		expect(splice.remove).toBeLessThan(splice.size);
+		const artifact = {
+			digest: createHash('sha256').update(splice.insert).digest('hex'),
+			size: Buffer.byteLength(splice.insert),
+		};
+		const identity = runIdentity(repository, run, 'prepare.yml');
+		const storage = world.coordinators.instance(String(repository.id)).storage;
+		const key = 'execution:' + executionId;
+		const submit = (call: typeof prepare, file: { content: string } | { artifact: typeof artifact }) =>
+			call('/api/workflow/prepared', {
+				executionId,
+				files: [...edits.map(edit => ({ path: edit.path, content: edit.after })), { path, ...file }],
+			});
+
+		if (transport === 'binary') {
+			const upload = await world.handle(new Request(
+				origin + '/api/workflow/preparation-artifact?'
+					+ new URLSearchParams({ executionId, path, digest: artifact.digest }),
+				{
+					method: 'PUT',
+					headers: {
+						authorization: 'Bearer ' + await world.runToken(identity),
+						'content-length': String(artifact.size),
+					},
+					body: splice.insert,
+				},
+			));
+			expect(upload.status).toBe(200);
+		} else {
+			const put = spyOn(world.artifacts, 'put').mockImplementationOnce(async () => {
+				throw new Error('R2 write interrupted');
+			});
+			try {
+				expect((await submit(prepare, { content: after })).status).toBe(502);
+			} finally {
+				put.mockRestore();
+			}
+			const staged = decodeExecutionV1(await storage.get(key));
+			if (staged.preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+			const { afterOid, ...legacy } = one(staged.preparation.uploads ?? [], 'staged reservation');
+			expect(afterOid).toBe(splice.afterOid);
+			await storage.put(key, { ...staged, preparation: { ...staged.preparation, uploads: [legacy] } });
+		}
+
+		// Both legacy routes stored the same fields. Treating the bytes as an
+		// insert could replace the complete file reserved by the binary route.
+		const saved = decodeExecutionV1(await storage.get(key));
+		if (saved.preparation?._tag !== 'Delegated') throw new Error('Expected a delegated preparation');
+		expect(saved.preparation.uploads).toEqual([{ path, artifact, runId: run.id, runAttempt: 1, priorBytes: 0 }]);
+		const rejected = await submit(prepare, { content: after });
+		expect(rejected.status).toBe(422);
+		expect(JSON.stringify(rejected.body)).toContain('new attempt');
+		expect(world.github.head(repository)).toBe(head.sha);
+
+		if (transport === 'binary') {
+			expect((await submit(prepare, { artifact })).status).toBe(200);
+			expect(world.github.file(repository, path, world.github.head(repository))).toBe(splice.insert);
+		} else {
+			await storage.put(key, { ...saved, runAttempt: 2 });
+			const retry = bearer(world, await world.runToken({ ...identity, attempt: 2 }));
+			expect((await submit(retry, { content: after })).status).toBe(200);
+			expect(world.github.file(repository, path, world.github.head(repository))).toBe(after);
+		}
+	},
+);
+
 test('an outstanding upload cannot be replaced by an inline submission while R2 is writing', async () => {
 	const { repository, executionId, prepare, edits, run, head } = await beginVersionCommit('regenerate');
 	const path = 'package-lock.json', body = 'changed';
