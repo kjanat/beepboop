@@ -106,7 +106,7 @@
 		"oxlint-tsgolint": "7.0.2009",
 		"rolldown": "1.6.0",
 		"runner-run": "0.28.0",
-		"tsdown": "0.23.11",
+		"tsdown": "0.23.13",
 		"typescript": "7.1.0-beta",
 		"wrangler": "4.177.0"
 	},
