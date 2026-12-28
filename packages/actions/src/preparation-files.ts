@@ -18,6 +18,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { expandEdit, inlineEditLimit, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { ArtifactRef } from '@/domain/edit-splice.ts';
 import type { Edit } from '@/domain/inventory.ts';
+import { errorMessage } from '@/kernel/errors/refusal.ts';
 import { repositoryRelativePath } from '@/kernel/path/relative-path.ts';
 
 const chunkSize = 64 * 1024;
@@ -124,7 +125,16 @@ export function applyEdits(root: string, edits: readonly Edit[], contextFile?: s
 		stage(edit, contextFile, preparationTarget(root, edit.path), output);
 		return { path: edit.path, output };
 	});
-	for (const { path, output } of writes) renameSync(output, preparationTarget(root, path));
+	for (const { path, output } of writes) {
+		try {
+			renameSync(output, preparationTarget(root, path));
+		} catch (cause) {
+			throw new Error(
+				`Failed to replace ${path}. Retry from a fresh checkout of sourceSha. ${errorMessage(cause)}`,
+				{ cause },
+			);
+		}
+	}
 }
 
 export function lockArtifact(fd: number, size: number): ArtifactRef {

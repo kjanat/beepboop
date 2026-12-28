@@ -1,8 +1,9 @@
 import { Clock, Effect } from 'effect';
+import { verifyReplay } from '@/automation/preparation-artifacts.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { buildSnapshot } from '@/discovery/snapshot/builder.ts';
 import { isLockfile } from '@/domain/catalog.ts';
-import { maxVersionFileBytes } from '@/domain/compact-edit.ts';
+import { digestText, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import { artifactRefSchema } from '@/domain/edit-splice.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
@@ -63,7 +64,20 @@ export const preparationArtifact = Effect.fnUntraced(function*(request: Request,
 		return yield* precondition('Expected a nonempty preparation artifact of at most 4 MiB with Content-Length');
 	}
 	const artifact = { digest, size };
-	yield* service.coordinators.reserveUploads(execution.repositoryId, execution.id, identity, [{ path, artifact }]);
-	yield* store.upload(request.body, artifact);
+	if (preparation.edits) {
+		const saved = preparation.edits.find(edit => edit.path === path);
+		if (!saved) return yield* precondition('Missing saved lockfile');
+		const splice = saved.splice;
+		const ref = splice?.artifact;
+		// Before publication, restore only the exact referenced whole-file object.
+		// Inline edits and partial inserts never admit a new object on binary replay.
+		const restored = !preparation.result && splice && ref && splice.offset === 0 && splice.remove === splice.size
+			&& ref.digest === artifact.digest && ref.size === artifact.size
+			&& (yield* store.restoreMissing(request.body, ref));
+		if (!restored) yield* verifyReplay(request.body, artifact, splice?.afterOid ?? digestText(saved.after));
+	} else {
+		yield* service.coordinators.reserveUploads(execution.repositoryId, execution.id, identity, [{ path, artifact }]);
+		yield* store.upload(request.body, artifact);
+	}
 	return Response.json({ artifact });
 });

@@ -100,6 +100,7 @@ export class World {
 		this.env = {
 			DB: this.db,
 			PREPARATION_ARTIFACTS: this.artifacts,
+			PREPARATION_ARTIFACT_RECOVERY_DAYS: "report",
 			AUTOMATION: this.coordinators,
 			PUBLISH_BUDGET: this.budgets,
 			RELEASE_WORKFLOW: this.releaseWorkflow,

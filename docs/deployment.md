@@ -35,13 +35,24 @@ checksum on conditional writes and reads. GitHub retains the original blobs.
 The deployment CLI can create the named bucket when provisioning is enabled
 and the build identity has R2 creation rights. Otherwise, create it before deploying.
 
-Keep the bucket bound across deployments and preserve it alongside coordinator
-backups. An object can still be needed after a push or a failed attempt. Do not
-set a bucket-wide expiration. Cleanup is manual. Before deleting an execution's
-prefix, confirm that its preparation is permanently retired, no workflow can
-submit or retry it, and no release start or backup restore depends on it.
-Pause writes during cleanup so an upload awaiting its journal entry cannot be
-mistaken for an orphan.
+Keep the bucket bound across deployments. Keep it alongside coordinator
+backups; do not set bucket-wide expiration.
+
+The Worker scans a page of preparation objects on each scheduled run. Search
+Workers Logs for `preparation-artifacts.sweep` to see retained bytes, eligible
+objects, the oldest unreferenced upload, missing or wrong-size references,
+and cleanup failures. Counts are per page. A coordinator or storage error
+does not qualify an object for deletion.
+
+By default the scan reports without deleting anything. To enable retirement,
+set `PREPARATION_ARTIFACT_RECOVERY_DAYS` in `cloudflare.config.ts` to the longest
+coordinator backup restore window you support, including external backups
+(at least 30 days). Beepboop waits a further seven days and removes only
+objects no longer referenced by a successful preparation's saved plan, edits
+or reservations. It keeps referenced objects, retryable preparations and
+prefixes with no confirmed coordinator record. A plan can write to R2 before
+it is recorded, so a missing coordinator record is not proof of abandonment.
+Leave the setting at `report` if you cannot bound the restore window.
 
 ### Roll back a deployment
 

@@ -936,7 +936,7 @@ test('only newly externalized edits reserve uploads when a digest is already pla
 	const next = await Effect.runPromise(stageEdits([...staged.edits, { ...edit, path: 'b' }]));
 	const artifact = staged.edits[0]?.splice?.artifact;
 	if (!artifact) throw new Error('Missing planned artifact');
-	expect(next.uploads).toEqual([{ path: 'b', artifact }]);
+	expect(next.uploads).toMatchObject([{ path: 'b', artifact }]);
 });
 
 test('aggregate compaction keeps the actual version change in preview', async () => {

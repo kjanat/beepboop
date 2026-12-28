@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import type { Hash } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { Effect, Result } from 'effect';
 import { excerpt, maxVersionFileBytes, replacement, reviewEdit } from '@/domain/compact-edit.ts';
@@ -103,10 +104,15 @@ const blobHash = (size: number) => createHash('sha1').update(`blob ${size}\0`);
 export const spliceOid = Effect.fnUntraced(function*(
 	blob: VersionBlob,
 	{ offset, remove, insert }: ReturnType<typeof replacement>,
+	output?: Hash,
 ) {
 	const size = blob.size - remove + Buffer.byteLength(insert);
 	if (size > maxVersionFileBytes) return yield* precondition('Version file exceeds 4 MiB');
 	const hash = blobHash(size);
+	function emit(bytes: string | Uint8Array) {
+		hash.update(bytes);
+		output?.update(bytes);
+	}
 	const decoder = new TextDecoder('utf-8', { fatal: true });
 	const invalid = () => precondition('Invalid UTF-8 or splice boundary in version file');
 	let cursor = 0;
@@ -117,15 +123,15 @@ export const spliceOid = Effect.fnUntraced(function*(
 			for (const boundary of [offset, offset + remove]) {
 				if (boundary >= cursor && boundary < end && ((chunk[boundary - cursor] ?? 0) & 0xc0) === 0x80) throw invalid();
 			}
-			if (cursor < offset) hash.update(chunk.subarray(0, offset - cursor));
-			if (cursor <= offset && end > offset) hash.update(insert);
-			if (end > offset + remove) hash.update(chunk.subarray(Math.max(0, offset + remove - cursor)));
+			if (cursor < offset) emit(chunk.subarray(0, offset - cursor));
+			if (cursor <= offset && end > offset) emit(insert);
+			if (end > offset + remove) emit(chunk.subarray(Math.max(0, offset + remove - cursor)));
 			cursor = end;
 		},
 		catch: invalid,
 	}));
 	yield* Effect.try({ try: () => decoder.decode(), catch: invalid });
-	if (cursor === offset) hash.update(insert);
+	if (cursor === offset) emit(insert);
 	return hash.digest('hex');
 });
 

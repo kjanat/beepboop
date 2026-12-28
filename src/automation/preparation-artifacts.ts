@@ -20,7 +20,7 @@ export interface PreparationBucket {
 	get(key: string): Promise<(Metadata & { body: ReadableStream<Uint8Array> }) | null>;
 }
 
-function r2<A>(run: () => Promise<A>) {
+export function withPreparationBucket<A>(run: () => Promise<A>) {
 	return Effect.tryPromise({
 		try: run,
 		catch: cause => {
@@ -61,24 +61,43 @@ function verify(ref: ArtifactRef) {
 	});
 }
 
+// Replays validate the supplied body without ever creating another object.
+export const verifyReplay = Effect.fnUntraced(
+	function*(body: ReadableStream<Uint8Array>, ref: ArtifactRef, expected: string) {
+		const hash = createHash('sha1').update(`blob ${ref.size}\0`);
+		yield* withPreparationBucket(() =>
+			body.pipeThrough(verify(ref)).pipeTo(new WritableStream({
+				write(chunk) {
+					hash.update(chunk);
+				},
+			}))
+		);
+		if (hash.digest('hex') !== expected) return yield* precondition('Replay differs from the saved lockfile');
+	},
+);
+
+export function artifactPrefix(repositoryId: number, executionId: string) {
+	return `v1/${repositoryId}/${Buffer.from(executionId).toString('base64url')}/`;
+}
+
 export function preparationArtifacts(bucket: PreparationBucket, repositoryId: number, executionId: string) {
-	const prefix = `v1/${repositoryId}/${Buffer.from(executionId).toString('base64url')}/`;
+	const prefix = artifactPrefix(repositoryId, executionId);
 	const upload = Effect.fnUntraced(function*(value: Bytes, ref: ArtifactRef) {
 		yield* decodeRequest(artifactRefSchema, ref);
 		const key = prefix + ref.digest;
 		// Keep the request's known-length body intact. R2 checks SHA-256 atomically on write.
-		const created = yield* r2(() =>
+		const created = yield* withPreparationBucket(() =>
 			bucket.put(key, value, { onlyIf: new Headers({ 'If-None-Match': '*' }), sha256: ref.digest })
 		);
-		const object = created ?? (yield* r2(() => bucket.head(key)));
+		const object = created ?? (yield* withPreparationBucket(() => bucket.head(key)));
 		if (!object || !matches(ref, object)) return yield* precondition('Preparation artifact metadata mismatch');
 	});
 	const open = Effect.fnUntraced(function*(ref: ArtifactRef) {
 		yield* decodeRequest(artifactRefSchema, ref);
-		const object = yield* r2(() => bucket.get(prefix + ref.digest));
+		const object = yield* withPreparationBucket(() => bucket.get(prefix + ref.digest));
 		if (!object) return yield* precondition('Preparation artifact is missing');
 		if (!matches(ref, object)) {
-			yield* r2(() => object.body.cancel());
+			yield* withPreparationBucket(() => object.body.cancel());
 			return yield* precondition('Preparation artifact metadata mismatch');
 		}
 		return object.body.pipeThrough(verify(ref));
@@ -95,7 +114,7 @@ export function preparationArtifacts(bucket: PreparationBucket, repositoryId: nu
 				throw precondition('Preparation artifact is not valid UTF-8');
 			}
 		}
-		yield* r2(() => body.pipeTo(new WritableStream({
+		yield* withPreparationBucket(() => body.pipeTo(new WritableStream({
 			write(chunk) {
 				hash?.update(chunk);
 				decode(chunk);
@@ -107,6 +126,15 @@ export function preparationArtifacts(bucket: PreparationBucket, repositoryId: nu
 	return {
 		upload,
 		open,
+		restoreMissing: Effect.fnUntraced(function*(body: ReadableStream<Uint8Array>, ref: ArtifactRef) {
+			const object = yield* withPreparationBucket(() => bucket.head(prefix + ref.digest));
+			if (object) {
+				if (!matches(ref, object)) return yield* precondition('Preparation artifact metadata mismatch');
+				return false;
+			}
+			yield* upload(body, ref);
+			return true;
+		}),
 		put: Effect.fnUntraced(function*(bytes: Uint8Array) {
 			const ref = { digest: createHash('sha256').update(bytes).digest('hex'), size: bytes.byteLength };
 			yield* upload(bytes, ref);
@@ -116,7 +144,7 @@ export function preparationArtifacts(bucket: PreparationBucket, repositoryId: nu
 			const body = yield* open(ref);
 			const bytes = new Uint8Array(ref.size);
 			let offset = 0;
-			yield* r2(() => body.pipeTo(new WritableStream({
+			yield* withPreparationBucket(() => body.pipeTo(new WritableStream({
 				write(chunk) {
 					bytes.set(chunk, offset);
 					offset += chunk.byteLength;

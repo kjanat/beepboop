@@ -57,7 +57,18 @@ export default {
 			await Effect.runPromise(artifacts.put(bytes));
 			const stored = (await bucket.list()).objects;
 			const { oid } = await Effect.runPromise(artifacts.inspect(ref));
-			return Response.json({ oid, unchanged: stored.length === 1 && first?.version === stored[0]?.version });
+			const prefix = 'retirement-fixture/';
+			await bucket.put(prefix + 'a', 'old');
+			await bucket.put(prefix + 'b', 'retained');
+			const page = await bucket.list({ prefix, limit: 1 });
+			if (!page.truncated) throw new Error('Expected another R2 page');
+			await bucket.delete(prefix + 'a');
+			const next = await bucket.list({ prefix, cursor: page.cursor });
+			return Response.json({
+				oid,
+				unchanged: stored.length === 1 && first?.version === stored[0]?.version,
+				afterDelete: next.objects.map(object => object.key),
+			});
 		}
 		if (kind === 'registration') return interruptedRegistration(env.AUTOMATION.getByName('1'));
 		if (kind === 'action-ref') {

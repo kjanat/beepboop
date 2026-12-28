@@ -61,6 +61,13 @@ tracked files. Beepboop validates the manifests and requires each planned lockfi
 It rejects changes to files outside the plan. Accepted changes land in a
 version pull request or a direct commit according to the stream setting.
 
+## Recover from a failed apply
+
+If `apply` fails, including during `combined`, stop before running generators or
+submitting files. The action verifies all edits first, then replaces files one
+at a time. A failure can leave earlier files updated. Retry the job with a
+fresh checkout of the same `sourceSha` so every file matches the reviewed input.
+
 ## Inputs
 
 | Input     | Required | Default                       | Meaning                                                                    |

@@ -58,6 +58,7 @@ export default defineConfig({
 			GITHUB_WEBHOOK_SECRET: bindings.secret(),
 			VAULT_KEYS: bindings.secret(),
 			PREPARATION_ARTIFACTS: bindings.r2({ name: 'beepboop-preparation-artifacts' }),
+			PREPARATION_ARTIFACT_RECOVERY_DAYS: bindings.text('report'),
 			DB: bindings.d1({
 				name: 'beepboop',
 				id: '19241404-a424-4771-8093-0c13a22b0958',

@@ -1,12 +1,21 @@
 import { expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
+import * as fs from 'node:fs';
 import { chmodSync, mkdtempDisposableSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { actionOutputs, materialize, runRuntime, tokenHost, tokenRequest } from '@root/test/support/actions.ts';
+import {
+	actionOutputs,
+	gitOutput,
+	materialize,
+	runRuntime,
+	tokenHost,
+	tokenRequest,
+} from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { withConsoleLog } from '@root/test/support/process.ts';
 import { run } from '@/actions/client.ts';
+import { applyEdits } from '@/actions/preparation-files.ts';
 import { compactEdit, digestText } from '@/domain/compact-edit.ts';
 
 const reference = (text: string) => ({
@@ -128,6 +137,34 @@ test('begin streams verified inserts and submit streams regenerated locks under 
 		expect(submitted).toBe(1);
 	} finally {
 		mock.mockRestore();
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('a failed second rename requires a fresh checkout of the planned source', () => {
+	const files = { VERSION: '1', 'nested/VERSION': '1' };
+	const edits = Object.entries(files).map(([path, before]) => ({ path, before, after: '2' }));
+	const { dir, sha } = materialize(files);
+	using temp = mkdtempDisposableSync(join(tmpdir(), 'beepboop-retry-'));
+	const fresh = join(temp.path, 'checkout');
+	try {
+		const rename = fs.renameSync;
+		const fault = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+			if (to === join(dir, 'nested/VERSION')) throw new Error('rename failed');
+			rename(from, to);
+		});
+		try {
+			expect(() => applyEdits(dir, edits)).toThrow('Retry from a fresh checkout of sourceSha. rename failed');
+		} finally {
+			fault.mockRestore();
+		}
+		expect(readFileSync(join(dir, 'VERSION'), 'utf8')).toBe('2');
+		expect(readFileSync(join(dir, 'nested/VERSION'), 'utf8')).toBe('1');
+		expect(() => applyEdits(dir, edits)).toThrow('VERSION changed since planning');
+		gitOutput(dir, ['worktree', 'add', '--detach', fresh, sha]);
+		applyEdits(fresh, edits);
+		for (const { path, after } of edits) expect(readFileSync(join(fresh, path), 'utf8')).toBe(after);
+	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
 });

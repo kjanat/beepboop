@@ -16,6 +16,7 @@ export const artifactUploadSchema = mutableStruct({
 	runId: Schema.optional(count),
 	runAttempt: Schema.optional(count),
 	priorBytes: Schema.optional(count),
+	afterOid: Schema.optional(shaSchema),
 });
 export type ArtifactUpload = typeof artifactUploadSchema.Type;
 
