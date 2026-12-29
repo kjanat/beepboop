@@ -1,4 +1,5 @@
 import { Effect } from 'effect';
+import { splitModulePath } from '@/discovery/domain/managers/go.ts';
 import { operations } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { matchesPackage } from '@/domain/package-identity.ts';
@@ -19,6 +20,22 @@ export function releasedVersion(pkg: Package): string | undefined {
 	return pkg.version;
 }
 
+/** The version a bump starts from. A Go module on a new major path continues from the path before it. */
+function bumpBase(pkg: Package): string | undefined {
+	return releasedVersion(pkg) ?? (pkg.publicationStatus === 'missing' ? pkg.previousModule?.version : undefined);
+}
+
+/** Go refuses a version whose major is not the one in the module path. */
+function matchingModulePaths(packages: Package[], version: string): Effect.Effect<string, DomainError> {
+	const major = Number(version.split('.')[0]);
+	const mismatch = packages.find(pkg =>
+		pkg.manager === 'go' && splitModulePath(pkg.name)?.majors.includes(major) === false
+	);
+	return mismatch
+		? precondition(`${version} does not match the major version in the module path ${mismatch.name}`)
+		: Effect.succeed(version);
+}
+
 function unique(values: (string | undefined)[]): string[] {
 	return distinct(values.flatMap(value => value === undefined ? [] : [value]));
 }
@@ -29,8 +46,8 @@ export function resolvePackageVersion(
 	request: VersionRequest,
 ): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
-		const current = unique(packages.map(releasedVersion));
-		if (!('version' in request) && packages.some(pkg => releasedVersion(pkg) === undefined)) {
+		const current = unique(packages.map(bumpBase));
+		if (!('version' in request) && packages.some(pkg => bumpBase(pkg) === undefined)) {
 			return yield* precondition('Select an explicit version for the first release');
 		}
 		if (!('version' in request) && current.length !== 1) {
@@ -40,6 +57,7 @@ export function resolvePackageVersion(
 		const version = 'version' in request ? request.version : first === undefined
 			? yield* precondition('Select an explicit version for the first release')
 			: yield* nextVersion(first, request);
+		yield* matchingModulePaths(packages, version);
 		const answered = packages.filter(pkg => pkg.publicationStatus !== 'failed');
 		const completing = answered.length < packages.length || answered.some(pkg => releasedVersion(pkg) !== version);
 		if (packages.every(pkg => pkg.publicationStatus === 'published' && pkg.published === version)) {
@@ -53,7 +71,7 @@ export function resolvePackageVersion(
 }
 
 export function currentRelease(packages: Package[]): string | undefined {
-	const released = unique(packages.map(releasedVersion));
+	const released = unique(packages.map(bumpBase));
 	return released.length === 1 ? released[0] : undefined;
 }
 
@@ -61,7 +79,10 @@ export function bumpedVersion(packages: Package[], request: VersionRequest): Eff
 	const current = currentRelease(packages);
 	return current === undefined
 		? Effect.undefined
-		: nextVersion(current, request).pipe(Effect.orElseSucceed(() => undefined));
+		: nextVersion(current, request).pipe(
+			Effect.flatMap(version => matchingModulePaths(packages, version)),
+			Effect.orElseSucceed(() => undefined),
+		);
 }
 
 export function recommendedVersion(packages: Package[]): Effect.Effect<string | undefined> {
