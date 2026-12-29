@@ -101,8 +101,12 @@ export class Reconciler extends Context.Service<Reconciler, {
 							if (!onlyExecution && execution.releaseSet?.workflowId && !execution.releaseCancelledBy) {
 								// The Workflow owns dispatch. Repair the outbox independently if
 								// Retry committed before a resumed sibling's listener completed.
+								// It is done with a succeeded operation, so packages of other workflows are checked here.
 								if (execution.state === 'succeeded') {
-									yield* outbox.capture(execution).pipe(recover(error => executions.isolate(execution.id, error)));
+									yield* recheck.recheck(execution).pipe(
+										Effect.flatMap(changed => changed ? Effect.void : outbox.capture(execution)),
+										recover(error => executions.isolate(execution.id, error)),
+									);
 								}
 								continue;
 							}
