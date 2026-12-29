@@ -15,6 +15,7 @@ import { TestClock } from 'effect/testing';
 import { ProjectionBackfill } from '@/automation/projection-backfill.ts';
 import { Automation } from '@/automation/service.ts';
 import { addTaggedDispatch } from '@/automation/workflow-recovery.ts';
+import { publishersSkipped } from '@/discovery/domain/workflow-analysis/skipped-publishers.ts';
 import { domainError } from '@/domain/problems/domain-error.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { updateBranch } from '@/domain/setup-branches.ts';
@@ -1578,9 +1579,10 @@ describe('a push finished green, but Beepboop got no publication from it', () =>
 		return repository;
 	}
 	/** GitHub finishes a run. Returns the runs that Beepboop then lists under "Needs your attention". */
-	async function finishRun(repository: Repository, id: number, publishJob?: 'success' | 'skipped') {
+	async function finishRun(repository: Repository, id: number, publishJob?: 'success' | 'skipped', path?: string) {
 		const executions = await complete(repository, {
 			id,
+			path,
 			event: 'workflow_dispatch',
 			branch: 'master',
 			attempt: 1,
@@ -1612,6 +1614,51 @@ describe('a push finished green, but Beepboop got no publication from it', () =>
 			{ name: 'publish', status: 'completed', conclusion: 'skipped' },
 		];
 		expect(await finishRun(repository, 2, 'skipped')).toEqual([]);
+	});
+
+	test('the same, when the workflow file got a new name in between', async () => {
+		const repository = await pushedRepository();
+		expect(await finishRun(repository, 1)).toEqual([1]);
+		defined(repository.runs.find(run => run.id === 1)).jobs = [
+			{ name: 'publish', status: 'completed', conclusion: 'skipped' },
+		];
+		const workflowFile = defined(world.github.file(repository, '.github/workflows/release.yml'));
+		const configuration = defined(world.github.file(repository, '.github/beepboop.json'));
+		world.github.push(repository, {
+			'.github/workflows/ship.yml': workflowFile,
+			'.github/beepboop.json': configuration.replace('release.yml', 'ship.yml'),
+		}, 'Rename the release workflow');
+		const api = bearer(world, await world.cliSession());
+		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+		expect(await finishRun(repository, 2, 'skipped', '.github/workflows/ship.yml')).toEqual([]);
+	});
+
+	test('a publish job that ran counts, also when an operation of another workflow has the same name', () => {
+		const repository = { id: 1, name: 'octo/example', defaultBranch: 'master' };
+		const files = {
+			'.github/workflows/release.yml': `\
+on: push
+jobs:
+  publish: { runs-on: ubuntu-latest, steps: [{ run: npm publish }] }
+  crate: { runs-on: ubuntu-latest, steps: [{ run: cargo publish }] }
+`,
+		};
+		const jobs = [
+			{ name: 'publish', status: 'completed', conclusion: 'success' },
+			{ name: 'crate', status: 'completed', conclusion: 'skipped' },
+		];
+		const nothingToRelease = (fileOfPublishOperation: string) =>
+			publishersSkipped(
+				{ repository, sha: 'a'.repeat(40), files, paths: Object.keys(files) },
+				{
+					operation: 'observe-release',
+					binding: { file: 'release.yml' },
+					workflows: { publish: { file: fileOfPublishOperation } },
+				},
+				jobs,
+			);
+		expect(nothingToRelease('other.yml')).toBe(false);
+		expect(nothingToRelease('release.yml')).toBe(true);
 	});
 });
 

@@ -3,7 +3,9 @@ import { workflowModels } from '@/discovery/domain/release-graph/workflows.ts';
 import type { ActionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import type { ObservedJob } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import { runJobsNamed, workflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
+import type { WorkflowBinding } from '@/domain/configuration/schema.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
+import { selectorKey } from '@/domain/package-identity.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 
 const reportingRoles: readonly ActionRole[] = ['begin', 'publish', 'report'];
@@ -11,19 +13,20 @@ const reportingRoles: readonly ActionRole[] = ['begin', 'publish', 'report'];
 /**
  * Whether GitHub skipped every job that can publish for this operation. A green
  * run proves nothing: only skipped jobs do. A job named after another operation
- * of the stream publishes for that one. An unreadable workflow, a job with a
+ * of the same workflow publishes for that one. An unreadable workflow, a job with a
  * computed name or no recognized publisher is no proof.
  */
 export function publishersSkipped(
 	snapshot: Snapshot,
-	{ file, operation, operations, githubRelease }: {
-		file: string;
+	{ operation, binding: { file, publications = [] }, workflows }: {
 		operation: string;
-		operations: readonly string[];
-		githubRelease: boolean;
+		binding: Pick<WorkflowBinding, 'file' | 'publications'>;
+		workflows: Readonly<Record<string, Pick<WorkflowBinding, 'file'>>>;
 	},
 	run: readonly ObservedJob[],
 ): boolean {
+	const releaseId = selectorKey(`github-release:${snapshot.repository.name}`);
+	const githubRelease = publications.some(id => selectorKey(id) === releaseId);
 	const source = snapshot.files[workflowPath(file)];
 	const names = source === undefined ? undefined : workflowJobs(source);
 	const models = workflowModels(snapshot);
@@ -37,7 +40,7 @@ export function publishersSkipped(
 			)
 			: undefined;
 	const publishing = publishes(models.find(model => model.file === file), [])?.filter(job =>
-		job.id === operation || !operations.includes(job.id)
+		job.id === operation || workflows[job.id]?.file !== file
 	);
 	return !!names && !!publishing?.length && publishing.every(job => {
 		const display = names.get(job.id)?.display;

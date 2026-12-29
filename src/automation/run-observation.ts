@@ -9,7 +9,6 @@ import { gateState, resolvable, workflowJobs } from '@/discovery/domain/workflow
 import { publishersSkipped } from '@/discovery/domain/workflow-analysis/skipped-publishers.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { canVerifyPublication } from '@/domain/catalog.ts';
-import type { WorkflowBinding } from '@/domain/configuration/schema.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import {
@@ -141,44 +140,32 @@ export class RunObservation extends Context.Service<RunObservation, {
 				}
 				return waiting;
 			});
+			// The execution holds the configuration of its own commit. The current one can name another workflow.
 			const skippedPublishers = Effect.fnUntraced(function*(
-				repository: ReadyRepository,
-				token: string,
+				execution: Execution,
 				snapshot: Snapshot,
 				run: Pick<GitHubWorkflowRun, 'id' | 'run_attempt'>,
-				operation: string,
-				binding: WorkflowBinding,
-				operations: readonly string[],
+				token: string,
 			) {
-				const releaseId = selectorKey(`github-release:${repository.name}`);
-				return publishersSkipped(snapshot, {
-					file: binding.file,
-					operation,
-					operations,
-					githubRelease: binding.publications?.some(id => selectorKey(id) === releaseId) ?? false,
-				}, yield* runJobs(gateway, repository.name, run, token));
+				const { operation, workflow: binding } = execution;
+				const workflows = execution.configuration.streams[execution.stream]?.workflows;
+				if (!binding || !workflows) return false;
+				const jobs = yield* runJobs(gateway, execution.repository, run, token);
+				return publishersSkipped(snapshot, { operation, binding, workflows }, jobs);
 			});
 			// Older coordinators stored these runs as blocked without looking at their jobs.
-			const explainStored = Effect.fnUntraced(function*(
-				repository: ReadyRepository,
-				token: string,
-				stream: StreamName,
-				operation: string,
-				binding: WorkflowBinding,
-				operations: readonly string[],
-			) {
+			const explainStored = Effect.fnUntraced(function*(stream: StreamName, operation: string, token: string) {
 				for (const stored of yield* executions.all) {
-					const { runId: id, runAttempt } = stored;
+					const { runId: id, runAttempt, repository, repositoryId, sourceSha } = stored;
 					if (
 						stored.stream !== stream || stored.operation !== operation || stored.state !== 'blocked'
 						|| stored.publishersSkipped !== undefined || id === undefined
 						|| !unexplainedBranchRun(stored, stored.github?.kind === 'succeeded')
 					) continue;
-					const run = { id, run_attempt: runAttempt ?? 1 };
 					// Without the commit or the jobs there is no proof. The run stays blocked.
-					const skipped = yield* repositorySnapshot(gateway, repository.name, repository.id, stored.sourceSha).pipe(
+					const skipped = yield* repositorySnapshot(gateway, repository, repositoryId, sourceSha).pipe(
 						Effect.flatMap(snapshot =>
-							skippedPublishers(repository, token, snapshot, run, operation, binding, operations)
+							skippedPublishers(stored, snapshot, { id, run_attempt: runAttempt ?? 1 }, token)
 						),
 						Effect.orElseSucceed(() => undefined),
 					);
@@ -354,11 +341,10 @@ export class RunObservation extends Context.Service<RunObservation, {
 							});
 						}
 						const reported = withPublications(execution, [...execution.publications, ...publications]);
-						const others = Object.keys(stream.workflows);
-						if (!tagged) yield* explainStored(repository, token, streamName, operation, binding, others);
+						if (!tagged) yield* explainStored(streamName, operation, token);
 						if (
 							!existing && unexplainedBranchRun(reported, run.conclusion === 'success')
-							&& (yield* skippedPublishers(repository, token, snapshot, run, operation, binding, others))
+							&& (yield* skippedPublishers(reported, snapshot, run, token))
 						) continue;
 						yield* settle(reported);
 					}
