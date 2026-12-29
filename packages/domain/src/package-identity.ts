@@ -33,16 +33,11 @@ export function parseIdentity(
 			),
 		);
 	}
-	const catalogType = managerSpec(pkg.manager).purlType;
-	const type = pkg.manager === 'go' && pkg.name.includes('/')
-		? 'golang'
-		: catalogType === 'npm' || catalogType === 'cargo' || catalogType === 'pypi' || catalogType === 'nuget'
-		? catalogType
-		: (repository || pkg.name.includes('/')) && catalogType === 'github'
-		? 'github'
-		: 'generic';
+	const { purlType } = managerSpec(pkg.manager);
+	const qualified = purlType === 'github' ? repository ?? pkg.name : pkg.name;
+	const needsOwner = purlType === 'github' || purlType === 'golang';
+	const type = purlType === undefined || (needsOwner && !qualified.includes('/')) ? 'generic' : purlType;
 	const version = pkg.version && identityVersion(type, pkg.manager, pkg.version);
-	const qualified = type === 'github' ? repository ?? pkg.name : pkg.name;
 	const slash = qualified.lastIndexOf('/');
 	return parsePackageIdentity({
 		type,
