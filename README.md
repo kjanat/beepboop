@@ -28,7 +28,7 @@ failed jobs from one dashboard. Each repository keeps its settings in
 6. Follow builds and publications on the execution page, where you can retry
    failed jobs.
 
-Beepboop discovers Cargo, npm, JSR, Go and VS Code extension packages,
+Beepboop discovers Cargo, npm, JSR, NuGet, Go and VS Code extension packages,
 generated npm targets, GitHub workflows, GoReleaser configuration, Homebrew and
 Scoop manifests, pre-commit hooks and container publishing. Your GitHub Actions
 workflows run the builds and package generation.

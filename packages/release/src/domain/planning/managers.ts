@@ -38,6 +38,28 @@ export function selectedReleasePackages(
 	});
 }
 
+/** Packages outside the release whose version is made from a text that the release changes, such as `$(Base)-beta`. */
+function alsoChanged(
+	registry: DiscoveryRegistry,
+	snapshot: Snapshot,
+	packages: Package[],
+	changed: ReadonlyMap<string, string>,
+): string[] {
+	const managers = [...new Set(packages.map(pkg => pkg.manager))];
+	const chosen = new Set(packages.map(packageId));
+	const versions = (files: Snapshot['files']) =>
+		new Map(
+			publishablePackages(registry.discover({ ...snapshot, files }, managers).packages).map(pkg => [
+				packageId(pkg),
+				pkg.version,
+			]),
+		);
+	const after = versions({ ...snapshot.files, ...Object.fromEntries(changed) });
+	return [...versions(snapshot.files)].flatMap(([id, version]) =>
+		!chosen.has(id) && after.has(id) && after.get(id) !== version ? [id] : []
+	);
+}
+
 /** Plans version-bearing edits without invoking a package manager. */
 export function planRelease(
 	snapshot: Snapshot,
@@ -94,6 +116,12 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 		const before = changed.get(path) ?? snapshot.files[path];
 		if (before === undefined) return yield* precondition('Missing manifest');
 		changed.set(path, yield* registry.editVersion({ source, before, version, packages }));
+	}
+	const others = selected && changed.size ? alsoChanged(registry, snapshot, packages, changed) : [];
+	if (others.length) {
+		return yield* precondition(
+			`The new version would also change packages outside the selection: ${others.join(', ')}`,
+		);
 	}
 	// Unpublished crates can inherit the same workspace version. Update
 	// their consumers without adding those crates to the publication set.

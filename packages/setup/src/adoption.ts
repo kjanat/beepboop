@@ -20,6 +20,7 @@ const labels: Record<ObservedDestination, string> = {
 	jsr: 'JSR',
 	'crates-io': 'crates.io',
 	pypi: 'PyPI',
+	nuget: 'NuGet',
 	oci: 'container registry',
 	'oci-artifact': 'OCI artifacts',
 	'github-release': 'GitHub release',

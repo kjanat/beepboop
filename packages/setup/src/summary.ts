@@ -25,6 +25,7 @@ const registries: Partial<Record<ManagerName, string>> = {
 	npm: registryLabel('npm'),
 	jsr: registryLabel('jsr'),
 	pypi: registryLabel('pypi'),
+	nuget: registryLabel('nuget'),
 	go: 'the Go module proxy',
 	vscode: 'the Visual Studio Marketplace',
 	oci: 'the container registry',

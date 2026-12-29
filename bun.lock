@@ -11,6 +11,7 @@
         "@kjanat/dreamcli": "^5.4.0",
         "@kjanat/openauth": "^0.7.0",
         "@kjanat/re2-wasm": "1.7.1",
+        "@rgrove/parse-xml": "5.2.1",
         "@simplewebauthn/server": "^14.0.3",
         "astro": "^7.5.0",
         "effect": "^4.1.2",
@@ -128,6 +129,7 @@
         "@beepboopbot/kernel": "workspace:*",
         "@beepboopbot/persistence": "workspace:*",
         "@decimalturn/toml-patch": "3.3.6",
+        "@rgrove/parse-xml": "5.2.1",
         "effect": "^4.1.2",
         "jsonc-parser": "^3.3.1",
         "remark": "15.0.1",
@@ -735,6 +737,8 @@
     "@poppinss/exception": ["@poppinss/exception@1.2.3", "", {}, "sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw=="],
 
     "@quansync/fs": ["@quansync/fs@1.1.0", "", { "dependencies": { "quansync": "^1.0.0" } }, "sha512-qAPG/t3HqML1TlN7sY/pTbEjzFVAKsMjNNMGheyDosro+kT4iw2KCUoHcVdmliwWjorm4elZbgNQyU2eD97eDg=="],
+
+    "@rgrove/parse-xml": ["@rgrove/parse-xml@5.2.1", "", {}, "sha512-c5q5aq5/IFDNtlfuUpn7ZpDECLlvcuXODKDqvKISRFR8BjGoLq2Cd/YWXN0+hOTUZ3iP+0NBdkb0TQcrw3F5EQ=="],
 
     "@rolldown/binding-android-arm-eabi": ["@rolldown/binding-android-arm-eabi@1.6.0", "", { "os": "android", "cpu": "arm" }, "sha512-YMjMgmqf/nk+tzo2uKPmggduG4Ep9PU55Q9neFpo1b22ptLEl0+Ojww4pPh9uFaI7En7ylfX/RUh9WU6RBGq6w=="],
 

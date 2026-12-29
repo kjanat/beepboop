@@ -23,6 +23,7 @@
 					"npm",
 					"jsr",
 					"pypi",
+					"nuget",
 					"github-release",
 					"oci",
 					"goreleaser",

@@ -1,4 +1,6 @@
 import { Effect, Result, Struct } from 'effect';
+import type { ManagerName } from '@/domain/catalog.ts';
+import { managerNames } from '@/domain/catalog.ts';
 import {
 	legacyStreamKey,
 	previousObservedReleaseWorkflowName,
@@ -293,6 +295,13 @@ export function planIdentity(
 	);
 }
 
+// A configuration without managers enables all of them. Its stored identities hash the list from before NuGet.
+function identifiedManagerList(managers: readonly ManagerName[]): readonly ManagerName[] {
+	return managerNames.every((name, index) => managers[index] === name)
+		? managers.filter(name => name !== 'nuget')
+		: managers;
+}
+
 function identifiedConfigurationEncoding(configuration: Configuration): unknown {
 	const encoded = encodeSync(identifiedConfiguration, configuration);
 	const streams = Object.fromEntries(
@@ -315,7 +324,13 @@ function identifiedConfigurationEncoding(configuration: Configuration): unknown 
 	return Object.fromEntries(
 		Object.entries(encoded).map(([key, value]) => [
 			key,
-			key === 'streams' ? streams : key === 'subscriptions' ? subscriptions : value,
+			key === 'streams'
+				? streams
+				: key === 'subscriptions'
+				? subscriptions
+				: key === 'managers'
+				? identifiedManagerList(encoded.managers)
+				: value,
 		]),
 	);
 }

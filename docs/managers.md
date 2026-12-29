@@ -42,6 +42,21 @@ The `pypi` adapter reads every `pyproject.toml` outside `.github/` that has a
 `version` in the `[project]` table. Verification reads the PyPI JSON API for the
 release and needs at least one file that is not yanked.
 
+The `nuget` adapter reads `.csproj`, `.fsproj` and `.vbproj` files. A project is
+a package when its own file sets a `Package…` property such as `PackageId`, or
+when `IsPackable`, `PackAsTool` or `GeneratePackageOnBuild` is `true`. A package
+with `IsPackable` set to `false` is private. The name is `PackageId`, else
+`AssemblyName`, else the file name. The version is `PackageVersion`, else
+`Version`, else `VersionPrefix`. The adapter also reads the closest
+`Directory.Build.props` and `Directory.Build.targets` and the files that they
+import. It does not run a build, so it skips every condition except
+`'$(Name)' == ''` and `Exists(...)`. Version edits change only the text of the
+property, in the file that sets it. When that file sets the property more than
+once, the version source has a number, such as `Version[2]`. A version made from `VersionPrefix` and
+`VersionSuffix` cannot be edited. Verification reads the nuget.org registration of
+the version, and an unlisted version does not count as published. The repository's
+own workflow publishes the package. Packages on GitHub Packages are not verified.
+
 The `vscode` adapter discovers `package.json` files with a string
 `engines.vscode`. Its package name is the extension ID `publisher.name`, with
 purl type `vscode-extension`. It verifies publications against the Visual
@@ -83,6 +98,7 @@ workflows publish there. Each inspection records one result per destination:
 | `cargo`                        | crates.io                           |
 | `jsr`                          | JSR                                 |
 | `pypi`                         | PyPI                                |
+| `nuget`                        | NuGet                               |
 | `go`                           | Go module proxy                     |
 | `goreleaser`, `github-release` | GitHub release                      |
 | `oci`                          | Container registry                  |
