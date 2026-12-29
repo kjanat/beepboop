@@ -10,6 +10,7 @@ import {
 	cancelledPublicationNotice,
 	executionLabel,
 	runTone,
+	shownReason,
 } from '@/server/views/tone.ts';
 
 interface Props {
@@ -24,6 +25,12 @@ const {
 	unconnected,
 	releases,
 } = overview(Astro.props.data);
+function attentionTitle(execution: (typeof waiting)[number]) {
+	const { repository, stream, version, operation } = execution;
+	return `${repository} / ${stream}${version ? ` ${version}` : ''}: ${
+		executionLabel(operation)
+	}`;
+}
 function attentionLabel(execution: (typeof waiting)[number]) {
 	const version = execution.version ? ` ${execution.version}` : '';
 	return `Open ${
@@ -68,19 +75,26 @@ function attentionLabel(execution: (typeof waiting)[number]) {
 		 {attention > 0 && (
 			 <section class="attention" aria-labelledby="attention-heading">
 				 <h2 id="attention-heading">Needs your attention</h2>
-				 <ul class="execution-links">
+				 <ul class="execution-links attention-list">
 					 {waiting.map(execution => (
-						 <li class="execution-link">
-							 {execution.repository} / {execution.stream}
-							 {execution.version ? ` ${execution.version}` : ''}:
-							 {executionLabel(execution.operation)}
+						 <li class="execution-link attention-item">
+							 <span class="attention-title">
+								 {attentionTitle(execution)}
+								 {execution.reason && (
+									 <small
+										 class="attention-reason"
+									 >{shownReason(execution.reason)}</small>
+								 )}
+								 {(execution.cancelledBy || execution.releaseCancelledBy) && (
+									 <small
+										 class="attention-reason"
+									 >{cancelledPublicationNotice}</small>
+								 )}
+							 </span>
 							 <Badge
 								 tone={runTone(execution)}
 								 label={executionStateLabel(execution)}
 							 />
-							 {(execution.cancelledBy || execution.releaseCancelledBy) && (
-								 <small>{cancelledPublicationNotice}</small>
-							 )}
 							 <Arrow
 								 href={executionHref(execution.id)}
 								 label={attentionLabel(execution)}

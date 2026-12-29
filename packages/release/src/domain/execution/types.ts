@@ -179,6 +179,8 @@ export interface ExecutionCommonFields {
 	releaseEventSourceSha?: string;
 	changelogCorrection?: { base: string; head: string; pullRequestBranch?: string };
 	helperShas?: string[];
+	/** GitHub skipped every job of the run that publishes for this operation. */
+	publishersSkipped?: boolean;
 	version?: string;
 	dependencies: ExecutionId[];
 	workflow?: WorkflowBinding & { ref: string };

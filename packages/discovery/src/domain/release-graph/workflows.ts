@@ -77,6 +77,8 @@ export interface Job {
 	needs: string[];
 	calls?: string;
 	callRef?: string;
+	/** The job calls a workflow of another repository. The snapshot does not hold that file. */
+	callsElsewhere?: true;
 	callers?: { caller: string; effects: StepEffect[]; runs: string[] }[];
 	own?: StepEffect[];
 	ownRuns?: string[];
@@ -911,6 +913,7 @@ export function buildJob(
 		needs: jobNeeds(job.needs).filter(need => typeof need === 'string'),
 		...(called ? { calls: called.file } : {}),
 		...(called?.ref ? { callRef: called.ref } : {}),
+		...(typeof job.uses === 'string' && !called ? { callsElsewhere: true } : {}),
 		...(typeof environment === 'string' ? { environment } : {}),
 		...(Object.keys(matrix).length ? { matrix: JSON.stringify(matrix) } : {}),
 		...(typeof job.if === 'string' ? { condition: job.if } : {}),

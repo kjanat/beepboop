@@ -19,7 +19,11 @@ import { semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
-import { requiredExecutionPublicationIds } from '@/release/domain/execution/execution.ts';
+import {
+	hasPublishingOutcome,
+	isBranchRun,
+	requiredExecutionPublicationIds,
+} from '@/release/domain/execution/execution.ts';
 import { listOrder, orderAttempts } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -86,16 +90,21 @@ export function attemptTarget(run: Execution) {
 
 const awaitedOutcomes: readonly string[] = ['waiting', 'pending', 'rate-limited'];
 
-function awaitingPublisher(runs: Execution[], latest: Execution, publications: { id: string; outcome: string }[]) {
+/** Workflows that still have to report a publication of this release. */
+function awaitedPublishers(runs: Execution[], latest: Execution, publications: { id: string; outcome: string }[]) {
 	const stream = latest.configuration.streams[latest.stream];
-	if (!stream || latest.state !== 'succeeded' || latest.releaseCancelledBy) return false;
-	if (!runs.some(run => run.operation === releaseOperation && run.state === 'succeeded')) return false;
-	if (publications.some(p => p.outcome === 'failed' || p.outcome === 'uncertain')) return false;
+	if (!stream || statesNeedingAttention.includes(latest.state) || latest.releaseCancelledBy) return [];
+	if (!runs.some(run => run.operation === releaseOperation && run.state === 'succeeded')) return [];
+	if (publications.some(p => p.outcome === 'failed' || p.outcome === 'uncertain')) return [];
 	const waiting = new Set(publications.filter(p => awaitedOutcomes.includes(p.outcome)).map(p => selectorKey(p.id)));
 	const settled = new Set(runs.filter(run => settledStates.includes(run.state)).map(run => run.operation));
-	return [...operations(stream)].some(([name, binding]) =>
-		!settled.has(name) && binding.publications?.some(id => waiting.has(selectorKey(id)))
-	);
+	return [...operations(stream)].flatMap(([operation, binding]) => {
+		if (settled.has(operation) || !binding.publications?.some(id => waiting.has(selectorKey(id)))) return [];
+		// Beepboop records an observed run when GitHub finishes it.
+		const onGitHub = binding.mode === 'observe' && !runs.some(run => run.operation === operation)
+			&& (binding.needs ?? []).every(need => runs.some(run => run.operation === need && run.state === 'succeeded'));
+		return [{ operation, onGitHub }];
+	});
 }
 
 export type CompletedRelease = Pick<Execution, 'repositoryId' | 'stream'> & {
@@ -257,6 +266,17 @@ export function releaseAttention(
 		}
 	}
 
+	// A failed branch run names no version that a retry could replace. The next run of its workflow does.
+	const branchRuns = releases.filter(isBranchRun);
+	const sameWorkflow = (run: Execution) => JSON.stringify([run.repositoryId, run.stream, run.operation]);
+	for (const runs of Object.values(Arr.groupBy(branchRuns, sameWorkflow))) {
+		orderAttempts(runs);
+		const newest = runs.findLastIndex(hasPublishingOutcome);
+		for (const run of runs.slice(0, Math.max(newest, 0))) {
+			if (statesNeedingAttention.includes(run.state) && !stopped(run) && !observedTargets(run)) current.delete(run);
+		}
+	}
+
 	const needing = new Set<string>();
 	const warningScopes = new Set<string>();
 	for (const run of current) {
@@ -321,8 +341,8 @@ export function releaseSummaries(
 			return { id, outcome };
 		});
 		const verified = publications.filter(p => p.outcome === 'succeeded').length;
-		const awaiting = awaitingPublisher(executions, latest, publications);
-		const unfinished = awaiting || active;
+		const awaited = awaitedPublishers(executions, latest, publications);
+		const unfinished = awaited.length > 0 || active;
 		const outstanding = executions.filter(run => needing.has(run.id));
 		const cancelledAfterPublication = executions.some(run => stopped(run) && warningScopes.has(releaseScope(run)));
 		const attention = outstanding.length > 0 || cancelledAfterPublication || executions.some(run => run.stopProgress);
@@ -341,7 +361,7 @@ export function releaseSummaries(
 			latest,
 			publications,
 			verified,
-			publishing: awaiting,
+			awaited,
 			unfinished,
 			attention,
 			cancellable,
@@ -354,7 +374,7 @@ export function releaseSummaries(
 export type ReleaseSummary = ReturnType<typeof releaseSummaries>[number];
 
 export function releaseProgress(
-	{ latest, executions, attention, publications, verified, unfinished, publishing }: ReleaseSummary,
+	{ latest, executions, attention, publications, verified, unfinished, awaited }: ReleaseSummary,
 ) {
 	if (latest.state === 'awaiting-approval') {
 		return { kind: publishesAutomatically(latest) ? 'publishing-automatically' : 'awaiting-approval' } as const;
@@ -364,7 +384,7 @@ export function releaseProgress(
 	if (executions.some(run => activeStates.includes(run.state))) return { kind: 'in-progress' } as const;
 	if (executions.some(run => run.state === 'pending')) return { kind: 'waiting-to-start' } as const;
 	if (verified && verified === publications.length) return { kind: 'verified' } as const;
-	if (publishing) return { kind: 'publishing' } as const;
+	if (awaited.length) return { kind: 'publishing' } as const;
 	if (latest.state === 'succeeded' && latest.operation === prepareOperation) return { kind: 'prepared' } as const;
 	return { kind: 'execution', state: latest.state } as const;
 }

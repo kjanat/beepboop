@@ -1,9 +1,17 @@
 import { activeStates } from '@/domain/execution-state-groups.ts';
 import { readiness } from '@/domain/repository.ts';
+import { isBranchRun } from '@/release/domain/execution/execution.ts';
 import { newestActiveFirst } from '@/release/domain/execution/order.ts';
+import type { Execution } from '@/release/domain/execution/types.ts';
 import { isReleaseExecution } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { dashboard } from '@/server/views/executions.ts';
+
+/** Branch and CI runs come after the releases, so that they cannot push a release down the list. */
+function releasesFirst(a: Execution, b: Execution) {
+	const routine = (run: Execution) => Number(isBranchRun(run) || !isReleaseExecution(run));
+	return routine(a) - routine(b) || newestActiveFirst(a, b);
+}
 
 export function overview(data: ViewOf<'overview'>, now = Date.now()) {
 	const { readable: runs, unreadable: errors } = data.executions;
@@ -18,10 +26,11 @@ export function overview(data: ViewOf<'overview'>, now = Date.now()) {
 	return {
 		unconnected: connected === 0,
 		setup: connected - ready,
-		active: runs.filter(run => activeStates.includes(run.state)).length,
+		active: runs.filter(run => activeStates.includes(run.state)).length
+			+ releases.flatMap(release => release.awaited.filter(publisher => publisher.onGitHub)).length,
 		unreadable: errors.length,
 		attention: errors.length + waiting.length,
-		waiting: waiting.sort(newestActiveFirst),
+		waiting: waiting.sort(releasesFirst),
 		releases: releases.filter(item => item.executions.some(isReleaseExecution)).slice(0, 10),
 	};
 }

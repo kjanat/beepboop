@@ -1010,6 +1010,24 @@ dd {
 	gap: 0.5rem;
 	align-items: baseline;
 }
+.attention-list {
+	flex-direction: column;
+}
+.attention-item {
+	flex-wrap: nowrap;
+	align-items: center;
+}
+.attention-item > * {
+	flex: none;
+}
+.attention-title {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.attention-reason {
+	display: block;
+}
 
 .metadata-grid {
 	display: grid;
