@@ -6,6 +6,7 @@ import type { BinaryCandidate, BinaryRelease } from '@/domain/binary-platforms.t
 import { defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import type { Configuration, Stream, WorkflowBinding } from '@/domain/configuration/schema.ts';
 import { observeMode } from '@/domain/configuration/schema.ts';
+import { continuedVersion } from '@/domain/continued-version.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -24,15 +25,18 @@ import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
 export function requirablePackage(pkg: Package | undefined): boolean {
-	return !!pkg && publishable(pkg) && !(tagPrefix(pkg.versionSource) !== undefined && pkg.version === undefined);
+	return !!pkg && publishable(pkg)
+		&& (tagPrefix(pkg.versionSource) === undefined || (pkg.version ?? continuedVersion(pkg)) !== undefined);
 }
 export function withRegistryStatus(inventory: Inventory, stored: Inventory | undefined): Inventory {
-	const checked = new Map(stored?.packages.map(pkg => [packageId(pkg), pkg.publicationStatus]));
+	const checked = new Map(stored?.packages.map(pkg => [packageId(pkg), pkg]));
 	return {
 		...inventory,
 		packages: inventory.packages.map(pkg => {
-			const publicationStatus = checked.get(packageId(pkg));
-			return publicationStatus === undefined ? pkg : { ...pkg, publicationStatus };
+			const { publicationStatus, previousModule } = checked.get(packageId(pkg)) ?? {};
+			return publicationStatus === undefined
+				? pkg
+				: { ...pkg, publicationStatus, ...(previousModule ? { previousModule } : {}) };
 		}),
 	};
 }

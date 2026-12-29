@@ -6,6 +6,7 @@ import Field from '@/components/Field.astro';
 import Icon from '@/components/Icon.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
+import { continuedVersion } from '@/domain/continued-version.ts';
 import { winget } from '@/domain/destinations.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { packageLabel } from '@/domain/package-label.ts';
@@ -244,7 +245,7 @@ function wingetDestination(repository: RepositoryRecord) {
 											</ul>
 										</td>
 										<td>
-											{p.version
+											{(p.version ?? continuedVersion(p))
 												?? (tagPrefix(p.versionSource) !== undefined
 													? 'No matching release tag'
 													: 'No version found')}

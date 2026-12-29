@@ -1,6 +1,7 @@
 import { Effect } from 'effect';
 import { splitModulePath } from '@/discovery/domain/managers/go.ts';
 import { operations } from '@/domain/configuration/schema.ts';
+import { continuedVersion, releasedVersion } from '@/domain/continued-version.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { matchesPackage, packageId } from '@/domain/package-identity.ts';
 import { blocking } from '@/domain/problems/diagnostics.ts';
@@ -13,17 +14,6 @@ import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { distinct } from '@/kernel/collections/distinct.ts';
 import type { Stream } from '@/release/domain/execution/types.ts';
-
-export function releasedVersion(pkg: Package): string | undefined {
-	if (pkg.publicationStatus === 'published') return pkg.published;
-	if (pkg.publicationStatus === 'missing') return undefined;
-	return pkg.version;
-}
-
-/** The version a bump starts from. A Go module on a new major path continues from the path before it. */
-function bumpBase(pkg: Package): string | undefined {
-	return releasedVersion(pkg) ?? (pkg.publicationStatus === 'missing' ? pkg.previousModule?.version : undefined);
-}
 
 /** Go refuses a version whose major is not the one in the module path. */
 export function fitsModulePath(pkg: Package, version: string): boolean {
@@ -44,7 +34,7 @@ function unique(values: (string | undefined)[]): string[] {
 
 /** The one version that every package of a bump continues from. */
 function sharedBumpBase(packages: Package[]): Effect.Effect<string, DomainError> {
-	const baseless = packages.filter(pkg => bumpBase(pkg) === undefined);
+	const baseless = packages.filter(pkg => continuedVersion(pkg) === undefined);
 	const unanswered = baseless.filter(pkg => pkg.publicationStatus === 'failed');
 	if (unanswered.length) {
 		return precondition(
@@ -54,7 +44,7 @@ function sharedBumpBase(packages: Package[]): Effect.Effect<string, DomainError>
 		);
 	}
 	if (baseless.length) return precondition('Select an explicit version for the first release');
-	const [base, ...others] = unique(packages.map(bumpBase));
+	const [base, ...others] = unique(packages.map(continuedVersion));
 	return base === undefined || others.length
 		? precondition('Select a synchronized version group or supply an explicit version')
 		: Effect.succeed(base);
@@ -93,7 +83,7 @@ export function bumpedVersion(packages: Package[], request: VersionRequest): Eff
 
 /** An explicit version to propose. A package without a release joins the version of the others. */
 export function recommendedVersion(packages: Package[]): Effect.Effect<string | undefined> {
-	const bumped = bumpedVersion(packages.filter(pkg => bumpBase(pkg) !== undefined), { bump: 'patch' }).pipe(
+	const bumped = bumpedVersion(packages.filter(pkg => continuedVersion(pkg) !== undefined), { bump: 'patch' }).pipe(
 		Effect.map(version =>
 			version !== undefined && packages.every(pkg => fitsModulePath(pkg, version)) ? version : undefined
 		),
