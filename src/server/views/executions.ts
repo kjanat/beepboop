@@ -18,7 +18,7 @@ import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope } from '@/release/domain/cancellation.ts';
-import { releasedNothing, runFailedNote } from '@/release/domain/execution/execution.ts';
+import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import { orderAttempts } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
@@ -81,7 +81,7 @@ export function dashboard(
 		replacements?: readonly Execution[];
 	} = {},
 ) {
-	const executions = recorded.filter(run => !releasedNothing(run));
+	const executions = recorded.filter(run => !run.publishersSkipped);
 	const archived = new Set<Execution>();
 	const published = new Set<Execution>();
 	const visible = new Set(executions.map(run => run.id));

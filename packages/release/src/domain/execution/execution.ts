@@ -254,8 +254,12 @@ function requiredPublications(execution: Execution): Publication[] {
 	const required = requiredExecutionPublicationIds(execution);
 	return execution.publications.filter((p) => p.required || required.some(id => matchesPublication(id, p)));
 }
-/** A branch run that GitHub finished while every publishing job skipped itself: none registered or left a receipt. */
-export function releasedNothing(execution: Execution, runSucceeded = execution.github?.kind === 'succeeded'): boolean {
+/**
+ * A successful branch run that left no trace: no job registered or reported.
+ * Either nothing had to be released or a package is missing. Only its jobs on
+ * GitHub tell which, see `publishersSkipped`.
+ */
+export function unexplainedBranchRun(execution: Execution, runSucceeded: boolean): boolean {
 	return runSucceeded && execution.trigger.kind === 'observed' && execution.refNamespace !== 'tags'
 		&& execution.version === undefined && !execution.publications.length
 		&& execution.workflowSha === undefined && execution.helperShas === undefined

@@ -1500,31 +1500,25 @@ describe('What needs my attention?', () => {
 		}
 	});
 
-	test('a branch run that released nothing is not listed', async () => {
+	test('a green branch run without a receipt asks for attention unless its publishers were skipped', async () => {
 		const { finished, repository } = await finishedRelease('pending', true);
 		const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
 		const pkg = defined(finished.publications[0]);
-		const skipped = runFrom({
+		const missing = runFrom({
 			...finished,
 			operation: operationOf('publish'),
 			trigger: parseExecutionTrigger('observed:1'),
 			refNamespace: 'heads',
 			version: undefined,
-			workflowSha: undefined,
-			helperShas: undefined,
 			publications: [],
 			reason: `The workflow run reported no outcome for ${pkg.id}.`,
 			github: { kind: 'succeeded', status: 'completed', conclusion: 'success', completed: true },
-		})('skipped', 1, { state: 'blocked' });
-		const listed = (run: Execution) => {
-			const { releases, waiting, history } = dashboard([run], [record], []);
-			return [releases, waiting, history].map(runs => runs.length);
-		};
-		expect(listed(skipped)).toEqual([0, 0, 0]);
-		const registered = { ...skipped, workflowSha: finished.sourceSha };
-		expect(listed(registered)).toEqual([1, 1, 0]);
-		expect(listed({ ...skipped, refNamespace: 'tags' })).toEqual([1, 1, 0]);
-		await using home = await renderPage('Overview', { data: overviewData([skipped, registered], [record]) }, '/');
+		})('missing', 1, { state: 'blocked' });
+		const skipped = { ...missing, id: executionIdOf('skipped'), publishersSkipped: true };
+		const { releases, waiting, history } = dashboard([skipped, missing], [record], []);
+		expect([releases, waiting, history].map(runs => runs.length)).toEqual([1, 1, 0]);
+		expect(waiting[0]?.id).toBe(missing.id);
+		await using home = await renderPage('Overview', { data: overviewData([skipped, missing], [record]) }, '/');
 		expect(home.words('.metric strong')[0]).toBe('1');
 		expect(home.words('.attention-title')).toEqual([
 			`octo/widget / ${finished.stream}: publish run The workflow run reported no outcome for ${pkg.id}.`,

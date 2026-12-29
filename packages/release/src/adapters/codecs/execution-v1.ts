@@ -290,6 +290,7 @@ const executionFields = {
 		pullRequestBranch: Schema.optional(Schema.String),
 	})),
 	helperShas: Schema.optional(strings),
+	publishersSkipped: Schema.optional(Schema.Boolean),
 	version: Schema.optional(Schema.String),
 	dependencies: mutableArray(executionIdentifier),
 	workflow: Schema.optional(mutableStruct({ ...storedBinding.fields, ...{ ref: Schema.String } })),

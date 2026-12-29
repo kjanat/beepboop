@@ -1569,17 +1569,30 @@ test('an observed run records only the publications its binding lists', async ()
 	expect(execution?.state).toBe('succeeded');
 });
 
-test('a successful branch run that released nothing is not recorded', async () => {
+test('a green branch run without a receipt is left out only when GitHub skipped its publisher', async () => {
 	const repository = await observedPair(['pkg:npm/a']);
 	world.github.push(
 		repository,
 		{ 'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0', private: true }) },
 		'Stop publishing a',
 	);
-	const push = { event: 'workflow_dispatch', branch: 'master', attempt: 1 };
-	expect(await complete(repository, { ...push, id: 9301, conclusion: 'success' })).toEqual([]);
-	const recorded = await complete(repository, { ...push, id: 9302, conclusion: 'failure' });
-	expect(recorded.map(run => [run.runId, run.state])).toEqual([[9302, 'failed']]);
+	const job = (conclusion: string) => [{ name: 'publish', status: 'completed', conclusion }];
+	const finish = (id: number, conclusion: string, jobs?: Run['jobs']) =>
+		complete(repository, { event: 'workflow_dispatch', branch: 'master', attempt: 1, id, conclusion, jobs });
+	const shown = (runs: Execution[]) => dashboard(runs, [], []).waiting.map(run => run.runId).sort();
+	expect(await finish(9301, 'success', job('skipped'))).toEqual([]);
+	expect(shown(await finish(9302, 'success', job('success')))).toEqual([9302]);
+	expect(shown(await finish(9303, 'success'))).toEqual([9302, 9303]);
+	expect(shown(await finish(9304, 'failure', job('failure')))).toContain(9302);
+	// A run stored before Beepboop looked at jobs is checked on the next push.
+	const stored = await finish(9305, 'success');
+	expect(shown(stored)).toContain(9305);
+	defined(repository.runs.find(run => run.id === 9305)).jobs = job('skipped');
+	const checked = await finish(9306, 'success', job('skipped'));
+	expect(checked.map(run => run.runId)).not.toContain(9306);
+	expect(checked.find(run => run.runId === 9305)?.publishersSkipped).toBe(true);
+	expect(shown(checked)).not.toContain(9305);
+	expect(shown(checked)).toContain(9302);
 });
 
 async function branchRetries() {
