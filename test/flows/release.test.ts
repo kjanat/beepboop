@@ -1500,29 +1500,39 @@ describe('What needs my attention?', () => {
 		}
 	});
 
-	test('Overview lists a run whose package is missing and says why, not one that had nothing to release', async () => {
-		const { finished, repository } = await finishedRelease('pending', true);
-		const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
-		const pkg = defined(finished.publications[0]);
-		const missing = runFrom({
-			...finished,
-			operation: operationOf('publish'),
-			trigger: parseExecutionTrigger('observed:1'),
-			refNamespace: 'heads',
-			version: undefined,
-			publications: [],
-			reason: `The workflow run reported no outcome for ${pkg.id}.`,
-			github: { kind: 'succeeded', status: 'completed', conclusion: 'success', completed: true },
-		})('missing', 1, { state: 'blocked' });
-		const skipped = { ...missing, id: executionIdOf('skipped'), publishersSkipped: true };
-		const { releases, waiting, history } = dashboard([skipped, missing], [record], []);
-		expect([releases, waiting, history].map(runs => runs.length)).toEqual([1, 1, 0]);
-		expect(waiting[0]?.id).toBe(missing.id);
-		await using home = await renderPage('Overview', { data: overviewData([skipped, missing], [record]) }, '/');
-		expect(home.words('.metric strong')[0]).toBe('1');
-		expect(home.words('.attention-title')).toEqual([
-			`octo/widget / ${finished.stream}: publish run The workflow run reported no outcome for ${pkg.id}.`,
-		]);
+	describe('a push finished green, but Beepboop got no publication from it', () => {
+		async function greenPush(changes: ExecutionChanges = {}) {
+			const { finished, repository } = await finishedRelease('pending', true);
+			const run = runFrom({
+				...finished,
+				operation: operationOf('publish'),
+				trigger: parseExecutionTrigger('observed:1'),
+				refNamespace: 'heads',
+				version: undefined,
+				publications: [],
+				reason: 'The workflow run reported no outcome for pkg:npm/widget.',
+				github: { kind: 'succeeded', status: 'completed', conclusion: 'success', completed: true },
+			})('push', 1, { state: 'blocked', ...changes });
+			return { run, record: defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id))) };
+		}
+
+		test('the package is missing: Overview counts the run and says why', async () => {
+			const { run, record } = await greenPush();
+			await using home = await renderPage('Overview', { data: overviewData([run], [record]) }, '/');
+			expect(home.words('.metric strong')[0]).toBe('1');
+			expect(home.words('.attention-title')).toEqual([
+				'octo/widget / main: publish run The workflow run reported no outcome for pkg:npm/widget.',
+			]);
+		});
+
+		test('there was nothing to release: Overview leaves the run out', async () => {
+			const { run, record } = await greenPush({ publishersSkipped: true });
+			await using home = await renderPage('Overview', { data: overviewData([run], [record]) }, '/');
+			expect(home.words('.metric strong')[0]).toBe('0');
+			expect(home.words('.attention-title')).toEqual([]);
+			const { releases, waiting, history } = dashboard([run], [record], []);
+			expect({ releases, waiting, history }).toEqual({ releases: [], waiting: [], history: [] });
+		});
 	});
 
 	test('retry evidence belongs to a specific release set and package version', async () => {
@@ -1830,57 +1840,85 @@ describe('Following a release', () => {
 		expect(label(...rows)).toBe('In progress');
 	});
 
-	test('completed jobs wait for the workflow that owns publication', async () => {
-		const { finished } = await finishedRelease('pending', true);
-		const configuration = structuredClone(finished.configuration);
-		const stream = defined(configuration.streams[finished.stream]);
-		defined(stream.release.workflow).publications = [];
-		const binding = { file: 'packages.yml', inputs: {}, required: true };
-		stream.workflows = {
-			publish: {
-				...binding,
+	describe('the release workflow is done and another workflow publishes the package', () => {
+		/** `publishers` run one after the other, after the release workflow. None of them has started yet. */
+		async function releaseWorkflowDone(...publishers: string[]) {
+			const { finished } = await finishedRelease('pending', true);
+			const configuration = structuredClone(finished.configuration);
+			const stream = defined(configuration.streams[finished.stream]);
+			defined(stream.release.workflow).publications = [];
+			stream.workflows = Object.fromEntries(publishers.map((name, i) => [name, {
+				file: `${name}.yml`,
+				inputs: {},
+				required: true,
 				mode: 'observe',
 				ref: 'refs/tags/v*',
-				needs: ['release'],
+				needs: [publishers[i - 1] ?? 'release'],
 				publications: ['pkg:npm/widget'],
-			},
-		};
-		const run = runFrom({ ...finished, configuration, publications: [] });
-		const ready = run('ready', 1, {});
-		const stopped = { ...ready, releaseCancelledBy: operator };
-		expect(label(ready)).toBe('Publishing');
-		const releaseStage = (...runs: Execution[]) => pipeline(defined(releaseSummaries(runs)[0]), Date.now())?.stages[0];
-		expect(releaseStage(ready)).toMatchObject({ operation: 'release', note: '0 of 1 published', tone: 'active' });
-		const stages = () => pipeline(defined(releaseSummaries([ready])[0]), Date.now())?.stages.slice(1);
-		expect(stages()).toMatchObject([{ note: 'waiting for GitHub', tone: 'active' }]);
-		expect(overview(overviewData([ready])).active).toBe(1);
-		stream.workflows.crates = { ...binding, needs: ['publish'], publications: ['pkg:npm/widget'] };
-		expect(stages()).toMatchObject([
-			{ operation: 'publish', note: 'waiting for GitHub' },
-			{ operation: 'crates', note: 'waiting to start', tone: 'waiting' },
-		]);
-		expect(overview(overviewData([ready])).active).toBe(1);
-		delete stream.workflows.crates;
-		expect(label(stopped)).toBe('Cancelled');
-		expect([ready, stopped].filter(r => canCancelRelease([r])).map(r => r.id)).toEqual([ready.id]);
-		for (
-			const [state, status, tone] of [
-				['succeeded', '✓ 1.1.0', 'ok'],
-				['cancelled', 'Needs attention', 'warn'],
-				['failed', 'Needs attention', 'warn'],
-			] as const
-		) {
-			const observed = run(state, 2, {
-				operation: operationOf('publish'),
-				trigger: parseExecutionTrigger('observed:11'),
-				state,
-				publications: finished.publications.map(p => ({ ...p, outcome: state })),
-			});
-			expect(label(ready, observed), state).toBe(status);
-			expect(releaseStage(ready, observed)?.tone, state).toBe(tone);
+			}]));
+			const run = runFrom({ ...finished, configuration, publications: [] });
+			const publisherRun = (state: 'succeeded' | 'cancelled' | 'failed') =>
+				run('publish', 2, {
+					operation: operationOf('publish'),
+					trigger: parseExecutionTrigger('observed:11'),
+					state,
+					publications: finished.publications.map(publication => ({ ...publication, outcome: state })),
+				});
+			return { release: run('release', 1, {}), publisherRun };
 		}
-		stream.workflows = {};
-		expect(label(ready)).toBe('Not published');
+		/** The steps of the release as the page shows them: [name, note, colour]. */
+		const steps = (...runs: Execution[]) =>
+			pipeline(defined(releaseSummaries(runs)[0]), Date.now())?.stages
+				.map(stage => [String(stage.operation), stage.note, stage.tone]);
+
+		test('the release is not green yet: it is publishing and waits for GitHub', async () => {
+			const { release } = await releaseWorkflowDone('publish');
+			expect(label(release)).toBe('Publishing');
+			expect(steps(release)).toEqual([
+				['release', '0 of 1 published', 'active'],
+				['publish', 'waiting for GitHub', 'active'],
+			]);
+		});
+
+		test('a publisher that comes after another one waits to start', async () => {
+			const { release } = await releaseWorkflowDone('publish', 'crates');
+			expect(steps(release)?.slice(1)).toEqual([
+				['publish', 'waiting for GitHub', 'active'],
+				['crates', 'waiting to start', 'waiting'],
+			]);
+		});
+
+		test.each([1, 2])('Overview counts one active release while it waits for %d publishers', async count => {
+			const { release } = await releaseWorkflowDone(...['publish', 'crates'].slice(0, count));
+			expect(overview(overviewData([release])).active).toBe(1);
+		});
+
+		test('the release can be cancelled once', async () => {
+			const { release } = await releaseWorkflowDone('publish');
+			expect(canCancelRelease([release])).toBe(true);
+			const cancelled = { ...release, releaseCancelledBy: operator };
+			expect(label(cancelled)).toBe('Cancelled');
+			expect(canCancelRelease([cancelled])).toBe(false);
+		});
+
+		test('the release turns green when the package is published', async () => {
+			const { release, publisherRun } = await releaseWorkflowDone('publish');
+			const runs = [release, publisherRun('succeeded')];
+			expect(label(...runs)).toBe('✓ 1.1.0');
+			expect(steps(...runs)?.[0]?.[2]).toBe('ok');
+		});
+
+		test.each(['cancelled', 'failed'] as const)('the release needs attention when publishing is %s', async state => {
+			const { release, publisherRun } = await releaseWorkflowDone('publish');
+			const runs = [release, publisherRun(state)];
+			expect(label(...runs)).toBe('Needs attention');
+			expect(steps(...runs)?.[0]?.[2]).toBe('warn');
+		});
+
+		test('the release is "Not published" when no workflow publishes the package', async () => {
+			const { release } = await releaseWorkflowDone();
+			expect(label(release)).toBe('Not published');
+		});
 	});
 
 	test('the timeline starts at the first workflow used and keeps its downstream dependencies visible', async () => {
