@@ -192,7 +192,7 @@ Top-level fields:
 
 - `extends` takes presets as `github>owner/repo:preset` with an optional
   `#ref`. This repository ships presets in `presets/`.
-- `managers` limits discovery. Names are `pre-commit`, `cargo`, `npm`, `jsr`, `pypi`,
+- `managers` limits discovery. Names are `pre-commit`, `cargo`, `npm`, `jsr`, `pypi`, `nuget`,
   `github-release`, `oci`, `goreleaser`, `go`, `vscode`, `manifest` and
   `workflow`. The default is all of them.
 - `streams` maps a stream name to a stream.

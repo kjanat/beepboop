@@ -5,7 +5,7 @@ import { isRecord } from '@/kernel/collections/records.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mapped, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
-export const ledgerManagers = ['cargo', 'pypi', 'npm'] as const;
+export const ledgerManagers = ['cargo', 'pypi', 'npm', 'nuget'] as const;
 export const publishWaitMinutes = 30;
 export type LedgerManager = (typeof ledgerManagers)[number];
 

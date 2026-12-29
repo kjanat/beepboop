@@ -136,6 +136,15 @@ const generators: Record<
 				}`;
 			}).join('\n'),
 	},
+	nuget: {
+		covers: () => true,
+		commands: packages =>
+			packages.map(pkg =>
+				`dotnet pack ${shellQuote(pkg.manifest)} --configuration Release --output "$RUNNER_TEMP"/dist/${
+					shellQuote(pkg.name)
+				}`
+			).join('\n'),
+	},
 };
 function needsManualCommands(pkg: Selected): boolean {
 	return !generators[pkg.manager ?? '']?.covers(pkg);

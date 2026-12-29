@@ -46,7 +46,7 @@ import { isCratePublishScript, plainCrateNames } from '@/publication/crate-scrip
 import { ledgerCommand, usesPublishLedger } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import type { ActionRef } from '@/setup/workflows/actions.ts';
-import { actionRepositories, matchEnding, renderWorkflow } from '@/setup/workflows/actions.ts';
+import { actionRepositories, matchEnding, nugetUserVariable, renderWorkflow } from '@/setup/workflows/actions.ts';
 import {
 	assetConflicts,
 	assetSteps,
@@ -632,6 +632,24 @@ function migratedSettings(
 		...(env.length ? { env: Object.fromEntries(env) } : {}),
 	};
 }
+/** The steps that trade the GitHub identity of the job for a token of the registry. */
+const registryLogins = [
+	{
+		manager: 'cargo',
+		id: 'beepboop_crates_auth',
+		repository: actionRepositories.cratesAuth,
+		output: 'token',
+		// Beepboop can have a stored crates.io token when this fails.
+		settings: { 'continue-on-error': true },
+	},
+	{
+		manager: 'nuget',
+		id: 'beepboop_nuget_login',
+		repository: actionRepositories.nugetLogin,
+		output: 'NUGET_API_KEY',
+		settings: { with: { user: expression(`vars.${nugetUserVariable}`) } },
+	},
+] as const;
 const missingCredentialRecipient =
 	'credentials need setup commands to receive them, or a beepboop_credentials step in the job';
 function credentialEnvironment(credentials: Readonly<Record<string, string>>, stepId = 'beepboop_credentials') {
@@ -1127,27 +1145,29 @@ function integrate(
 	const usesLedger = usesPublishLedger(choice.commands, distributionFiles);
 	const publishSteps = (settings: Record<string, unknown> = {}): Record<string, unknown>[] => {
 		const env = object(settings.env);
-		const [cargoToken] = registryVariables.cargo;
-		const token = { ...object(root.env), ...object(job.env), ...env }[cargoToken];
-		const cargo = !credentials[cargoToken] && !token
-			&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
+		const given = { ...object(root.env), ...object(job.env), ...env };
+		const tokens: Record<string, string> = {};
 		const result: Record<string, unknown>[] = [];
-		if (cargo) {
-			if (steps.some(step => step.id === 'beepboop_crates_auth')) fail('step ID beepboop_crates_auth is already used');
+		for (const { manager, id: login, repository, output, settings: own } of registryLogins) {
+			const [variable] = registryVariables[manager];
+			if (
+				credentials[variable] || given[variable]
+				|| !packages.some(pkg => pkg.manager === manager && !choice.publicationSteps[packageId(pkg)])
+			) continue;
+			if (steps.some(step => step.id === login)) fail(`step ID ${login} is already used`);
 			result.push({
-				id: 'beepboop_crates_auth',
+				id: login,
 				...(settings.if !== undefined ? { if: settings.if } : {}),
-				uses: actionRef(actionRepositories.cratesAuth),
-				'continue-on-error': true,
+				uses: actionRef(repository),
+				...own,
 			});
+			tokens[variable] = expression(`steps.${login}.outputs.${output}`);
 		}
 		const uses = action('publish');
 		result.push({
 			id: 'beepboop_publish',
 			...settings,
-			...(cargo
-				? { env: { ...env, [cargoToken]: expression('steps.beepboop_crates_auth.outputs.token') } }
-				: {}),
+			...(Object.keys(tokens).length ? { env: { ...env, ...tokens } } : {}),
 			name: 'Publish selected packages',
 			uses,
 			with: {

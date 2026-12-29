@@ -1,4 +1,4 @@
-# Publish Cargo, npm and PyPI packages in dependency order
+# Publish Cargo, npm, PyPI and NuGet packages in dependency order
 
 `actions/publish` builds each selected package once its dependencies have
 published. It records each result in Beepboop's publication ledger. Skip the
@@ -38,7 +38,7 @@ jobs:
 ```
 
 Before the publish step, install the tools and dependencies your build needs.
-The action sets up Bun and uses Cargo, npm or `uv` to publish. For generated
+The action sets up Bun and uses Cargo, npm, `uv` or `dotnet` to publish. For generated
 npm packages, build the `.tgz` files first and pass their directory as
 `npm-tarballs`. The action matches each tarball by package name and version.
 
@@ -62,6 +62,9 @@ If you use crates.io trusted publishing without a stored token, run
 `CARGO_REGISTRY_TOKEN` to this step. With a matching Beepboop write grant
 and token, `actions/publish` handles authentication itself.
 
+For nuget.org trusted publishing, run `NuGet/login@v1` first and pass its output
+as `NUGET_API_KEY` to this step.
+
 To set an explicit mapping, map variable names to granted aliases, for
 example `{"UV_PUBLISH_TOKEN":"pypi-token"}`.
 
@@ -79,6 +82,7 @@ example `{"UV_PUBLISH_TOKEN":"pypi-token"}`.
 
 The action checks the package contents and claims each version by digest.
 It reuses a version with a matching registry digest and refuses to overwrite a
-different one. The step fails if a required package remains unpublished.
+different one. nuget.org signs every package, so a NuGet version that is already
+there is reused without comparing digests. The step fails if a required package remains unpublished.
 It has no step outputs. Check the job log and the execution's publication
 ledger for per-package results.

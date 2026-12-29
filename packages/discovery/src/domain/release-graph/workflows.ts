@@ -23,13 +23,7 @@ import {
 	workspaceScope,
 	workspaceSelectors,
 } from '@/discovery/domain/release-graph/cli-flags.ts';
-import {
-	executed,
-	isolatedLines,
-	posixShell,
-	pushesToNugetOrg,
-	walkDirectories,
-} from '@/discovery/domain/release-graph/shell.ts';
+import { executed, isolatedLines, posixShell, walkDirectories } from '@/discovery/domain/release-graph/shell.ts';
 import type { ActionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { actionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import { jobNeeds } from '@/discovery/domain/workflow-analysis/job-gate.ts';
@@ -46,7 +40,6 @@ const observedDestinations = [
 	'jsr',
 	'crates-io',
 	'pypi',
-	'nuget',
 	'oci',
 	'oci-artifact',
 	'github-release',
@@ -114,7 +107,7 @@ export interface Workflow {
 
 interface Pattern {
 	destination: ObservedDestination;
-	command?: { test(command: string): boolean };
+	command?: RegExp | RE2;
 	action?: RegExp | RE2;
 }
 const patterns: readonly Pattern[] = [
@@ -143,7 +136,6 @@ const patterns: readonly Pattern[] = [
 		),
 		action: re2(/^pypa\/gh-action-pypi-publish@/),
 	},
-	{ destination: 'nuget', command: { test: pushesToNugetOrg } },
 	{
 		destination: 'oci',
 		command: re2(

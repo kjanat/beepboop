@@ -42,7 +42,7 @@ In an observed tag workflow, the `begin` action can match the run from its
 workflow file and ref.
 
 Use [`actions/publish`](../packages/actions/actions/publish/README.md) for
-planned Cargo, npm, or PyPI publications. A workflow with its own publisher can
+planned Cargo, npm, PyPI, or NuGet publications. A workflow with its own publisher can
 send each package result through
 [`actions/report`](../packages/actions/actions/report/README.md). Mark the
 destinations required for completion with `mustPublish` in the stream.
@@ -55,7 +55,10 @@ tokens with their ecosystem, scope, access, and expiry. Beepboop selects an
 eligible token when a grant authorizes the publication. `actions/publish`
 requests credentials for its planned packages and sets the environment
 variables for the publisher. PyPI supports trusted publishing or an explicit
-`UV_PUBLISH_TOKEN` credential mapping.
+`UV_PUBLISH_TOKEN` credential mapping. For NuGet, setup adds a `NuGet/login` step.
+Add a trusted publishing policy on nuget.org, and set the GitHub Actions variable
+`NUGET_USER` to your nuget.org user name. An explicit `NUGET_API_KEY` credential
+mapping replaces that step.
 
 With an eligible token already stored in Beepboop, grant npm write access to
 one package.

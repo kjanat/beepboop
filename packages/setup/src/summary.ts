@@ -2,6 +2,7 @@ import { Schema } from 'effect';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { registryLabel } from '@/domain/catalog.ts';
 import { CredentialRequest } from '@/domain/credential-policy.ts';
+import type { LedgerManager } from '@/domain/publication-ledger-protocol.ts';
 import { registryVariables } from '@/domain/publisher-auth.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { choosesVersionLanding } from '@/domain/setup-choices-and-requests.ts';
@@ -16,6 +17,7 @@ import { listed } from '@/kernel/text/listing.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { shellQuote } from '@/kernel/text/shell-quote.ts';
 import { usesPublishLedger } from '@/setup/editing/commands.ts';
+import { nugetUserVariable } from '@/setup/workflows/actions.ts';
 import credentialCommands from './credential-commands.json';
 
 type Stream = SetupChoices['streams'][number];
@@ -72,7 +74,7 @@ export function generatedPublishers(
 	}));
 }
 
-export function registryTokens(credentials: Record<string, string> | undefined, manager: 'npm' | 'cargo') {
+export function registryTokens(credentials: Record<string, string> | undefined, manager: LedgerManager) {
 	return registryVariables[manager].map(name => credentials?.[name]).filter(alias => alias !== undefined);
 }
 
@@ -133,7 +135,14 @@ export function registryPublishingSteps(plan: SetupPlan, pullRequest?: { default
 	for (const stream of plan.choices.streams) {
 		for (const { workflow, packages } of generatedPublishers(stream, plan)) {
 			const managers = (['npm', 'cargo'] as const).filter(manager => packages.some(pkg => pkg?.manager === manager));
-			if (!managers.length) continue;
+			const nugetLogin = packages.some(pkg => pkg.manager === 'nuget')
+				&& !registryTokens(workflow.credentials, 'nuget').length;
+			if (nugetLogin) {
+				steps.push(
+					`Add a trusted publishing policy on nuget.org for \`${plan.repository}\` and \`${workflow.file}\`, and set the GitHub Actions variable \`${nugetUserVariable}\` to your nuget.org user name, before publishing.`,
+				);
+			}
+			if (!managers.length && !nugetLogin) continue;
 			const grants = new Set<string>();
 			for (const manager of managers) {
 				const tokens = registryTokens(workflow.credentials, manager);

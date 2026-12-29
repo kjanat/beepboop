@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 
 export const actionVersions = new Map([
 	['rust-lang/crates-io-auth-action', 'v1'],
+	['NuGet/login', 'v1'],
 	['oven-sh/setup-bun', 'v2'],
 	['actions/checkout', 'v7'],
 	['actions/setup-go', 'v7'],

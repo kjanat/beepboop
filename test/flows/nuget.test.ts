@@ -2,15 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { approveRelease, only } from '@root/test/support/releases.ts';
-import { passChecks, runWorkflow, widget } from '@root/test/support/repositories.ts';
+import { passChecks, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Result } from 'effect';
 import { metadataDiagnostics } from '@/discovery/domain/analysis/package-metadata.ts';
-import { discover as discoverRepository } from '@/discovery/domain/discover.ts';
 import { discoveryRegistry } from '@/discovery/domain/managers/builtins.ts';
 import { nugetDiscoverer } from '@/discovery/domain/managers/nuget.ts';
-import { inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import { fileSource, versionSourceText } from '@/domain/version-tags.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { resolvePublished, verifyPublication } from '@/publication/registries/verify.ts';
@@ -378,104 +376,6 @@ test('a reference that is switched off does not count', () => {
 		dependencies(`<ItemGroup>${reference(off)}</ItemGroup>`),
 		dependencies(`<ItemGroup ${off}>${reference()}</ItemGroup>`),
 	]).toEqual([['Core'], [], []]);
-});
-
-describe('the packages that a workflow publishes', () => {
-	const acme = project('<PackageId>Acme</PackageId><Version>1.0.0</Version>');
-	const json = project('<PackageId>Acme.Json</PackageId><Version>1.0.0</Version>');
-	const separateFolders = { 'src/Core/Core.csproj': acme, 'src/Json/Json.csproj': json };
-	function targets(commands: string[], projects: Record<string, string> = separateFolders) {
-		const all: Record<string, string> = {
-			...projects,
-			'.github/workflows/release.yml': runWorkflow('{ push: { branches: [master] } }', ...commands),
-		};
-		const snapshot = repository(all);
-		return inferReleaseGraph(snapshot, discoverRepository(snapshot)).streams.flatMap(stream => stream.targets);
-	}
-	function published(commands: string[], projects?: Record<string, string>) {
-		return targets(commands, projects).filter(target => target.destination === 'nuget').flatMap(target =>
-			target.packages
-		);
-	}
-	const nugetOrg = '--source https://api.nuget.org/v3/index.json';
-
-	test.each([
-		['every package', [`dotnet nuget push "dist/*.nupkg" ${nugetOrg}`], ['pkg:nuget/Acme', 'pkg:nuget/Acme.Json']],
-		['the package in the file name', [`dotnet nuget push dist/Acme.1.0.0.nupkg ${nugetOrg}`], ['pkg:nuget/Acme']],
-		[
-			'a file name with a variable',
-			[`dotnet nuget push "dist/Acme.Json.$VERSION.nupkg" ${nugetOrg}`],
-			['pkg:nuget/Acme.Json'],
-		],
-		[
-			'the packed project',
-			['dotnet pack src/Json/Json.csproj -o dist', `dotnet nuget push "dist/*.nupkg" ${nugetOrg}`],
-			['pkg:nuget/Acme.Json'],
-		],
-		[
-			'only the package for nuget.org when another one goes to GitHub Packages',
-			[
-				`dotnet nuget push dist/Acme.1.0.0.nupkg ${nugetOrg}`,
-				'dotnet nuget push dist/Acme.Json.1.0.0.nupkg --source https://nuget.pkg.github.com/octo/index.json',
-			],
-			['pkg:nuget/Acme'],
-		],
-		[
-			'every package when another push sends one of them to GitHub Packages',
-			[
-				`dotnet nuget push "dist/*.nupkg" ${nugetOrg}`,
-				'dotnet nuget push dist/Acme.Json.1.0.0.nupkg --source https://nuget.pkg.github.com/octo/index.json',
-			],
-			['pkg:nuget/Acme', 'pkg:nuget/Acme.Json'],
-		],
-		[
-			'nuget.org and GitHub Packages in one quoted command',
-			[
-				`bash -c 'dotnet nuget push dist/Acme.Json.1.0.0.nupkg --source github; dotnet nuget push dist/Acme.1.0.0.nupkg ${nugetOrg}'`,
-			],
-			['pkg:nuget/Acme'],
-		],
-		[
-			'nuget.org with a port',
-			['dotnet nuget push dist/Acme.1.0.0.nupkg --source https://api.nuget.org:443/v3/index.json'],
-			['pkg:nuget/Acme'],
-		],
-		[
-			'a source with a variable of the repository in it',
-			['dotnet nuget push dist/Acme.1.0.0.nupkg --source "https://${{ vars.NUGET_HOST }}/v3/index.json"'],
-			['pkg:nuget/Acme'],
-		],
-		['nuget.exe', ['nuget push dist/Acme.1.0.0.nupkg -Source nuget.org'], ['pkg:nuget/Acme']],
-		['a source in a variable', ['dotnet nuget push dist/Acme.1.0.0.nupkg --source "$SOURCE"'], ['pkg:nuget/Acme']],
-		[
-			'GitHub Packages, after more than one space',
-			['dotnet nuget push dist/Acme.1.0.0.nupkg --source   https://nuget.pkg.github.com/octo/index.json'],
-			[],
-		],
-		[
-			'GitHub Packages',
-			['dotnet nuget push dist/Acme.1.0.0.nupkg --source https://nuget.pkg.github.com/octo/index.json'],
-			[],
-		],
-		['a named feed', ['dotnet nuget push dist/Acme.1.0.0.nupkg --source github'], []],
-		['a folder', ['dotnet nuget push dist/Acme.1.0.0.nupkg -s ./feed'], []],
-	])('%s', (_, commands, packages) => {
-		expect(published(commands)).toEqual(packages);
-	});
-
-	test('the package in the file name, when both projects are in the folder of the push', () => {
-		const projects = { 'src/Core.csproj': acme, 'src/Json.csproj': json };
-		expect(published([`cd src && dotnet nuget push Acme.1.0.0.nupkg ${nugetOrg}`], projects))
-			.toEqual(['pkg:nuget/Acme']);
-	});
-
-	test('an npm publication next to a push to GitHub Packages is still found', () => {
-		const command = `bash -c 'dotnet nuget push dist/Acme.1.0.0.nupkg --source github; npm publish'`;
-		expect(
-			targets([command], { ...separateFolders, 'package.json': '{ "name": "widget", "version": "1.0.0" }' })
-				.map(target => target.destination),
-		).toEqual(['npm']);
-	});
 });
 
 describe('a new version', () => {

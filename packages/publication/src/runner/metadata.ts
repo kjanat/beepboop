@@ -1,6 +1,8 @@
 import { posix } from 'node:path';
+import { parseXml } from '@rgrove/parse-xml';
 import { Effect, Result, Schema } from 'effect';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
+import { elements } from '@/discovery/domain/managers/msbuild.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { mutableStruct } from '@/kernel/schema/structs.ts';
 import { re2, splitFields } from '@/kernel/text/re2.ts';
@@ -35,6 +37,21 @@ export function pythonMissing(metadata: string, licensed: boolean): string[] {
 		license: has('license', 'license-expression', 'license-file'),
 		'a license file': licensed,
 		urls: has('project-url', 'home-page', 'download-url'),
+	});
+}
+
+/** Reads the .nuspec that `dotnet pack` wrote. */
+export function nugetMissing(nuspec: string): string[] {
+	const { root } = parseXml(nuspec);
+	const [metadata] = root ? elements(root, 'metadata') : [];
+	const field = (name: string) => metadata && elements(metadata, name)[0];
+	const text = (name: string) => field(name)?.text.trim();
+	return lacking({
+		README: filled(text('readme')),
+		// .NET fills this in for a project without a description.
+		description: filled(text('description')) && text('description') !== 'Package Description',
+		license: filled(text('license')),
+		repository: filled(field('repository')?.attributes.url) || filled(text('projectUrl')),
 	});
 }
 
