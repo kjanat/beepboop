@@ -175,6 +175,25 @@ describe('the name and version of a project', () => {
 		expect(versions({ 'Core.csproj': project(`${id}<Empty></Empty>${properties}`) })).toEqual([['Acme', ...expected]]);
 	});
 
+	test.each([
+		['exists', `Exists('Release.props')`, '9.0.0'],
+		[
+			'exists, but another condition does not hold',
+			`Exists('Release.props') And '$(EnableRelease)' == 'true'`,
+			'1.0.0',
+		],
+		['depends on a file that does not exist', `Exists('Missing.props')`, '1.0.0'],
+	])('an imported file that %s', (_, condition, version) => {
+		const [pkg] = versions({
+			'Release.props': shared('<Version>9.0.0</Version>'),
+			'Core.csproj': project(
+				`${id}<Version>1.0.0</Version>`,
+				`<Import Project="Release.props" Condition="${condition}" />`,
+			),
+		});
+		expect(pkg?.[1]).toBe(version);
+	});
+
 	test('a version keeps the value that a property had when the version was set', () => {
 		expect(versions({
 			'Directory.Build.props': shared('<BaseVersion>1.0.0</BaseVersion><Version>$(BaseVersion)</Version>'),
@@ -220,9 +239,19 @@ describe('which projects are packages', () => {
 		expect(publications('<PackageId>Core</PackageId>', 'Microsoft.NET.Sdk.Web')).toEqual(['excluded']);
 	});
 
-	test('a file that is not valid XML is reported', () => {
+	test('a project that is not valid XML is reported, with the place', () => {
 		expect(discover({ 'Core.csproj': '<Project><PropertyGroup></Project>' }).diagnostics.map(entry => entry.message))
-			.toEqual(['Core.csproj: invalid project XML']);
+			.toEqual(['Core.csproj: Missing end tag for element PropertyGroup (line 1, column 25)']);
+	});
+
+	test('a shared file that is not valid XML is reported once', () => {
+		const broken = {
+			'Directory.Build.props': '<Project',
+			'A.csproj': project('<PackageId>A</PackageId>'),
+			'B.csproj': project('<PackageId>B</PackageId>'),
+		};
+		expect(discover(broken).diagnostics.map(entry => entry.message))
+			.toEqual(['Directory.Build.props: Unclosed start tag for element `Project` (line 1, column 9)']);
 	});
 });
 

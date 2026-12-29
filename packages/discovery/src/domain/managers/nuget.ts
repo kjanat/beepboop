@@ -1,5 +1,5 @@
 import type { XmlElement } from '@rgrove/parse-xml';
-import { Effect } from 'effect';
+import { Effect, Result } from 'effect';
 import type { Properties } from '@/discovery/domain/managers/msbuild.ts';
 import {
 	conditionHolds,
@@ -78,14 +78,17 @@ export const nugetDiscoverer: DiscovererOf<'nuget'> = {
 		const inventory = emptyInventory();
 		const names = new Map<string, string>();
 		const references = new Map<string, string[]>();
+		const problems = new Map<string, string>();
 		for (const [path, source] of Object.entries(snapshot.files).sort(([a], [b]) => a.localeCompare(b))) {
 			if (!projectFile.test(path)) continue;
-			const project = parseProject(source);
-			if (!project) {
-				inventory.diagnostics.push(fileProblem(path, 'invalid-manifest', 'invalid project XML'));
+			const parsed = parseProject(source);
+			if (Result.isFailure(parsed)) {
+				problems.set(path, parsed.failure);
 				continue;
 			}
+			const project = parsed.success;
 			const properties = projectProperties(snapshot.files, path);
+			for (const [file, problem] of properties.problems) problems.set(file, problem);
 			// .NET can pack every library, so only a project that says something about its package counts.
 			const requested = ['IsPackable', 'PackAsTool', 'GeneratePackageOnBuild'].some(name => enabled(properties, name));
 			const described = ownProperties(project, path).names().some(name => re2(/^Package[A-Z]/i).test(name));
@@ -118,6 +121,7 @@ export const nugetDiscoverer: DiscovererOf<'nuget'> = {
 				dependencies: [],
 			});
 		}
+		for (const [file, problem] of problems) inventory.diagnostics.push(fileProblem(file, 'invalid-manifest', problem));
 		for (const pkg of inventory.packages) {
 			pkg.dependencies = references.get(pkg.name)?.flatMap(path => names.get(path) ?? []) ?? [];
 		}

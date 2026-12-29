@@ -1,4 +1,5 @@
 import { parseXml, XmlElement, XmlError, XmlText } from '@rgrove/parse-xml';
+import { Result } from 'effect';
 import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
@@ -21,6 +22,8 @@ export class Properties {
 	private readonly conditional = new Set<string>();
 	/** False when a file that the project imports is not in the snapshot. */
 	complete = true;
+	/** What is wrong with the files that are not valid. */
+	readonly problems = new Map<string, string>();
 	constructor(private readonly project: string) {}
 	find(name: string): Property | undefined {
 		return this.entries.get(name.toLowerCase());
@@ -82,12 +85,13 @@ export class Properties {
 	}
 }
 
-export function parseProject(source: string): XmlElement | undefined {
+/** Fails with what is wrong with the file, and where. */
+export function parseProject(source: string): Result.Result<XmlElement, string> {
 	try {
 		const { root } = parseXml(source, { includeOffsets: true });
-		return root?.name === 'Project' ? root : undefined;
+		return root?.name === 'Project' ? Result.succeed(root) : Result.fail('the root element is not Project');
 	} catch (error) {
-		if (error instanceof XmlError) return undefined;
+		if (error instanceof XmlError) return Result.fail(error.message.split('\n', 1)[0] ?? error.message);
 		throw error;
 	}
 }
@@ -139,20 +143,25 @@ function imported(
 	properties: Properties,
 ): string | undefined {
 	const { Project: reference = '', Condition: condition = '' } = element.attributes;
-	const optional = re2(/^\s*Exists\(/i).test(condition);
-	if (!optional && !conditionHolds(element, properties)) {
-		properties.complete = false;
-		return undefined;
-	}
-	const above = re2(/^\$\(\[MSBuild\]::GetPathOfFileAbove\('?([\w.-]+)'?/i).exec(reference)?.[1];
-	const directory = parentDirectory(file);
-	const path = above === undefined
-		? properties.path(reference, file)
-		: directory
-		? closest(files, parentDirectory(directory), above)
-		: undefined;
-	if (!optional && (path === undefined || files[path] === undefined)) properties.complete = false;
-	return path;
+	const present = (text: string): string | undefined => {
+		const above = re2(/^\$\(\[MSBuild\]::GetPathOfFileAbove\('?([\w.-]+)'?/i).exec(text)?.[1];
+		const directory = parentDirectory(file);
+		const path = above === undefined
+			? properties.path(text, file)
+			: directory
+			? closest(files, parentDirectory(directory), above)
+			: undefined;
+		return path !== undefined && files[path] !== undefined ? path : undefined;
+	};
+	const tested = re2(/\)\s*(?:and|or)\b/i).test(condition)
+		? undefined
+		: re2(/^\s*Exists\(\s*'?(.+?)'?\s*\)\s*$/i).exec(condition)?.[1];
+	const path = present(reference);
+	// The project works without the file when the condition tests the same file.
+	if (tested === reference) return path;
+	const read = tested === undefined ? conditionHolds(element, properties) : present(tested) !== undefined;
+	if (!read || path === undefined) properties.complete = false;
+	return read ? path : undefined;
 }
 
 /** Reads the properties of a project in the order in which MSBuild sets them. */
@@ -164,8 +173,12 @@ export function projectProperties(files: Readonly<Record<string, string>>, path:
 		if (file === undefined || source === undefined || read.has(file)) return;
 		read.add(file);
 		const project = parseProject(source);
-		if (!project) return;
-		for (const element of elements(project)) {
+		if (Result.isFailure(project)) {
+			properties.complete = false;
+			properties.problems.set(file, project.failure);
+			return;
+		}
+		for (const element of elements(project.success)) {
 			if (element.name === 'PropertyGroup') setProperties(element, file, properties);
 			else if (element.name === 'Import') evaluate(imported(files, file, element, properties));
 		}
@@ -193,7 +206,7 @@ export function propertyKey({ name, element }: Property): string {
 export function editProperty(source: string, key: string, value: string): string | undefined {
 	const [, name = key, position] = re2(/^(.+)\[(\d+)\]$/).exec(key) ?? [];
 	const project = parseProject(source);
-	const same = project ? sameProperty(project, name) : [];
+	const same = Result.isSuccess(project) ? sameProperty(project.success, name) : [];
 	const element = position === undefined ? same.length === 1 ? same[0] : undefined : same[Number(position) - 1];
 	const [text, ...others] = element?.children ?? [];
 	if (!(text instanceof XmlText) || others.length || text.text.includes('$(')) return undefined;
