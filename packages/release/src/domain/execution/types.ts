@@ -179,8 +179,10 @@ export interface ExecutionCommonFields {
 	releaseEventSourceSha?: string;
 	changelogCorrection?: { base: string; head: string; pullRequestBranch?: string };
 	helperShas?: string[];
-	/** GitHub skipped every job of the run that publishes for this operation. */
-	publishersSkipped?: boolean;
+	/** When Beepboop began to ask the registries for the packages that are still missing. */
+	awaitingSince?: number;
+	/** Packages of this release that another workflow publishes. */
+	awaited?: Publication[];
 	version?: string;
 	dependencies: ExecutionId[];
 	workflow?: WorkflowBinding & { ref: string };

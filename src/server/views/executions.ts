@@ -18,7 +18,7 @@ import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope } from '@/release/domain/cancellation.ts';
-import { runFailedNote } from '@/release/domain/execution/execution.ts';
+import { isRoutinePush, runFailedNote } from '@/release/domain/execution/execution.ts';
 import { orderAttempts } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
@@ -31,6 +31,7 @@ import {
 	checksPolicy,
 	executionStateLabel,
 	isReleaseExecution,
+	overduePublications,
 	publicationsCoveredBy,
 	publishesAutomatically,
 	releaseAttention,
@@ -76,12 +77,13 @@ export function dashboard(
 	recorded: readonly Execution[],
 	repositories: readonly RepositoryRecord[],
 	completions: readonly CompletedRelease[],
-	{ failureCutoff = -Infinity, replacements = [] }: {
+	{ failureCutoff = -Infinity, now = Date.now(), replacements = [] }: {
 		failureCutoff?: number;
+		now?: number;
 		replacements?: readonly Execution[];
 	} = {},
 ) {
-	const executions = recorded.filter(run => !run.publishersSkipped);
+	const executions = recorded.filter(run => !isRoutinePush(run) || run.publications.length);
 	const archived = new Set<Execution>();
 	const published = new Set<Execution>();
 	const visible = new Set(executions.map(run => run.id));
@@ -126,10 +128,13 @@ export function dashboard(
 	}
 	// A release-wide stop also marks successful runs. Ignore that marker only
 	// when the cancelled retry left the already published release untouched.
-	const candidates = attempts.filter(run => !archived.has(run)).map(run =>
-		published.has(run) && run.releaseCancelledBy ? { ...run, releaseCancelledBy: undefined } : run
-	);
-	const attention = releaseAttention(candidates, completions, repositories, visible);
+	const overdue = overduePublications(attempts, repositories, now);
+	const candidates = attempts.filter(run => !archived.has(run)).map(run => {
+		const reason = overdue.get(run.id);
+		if (published.has(run) && run.releaseCancelledBy) return { ...run, releaseCancelledBy: undefined };
+		return reason === undefined ? run : { ...run, reason };
+	});
+	const attention = releaseAttention(candidates, completions, repositories, visible, overdue);
 	const current = candidates.filter(run => visible.has(run.id));
 	for (const run of candidates) {
 		if (
@@ -155,7 +160,7 @@ export function runsPage(
 	{ executions, now, inventory = [], completed = [], platformParents, tagDispatch }: ViewOf<'executions'>,
 ) {
 	const { readable, replacements } = executions;
-	const board = dashboard(readable, inventory, completed, { replacements });
+	const board = dashboard(readable, inventory, completed, { now, replacements });
 	const card = (execution: Execution, grouped = false) => ({
 		execution,
 		now,

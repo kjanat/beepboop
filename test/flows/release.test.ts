@@ -2029,38 +2029,74 @@ describe('what needs my attention', () => {
 		});
 	});
 
-	describe('a push finished green, but Beepboop got no publication from it', () => {
-		function greenPush(changes: ExecutionChanges = {}) {
-			const { finished, record } = sample('published');
-			const run = runFrom({
-				...finished,
-				operation: operationOf('publish'),
-				trigger: parseExecutionTrigger('observed:1'),
-				refNamespace: 'heads',
-				version: undefined,
-				publications: [],
-				reason: 'The workflow run reported no outcome for pkg:npm/widget.',
-				github: { kind: 'succeeded', status: 'completed', conclusion: 'success', completed: true },
-			})('push', 1, { state: 'blocked', ...changes });
-			return { run, record };
+	test('a green push that released nothing is on no page', () => {
+		const { finished } = sample('published');
+		const push = runFrom({
+			...finished,
+			operation: operationOf('publish'),
+			trigger: parseExecutionTrigger('observed:1'),
+			refNamespace: 'heads',
+			version: undefined,
+			publications: [],
+		})('push', 1, { state: 'blocked' });
+		const { releases, waiting, history } = dashboard([push], [], []);
+		expect({ releases, waiting, history }).toEqual({ releases: [], waiting: [], history: [] });
+	});
+
+	describe('npm has not shown 1.1.0', () => {
+		/** The run finished `minutes` ago and npm did not have the package since. */
+		function waitingSince(minutes: number, changes: ExecutionChanges = {}) {
+			const { finished, record } = sample('waitingForNpm');
+			const awaitingSince = Date.now() - minutes * 60_000;
+			return { run: runFrom({ ...finished, awaitingSince }, awaitingSince)('release', 1, changes), record };
 		}
 
-		test('the package is missing: Overview counts the run and says why', async () => {
-			const { run, record } = greenPush();
+		test('for 31 minutes: Overview lists the release and says which package is missing', async () => {
+			const { run, record } = waitingSince(31);
 			await using page = await renderPage('Overview', { data: overviewData([run], [record]) }, '/');
-			expect(page.words('.metric strong')[0]).toBe('1');
+			expect(page.words('.metric strong').slice(0, 2)).toEqual(['1', '0']);
 			expect(page.words('.attention-title')).toEqual([
-				'octo/widget / main: publish run The workflow run reported no outcome for pkg:npm/widget.',
+				'octo/widget / main 1.1.0: Release run widget 1.1.0 is not on npm.',
 			]);
+			expect(page.words('.attention-item .badge')).toEqual(['not published']);
 		});
 
-		test('there was nothing to release: Overview leaves the run out', async () => {
-			const { run, record } = greenPush({ publishersSkipped: true });
-			await using page = await renderPage('Overview', { data: overviewData([run], [record]) }, '/');
-			expect(page.words('.metric strong')[0]).toBe('0');
-			expect(page.words('.attention-title')).toEqual([]);
-			const { releases, waiting, history } = dashboard([run], [record], []);
-			expect({ releases, waiting, history }).toEqual({ releases: [], waiting: [], history: [] });
+		test('for 31 minutes: Runs shows the release as "Needs attention"', async () => {
+			await using page = await runsPage([waitingSince(31).run]);
+			expect(page.words(releaseBadge)).toEqual(['Needs attention']);
+		});
+
+		const attention = (run: Execution, records: RepositoryRecord[] = [], completed: CompletedRelease[] = []) =>
+			ids(overview(overviewData([run], records, completed)).waiting);
+
+		test('for 29 minutes: nothing needs attention yet', () => {
+			expect(attention(waitingSince(29).run)).toEqual([]);
+		});
+
+		test('but the inventory found it: nothing needs attention', () => {
+			const { run, record } = waitingSince(31);
+			for (const pkg of defined(record.inventory).packages) {
+				Object.assign(pkg, { published: widgetVersion, publicationStatus: 'published' });
+			}
+			expect(attention(run, [record])).toEqual([]);
+		});
+
+		test('but 1.2.0 was released since: nothing needs attention', () => {
+			const { run } = waitingSince(31);
+			const { repositoryId, stream } = run;
+			expect(attention(run, [], [{ repositoryId, stream, version: '1.2.0', completedAt: Date.now() }])).toEqual([]);
+		});
+
+		test('and you cancelled the release: nothing needs attention', () => {
+			expect(attention(waitingSince(31, { releaseCancelledBy: operator }).run)).toEqual([]);
+		});
+
+		test('because it could not be reached: the reason says so', () => {
+			const { run } = waitingSince(31);
+			const publications = run.publications.map(publication => ({ ...publication, outcome: 'uncertain' as const }));
+			expect(overview(overviewData([{ ...run, publications }])).waiting.map(({ reason }) => reason)).toEqual([
+				'Beepboop could not check whether widget 1.1.0 is on npm.',
+			]);
 		});
 	});
 
@@ -2086,7 +2122,7 @@ describe('what needs my attention', () => {
 			const { push } = pushes();
 			const runs = [
 				push('first', 1, { state: 'failed' }),
-				push('second', 2, { state: 'blocked' }),
+				push('second', 2, { state: 'failed' }),
 				push('third', 3, { state: 'failed' }),
 			];
 			expect(ids(overview(overviewData(runs)).waiting)).toEqual(['third']);
@@ -2095,7 +2131,7 @@ describe('what needs my attention', () => {
 		test('the failures are settled once a newer run published the package', () => {
 			const { finished, push } = pushes();
 			const runs = [
-				push('first', 1, { state: 'blocked' }),
+				push('first', 1, { state: 'failed' }),
 				push('published', 2, { state: 'succeeded', publications: finished.publications }),
 			];
 			expect(ids(overview(overviewData(runs)).waiting)).toEqual([]);
@@ -2104,7 +2140,7 @@ describe('what needs my attention', () => {
 		test.each<[string, ExecutionChanges]>([
 			['is busy', { state: 'running' }],
 			['was cancelled', { state: 'cancelled' }],
-			['had nothing to publish', { state: 'blocked', publishersSkipped: true }],
+			['had nothing to publish', { state: 'blocked' }],
 		])('a failure still needs attention when a newer run %s', (_, newer) => {
 			const { push } = pushes();
 			const runs = [push('failure', 1, { state: 'failed' }), push('newer', 2, newer)];

@@ -2,14 +2,13 @@
 import Arrow from '@/components/Arrow.astro';
 import Badge from '@/components/Badge.astro';
 import ReleaseSummary from '@/components/ReleaseSummary.astro';
-import { executionStateLabel } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { executionHref, sectionPages } from '@/server/sections.ts';
 import { overview } from '@/server/views/overview.ts';
 import {
+	attentionStatus,
 	cancelledPublicationNotice,
 	executionLabel,
-	runTone,
 	shownReason,
 } from '@/server/views/tone.ts';
 
@@ -91,10 +90,7 @@ function attentionLabel(execution: (typeof waiting)[number]) {
 									 >{cancelledPublicationNotice}</small>
 								 )}
 							 </span>
-							 <Badge
-								 tone={runTone(execution)}
-								 label={executionStateLabel(execution)}
-							 />
+							 <Badge {...attentionStatus(execution)} />
 							 <Arrow
 								 href={executionHref(execution.id)}
 								 label={attentionLabel(execution)}

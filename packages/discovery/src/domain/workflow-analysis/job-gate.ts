@@ -79,13 +79,8 @@ export function gateJobs(jobs: WorkflowJobs, publishing: readonly string[]): str
 	return resolvable(jobs, ordered) ? ordered : [];
 }
 
-/** The jobs of a run under one display name, with every matrix combination. */
-export function runJobsNamed<T extends ObservedJob>(run: readonly T[], display: string): T[] {
-	return run.filter(job => job.name === display || job.name.startsWith(`${display} (`));
-}
-
 export function gateState(jobs: WorkflowJobs, keys: readonly string[], run: readonly ObservedJob[]): GateState {
-	const matching = (display: string) => runJobsNamed(run, display);
+	const matching = (display: string) => run.filter(job => job.name === display || job.name.startsWith(`${display} (`));
 	const succeeded = (display: string) => {
 		const found = matching(display);
 		return found.length > 0 && found.every(job => job.status === 'completed' && job.conclusion === 'success');

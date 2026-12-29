@@ -13,6 +13,7 @@ import { readyRead } from '@/persistence/d1/ready-read.ts';
 import { drainBackfill, rebuildProjection } from '@/persistence/d1/rebuild-projection.ts';
 import { decodeEventV1, decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { releaseScope, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
+import { endedAt } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { attemptTarget, isReleaseExecution } from '@/release/domain/summaries.ts';
 
@@ -85,7 +86,7 @@ const proofRow = mutableStruct({
 });
 
 export type CompletionCandidate =
-	& Pick<Execution, 'repositoryId' | 'stream' | 'state' | 'version' | 'updatedAt'>
+	& Pick<Execution, 'repositoryId' | 'stream' | 'state' | 'version' | 'updatedAt' | 'awaitingSince'>
 	& Partial<Pick<Execution, 'operation'>>
 	& { releaseSet?: { group?: string } };
 
@@ -150,13 +151,15 @@ export class CompletionStore {
 	}
 
 	evidence(visible: readonly CompletionCandidate[]) {
-		const candidates = visible.filter(run => run.state === 'failed' || run.state === 'cancelled').map(run => ({
+		const candidates = visible.filter(run =>
+			run.state === 'failed' || run.state === 'cancelled' || run.awaitingSince !== undefined
+		).map(run => ({
 			repositoryId: run.repositoryId,
 			stream: run.stream,
 			group: run.releaseSet?.group ?? null,
 			sort: precedenceKey(run.version ?? '') ?? '',
 			same: run.operation === prepareOperation ? 1 : 0,
-			after: run.updatedAt,
+			after: endedAt(run),
 		}));
 		if (!candidates.length) return Effect.succeed([]);
 		return Effect.gen({ self: this }, function*() {

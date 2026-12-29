@@ -62,7 +62,7 @@ export function sameEdits(left: Edit[], right: Edit[]): boolean {
 	const sorted = (edits: Edit[]) => [...edits].sort((a, b) => a.path.localeCompare(b.path));
 	return isDeepStrictEqual(sorted(left), sorted(right));
 }
-export function repositoryConfiguration(
+function repositoryConfiguration(
 	gateway: RepositoryGateway,
 	raw: unknown,
 ): Effect.Effect<ResolvedConfiguration, DomainError> {

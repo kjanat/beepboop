@@ -2,17 +2,13 @@ import { Context, DateTime, Effect, Layer } from 'effect';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
-import { repositoryConfiguration } from '@/automation/setup-proposal-maintenance.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { WorkflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
 import { gateState, resolvable, workflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
-import { publishersSkipped } from '@/discovery/domain/workflow-analysis/skipped-publishers.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import { canVerifyPublication } from '@/domain/catalog.ts';
-import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
-import type { Snapshot } from '@/domain/inventory.ts';
 import {
 	matchesPackage,
 	packageId,
@@ -20,10 +16,8 @@ import {
 	publishablePackages,
 	selectorKey,
 } from '@/domain/package-identity.ts';
-import { fromJson } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { logFailure } from '@/domain/problems/failure-log.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
@@ -46,16 +40,16 @@ import {
 	confirmCapacityRetry,
 	createExecution,
 	deriveExecution,
-	hasPublishingOutcome,
 	inState,
-	unexplainedBranchRun,
+	isBranchRun,
+	unreported,
 	withPublications,
 } from '@/release/domain/execution/execution.ts';
-import { orderAttempts } from '@/release/domain/execution/order.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { refShape, taggedVersion } from '@/release/domain/observation/classify.ts';
+import { versionBeingReleased } from '@/release/domain/observation/release-commit.ts';
 import { observedVersion, placeholderVersion } from '@/release/domain/planning/managers.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
@@ -146,46 +140,6 @@ export class RunObservation extends Context.Service<RunObservation, {
 				}
 				return waiting;
 			});
-			/**
-			 * Whether GitHub skipped every publishing job of a run, read with the configuration of its own commit.
-			 * Undefined without proof. The run then stays blocked, and a later run looks again.
-			 */
-			const skippedPublishers = Effect.fnUntraced(
-				function*(execution: Execution, token: string, known?: Snapshot) {
-					const { repository, repositoryId, sourceSha, stream, operation, runId: id, runAttempt } = execution;
-					const snapshot = known ?? (yield* repositorySnapshot(gateway, repository, repositoryId, sourceSha));
-					const document = snapshot.files[configurationPath];
-					if (id === undefined || document === undefined) return undefined;
-					const { configuration } = yield* repositoryConfiguration(gateway, yield* fromJson(document));
-					const workflows = configuration.streams[stream]?.workflows;
-					const binding = workflows?.[operation];
-					if (!binding) return undefined;
-					const jobs = yield* runJobs(gateway, repository, { id, run_attempt: runAttempt ?? 1 }, token);
-					return publishersSkipped(snapshot, { operation, binding, workflows }, jobs);
-				},
-				(work, { repository, runId }) =>
-					work.pipe(
-						Effect.catch(error =>
-							logFailure('skipped-publishers.failed', error, { repository, runId }).pipe(Effect.as(undefined))
-						),
-					),
-			);
-			/** Looks again at earlier runs that are still listed, newest first. The first one with a problem hides the rest. */
-			const explainStored = Effect.fnUntraced(function*(stream: StreamName, operation: string, token: string) {
-				const runs = (yield* executions.all).filter(run =>
-					run.stream === stream && run.operation === operation && hasPublishingOutcome(run)
-				);
-				orderAttempts(runs);
-				for (const run of runs.reverse()) {
-					if (
-						run.state !== 'blocked' || run.publishersSkipped === false
-						|| !unexplainedBranchRun(run, run.github?.kind === 'succeeded')
-					) return;
-					const skipped = yield* skippedPublishers(run, token);
-					if (skipped !== undefined) yield* executions.put({ ...run, publishersSkipped: skipped });
-					if (!skipped) return;
-				}
-			});
 			const observeRunOf = Effect.fnUntraced(function*(
 				repository: ReadyRepository,
 				run: GitHubWorkflowRun,
@@ -223,9 +177,13 @@ export class RunObservation extends Context.Service<RunObservation, {
 						) {
 							continue;
 						}
-						const version = tagged ? taggedVersion(stream, pattern, branch) : undefined;
 						const usesManifestTargets = !tagged
 							&& (run.event === 'workflow_dispatch' || (binding.publications?.length ?? 0) > 0);
+						const version = tagged
+							? taggedVersion(stream, pattern, branch)
+							: usesManifestTargets
+							? versionBeingReleased(yield* executions.all, repository.id, streamName, run.head_sha)
+							: undefined;
 						const trigger: ExecutionTrigger = { kind: 'observed', runId: run.id };
 						const { id, existing } = yield* resolveObservedExecution(
 							executions.stored,
@@ -265,7 +223,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							refNamespace: tagged ? 'tags' : 'heads',
 							dependencies,
 						}, 'running');
-						if (version) {
+						if (tagged && version) {
 							const target = yield* tagTarget(branch);
 							if (!target) {
 								yield* settle(inState({ ...execution, reason: `Release tag ${branch} was not found` }, 'failed'));
@@ -299,7 +257,7 @@ export class RunObservation extends Context.Service<RunObservation, {
 							execution.manifestTargets = manifestTargets(observed);
 							if (yield* executions.releaseStopped(execution)) continue;
 						}
-						const mismatched = version !== undefined && stream.versionScope === 'one-for-stream'
+						const mismatched = tagged && version !== undefined && stream.versionScope === 'one-for-stream'
 							? observed.filter(p =>
 								tagPrefix(p.versionSource) === undefined && p.version !== undefined && !placeholderVersion(p.version)
 								&& p.version !== version
@@ -322,7 +280,11 @@ export class RunObservation extends Context.Service<RunObservation, {
 						const publications: Publication[] = [];
 						for (const pkg of observed) {
 							if (!canVerifyPublication(pkg.manager)) continue;
-							const released = version === undefined ? pkg.version : observedVersion(pkg, branch, version);
+							const released = version === undefined
+								? pkg.version
+								: tagged || tagPrefix(pkg.versionSource) === undefined
+								? observedVersion(pkg, branch, version)
+								: version;
 							if (released === undefined) continue;
 							const publication: Publication = {
 								id: packageId(pkg),
@@ -355,13 +317,11 @@ export class RunObservation extends Context.Service<RunObservation, {
 							});
 						}
 						const reported = withPublications(execution, [...execution.publications, ...publications]);
-						const unexplained = unexplainedBranchRun(reported, run.conclusion === 'success')
-							&& (!existing || unexplainedBranchRun(existing, true));
-						const skipped = unexplained ? yield* skippedPublishers(reported, token, snapshot) : undefined;
-						if (skipped) yield* explainStored(streamName, operation, token);
-						// An earlier attempt of this run can be on the list already.
-						if (skipped && !existing) continue;
-						yield* settle({ ...reported, publishersSkipped: skipped });
+						// An earlier attempt of this run can be listed already. Its replacement takes it off the list.
+						const routine = isBranchRun(reported) && run.conclusion === 'success' && !reported.publications.length
+							&& unreported(reported).length > 0;
+						if (routine && !existing) continue;
+						yield* settle(reported);
 					}
 				}
 				return observedExecutions;
