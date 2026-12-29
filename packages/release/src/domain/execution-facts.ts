@@ -40,7 +40,7 @@ export function awaitedPublications(release: Execution): Publication[] {
 	const stream = release.configuration.streams[release.stream];
 	if (!stream || release.operation !== releaseOperation || release.state !== 'succeeded') return [];
 	const dispatched = Object.values(stream.workflows).flatMap(binding =>
-		binding.mode === 'observe' ? [] : binding.publications ?? []
+		binding.mode === 'observe' || binding.backfill ? [] : binding.publications ?? []
 	).map(reference => selectorKey(reference));
 	const ownPackage = stream.versionScope === 'per-package' && !release.releaseSet;
 	return requiredPublications(release).flatMap(reference => {

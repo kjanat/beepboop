@@ -270,7 +270,7 @@ export class Executions extends Context.Service<Executions, {
 					}));
 				}
 				const set = execution.releaseSet;
-				if (!set?.workflowId || lifted.length) {
+				if (!set?.workflowId || lifted.length || execution.awaited) {
 					extra.push(yield* planner.reconcileWrite(now + settleInterval));
 				}
 				if (set?.workflowId && !structurallyEqual({ ...previous, updatedAt: 0 }, { ...execution, updatedAt: 0 })) {

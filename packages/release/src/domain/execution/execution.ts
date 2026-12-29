@@ -420,15 +420,12 @@ export function recheckable(publication: Publication): boolean {
 	return managerSpec(publication.manager).verifiable
 		&& ['pending', 'uncertain'].includes(publication.outcome);
 }
-/** The packages of a finished run that its registries do not show yet. */
+/** The packages of a finished run that its registries do not show, or show in another form. */
 export function missingOnRegistry(execution: Execution): Publication[] {
 	if (execution.releaseCancelledBy) return [];
-	const expected = execution.state === 'verifying'
-		? execution.publications
-		: execution.state === 'succeeded'
-		? execution.awaited ?? []
-		: [];
-	return expected.filter(recheckable);
+	if (execution.state === 'verifying') return execution.publications.filter(recheckable);
+	if (execution.state !== 'succeeded') return [];
+	return (execution.awaited ?? []).filter(({ outcome }) => outcome !== 'succeeded');
 }
 /** When a run got its outcome. The checks of a registry do not count, because each one updates the run. */
 export function endedAt(run: Pick<Execution, 'state' | 'updatedAt' | 'awaitingSince'>): number {
