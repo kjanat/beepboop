@@ -80,11 +80,14 @@ test('a carried version its registries already publish is refused, not prepared 
 });
 
 test('managed Go releases skip only generated preparation without version file changes', async () => {
-	const files = { 'go.mod': `\
+	const files = {
+		'go.mod': `\
 module github.com/octo/crates
 
 go 1.26
-`, VERSION: 'version=1.0.0\n' };
+`,
+		VERSION: 'version=1.0.0\n',
+	};
 	const path = '.github/workflows/release.yml';
 	const prefix = `\
 jobs:

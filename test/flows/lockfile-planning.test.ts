@@ -152,10 +152,12 @@ version = "1.0.0"
 	const managed = await plan(crate);
 	expect(managed.edits.map(edit => edit.path)).toEqual(['Cargo.toml', 'Cargo.lock']);
 	expect(managed.requiresPreparation).toBe(false);
-	await expect(plan(crate + `\
+	await expect(plan(
+		crate + `\
 [dependencies]
 demo = { path = "examples/demo" }
-`)).rejects.toThrow(
+`,
+	)).rejects.toThrow(
 		'Cannot update Cargo.lock',
 	);
 });
@@ -204,8 +206,7 @@ widget={path=".."}`,
 
 test('an explicit nested Cargo workspace version updates only inheriting members and their consumers', async () => {
 	const path = 'rust/Cargo.toml';
-	const root =
-		`\
+	const root = `\
 [workspace]
 members = ["members/*"]
 exclude = ["members/independent"]
@@ -293,8 +294,7 @@ name="helper"
 version.workspace=true
 publish=false
 `,
-		'app/Cargo.toml':
-			`\
+		'app/Cargo.toml': `\
 [package]
 name="app"
 version="0.5.0"

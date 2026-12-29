@@ -116,23 +116,32 @@ test.each([
 x: &inputs { operation: promote }
 ${beginStep('kjanat/beepboop/actions/begin@v1', '*inputs')}`,
 	],
-	['a begin step without inputs', `\
+	[
+		'a begin step without inputs',
+		`\
 jobs:
   release:
     steps:
       - uses: kjanat/beepboop/actions/begin@v1
-`],
-	['a job without steps', `\
+`,
+	],
+	[
+		'a job without steps',
+		`\
 jobs:
   release:
     uses: ./.github/workflows/publish.yml
-`],
-	['a step that is not a mapping', `\
+`,
+	],
+	[
+		'a step that is not a mapping',
+		`\
 jobs:
   release:
     steps:
       - kjanat/beepboop/actions/begin@v1
-`],
+`,
+	],
 	['a workflow without jobs', 'on: workflow_dispatch\n'],
 	['invalid YAML', 'jobs: [\n'],
 ])('a workflow with %s is left unchanged', (_case, source) => {
@@ -195,8 +204,7 @@ test('an edit is a begin operation migration only when its after is the migratio
 	).toBe(true);
 });
 
-const promoteCompositeAction =
-	`\
+const promoteCompositeAction = `\
 name: Register
 runs:
   using: composite
@@ -217,12 +225,16 @@ test('a composite action step that begins promote becomes release and the rest o
 test.each([
 	['a configured promote workflow of its stream', promoteCompositeAction, new Set(['main'])],
 	['no runs', 'name: Register\n', new Set<string>()],
-	['runs without steps', `\
+	[
+		'runs without steps',
+		`\
 name: Register
 runs:
   using: node24
   main: index.js
-`, new Set<string>()],
+`,
+		new Set<string>(),
+	],
 	['steps outside runs', beginStep('kjanat/beepboop/actions/begin@v1', '{ operation: promote }'), new Set<string>()],
 ])('a composite action with %s is left unchanged', (_case, source, streams) => {
 	expect(migrateBeginOperationFromPromoteToReleaseInSource('composite-action', source, streams)).toEqual({

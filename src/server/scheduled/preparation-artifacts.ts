@@ -19,7 +19,9 @@ const sweepPosition = mutableStruct({ cursor: Schema.String });
 const objectName = /^v1\/([1-9]\d*)\/([\w-]+)\/([0-9a-f]{64})$/;
 type PreparationRecord = Pick<Execution, 'id' | 'repositoryId' | 'operation' | 'state' | 'updatedAt' | 'preparation'>;
 export interface RetirementBucket {
-	list(options: R2ListOptions): Promise<{ objects: readonly Pick<R2Object, 'key' | 'size' | 'uploaded'>[]; truncated: boolean; cursor?: string }>;
+	list(
+		options: R2ListOptions,
+	): Promise<{ objects: readonly Pick<R2Object, 'key' | 'size' | 'uploaded'>[]; truncated: boolean; cursor?: string }>;
 	delete(key: string): Promise<void>;
 	head(key: string): Promise<{ size: number } | null>;
 }
@@ -167,7 +169,9 @@ export const sweepPreparationArtifacts = Effect.fnUntraced(function*(
 		? undefined
 		: Number(configuredRecoveryDays);
 	const recoveryDays = configured !== undefined && Number.isSafeInteger(configured) && configured >= minimumRecoveryDays
-		&& configured <= Math.floor(Number.MAX_SAFE_INTEGER / day) - 7 ? configured : undefined;
+			&& configured <= Math.floor(Number.MAX_SAFE_INTEGER / day) - 7
+		? configured
+		: undefined;
 	if (configured !== undefined && recoveryDays === undefined) {
 		yield* Effect.logWarning('preparation-artifacts.invalid-recovery-window');
 	}

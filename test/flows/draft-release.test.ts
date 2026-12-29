@@ -59,9 +59,12 @@ test.each([
 	{ ...draft, draft: false },
 	{ ...draft, tag_name: 'v2' },
 	{ ...draft, upload_url: '' },
-	{ ...draft, upload_url: `\
+	{
+		...draft,
+		upload_url: `\
 https://uploads.github.com/
-other-output=bad` },
+other-output=bad`,
+	},
 ])('an invalid release response produces no outputs', async release => {
 	await expect(getDraft(release)).rejects.toThrow();
 	expect(existsSync(join(directory, 'output'))).toBe(false);

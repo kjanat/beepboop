@@ -24,7 +24,9 @@ function expression(value: unknown) {
 	if (typeof value !== 'string') return;
 	const text = value.trim();
 	if (!text.startsWith('${{') || !text.endsWith('}}')) return;
-	const parsed = Result.try(() => new Parser(new Lexer(text.slice(3, -2)).lex().tokens, ['steps', 'needs'], []).parse());
+	const parsed = Result.try(() =>
+		new Parser(new Lexer(text.slice(3, -2)).lex().tokens, ['steps', 'needs'], []).parse()
+	);
 	if (Result.isFailure(parsed)) return;
 	return ungroup(parsed.success);
 }
@@ -55,7 +57,9 @@ export function identityOutput(value: unknown) {
 		const [first, fallback] = input.args;
 		if (input.operator.type !== TokenType.OR || input.args.length !== 2 || !first || !fallback) return;
 		const literal = ungroup(fallback);
-		if (!(literal instanceof Literal && literal.literal instanceof data.StringData && literal.literal.value === '{}')) return;
+		if (!(literal instanceof Literal && literal.literal instanceof data.StringData && literal.literal.value === '{}')) {
+			return;
+		}
 		input = ungroup(first);
 	}
 	const ref = input && output(input, 'steps');

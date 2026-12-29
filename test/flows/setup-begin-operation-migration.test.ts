@@ -26,8 +26,7 @@ eachWorld(created => {
 const configurationPath = '.github/beepboop.json';
 const releaseWorkflowPath = '.github/workflows/release.yml';
 const mirrorWorkflowPath = '.github/workflows/mirror.yml';
-const mirrorWorkflowBeginningPromote =
-	`\
+const mirrorWorkflowBeginningPromote = `\
 name: Mirror
 on: workflow_dispatch
 jobs:
@@ -138,8 +137,7 @@ test('a hand-configured repository with the promote key and a begin step beginni
 test('preview migrates a standalone tag job while keeping publications on the observed workflow', async () => {
 	const repository = world.github.create('octo/tool', {
 		'package.json': '{"name":"tool","version":"1.0.0","license":"MIT"}',
-		[releaseWorkflowPath]:
-			`\
+		[releaseWorkflowPath]: `\
 on: { push: { tags: ['v*'] } }
 jobs:
   npm:
@@ -335,8 +333,7 @@ test('an open setup PR with saved choices takes a later begin step beginning pro
 });
 
 const compositeActionPath = '.github/actions/register/action.yml';
-const compositeActionBeginningPromote =
-	`\
+const compositeActionBeginningPromote = `\
 name: Register
 description: Registers the release with Beepboop
 runs:

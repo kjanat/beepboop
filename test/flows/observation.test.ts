@@ -371,7 +371,11 @@ test('a placeholder manifest version is verified at the release version', async 
 
 async function complete(
 	repository: Repository,
-	run: Pick<Run, 'id' | 'event' | 'attempt' | 'createdAt' | 'jobs'> & { branch: string; conclusion: string; path?: string },
+	run: Pick<Run, 'id' | 'event' | 'attempt' | 'createdAt' | 'jobs'> & {
+		branch: string;
+		conclusion: string;
+		path?: string;
+	},
 ): Promise<Execution[]> {
 	const path = run.path ?? '.github/workflows/release.yml';
 	const existing = repository.runs.find(entry => entry.id === run.id);
@@ -973,7 +977,8 @@ test('a frozen tag workflow waits for its managed parent and retries under the s
 	expect(await observed()).toMatchObject([{ ...linked, runAttempt: 2 }]);
 	await complete(repository, { id: trigger.runId, event: 'push', branch: 'v1.2.0', conclusion: 'failure', attempt: 2 });
 	const path = '.github/workflows/release.yml';
-	const head = world.github.push(repository, { [path]: taggedPublisher.replace('widget-v*', 'v*') }, 'Add recovery').sha;
+	const head =
+		world.github.push(repository, { [path]: taggedPublisher.replace('widget-v*', 'v*') }, 'Add recovery').sha;
 	expect((await api('/api/executions/recovery-setup/apply', { id: historicalId, head, delivery: 'direct' })).status)
 		.toBe(200);
 	expect((await api('/api/executions/recover', { id: historicalId, recovery: 'redispatch' })).status).toBe(200);
@@ -981,11 +986,20 @@ test('a frozen tag workflow waits for its managed parent and retries under the s
 	const dispatched = defined(repository.runs.find(entry => entry.inputs.beepboop_execution_id === historicalId));
 	expect(dispatched.inputs.beepboop_release_tag).toBe('v1.2.0');
 	dispatched.status = 'in_progress';
-	await begin(world, runIdentity(repository, dispatched, 'release.yml'), historicalId, 'main', configuredOperationNamed(operation));
+	await begin(
+		world,
+		runIdentity(repository, dispatched, 'release.yml'),
+		historicalId,
+		'main',
+		configuredOperationNamed(operation),
+	);
 	expect(await observed()).toMatchObject([{
-		id: historicalId, dependencies: [parent.id], refNamespace: 'heads', state: 'running', sourceSha,
+		id: historicalId,
+		dependencies: [parent.id],
+		refNamespace: 'heads',
+		state: 'running',
+		sourceSha,
 	}]);
-
 });
 
 test('an older client sending publish and a job naming another operation can register the same run', async () => {
@@ -1464,8 +1478,7 @@ test('every tag family of a workflow is observed', async () => {
 });
 
 test('each adopted tag family gets its own release starter', async () => {
-	const release = (name: string) =>
-		`\
+	const release = (name: string) => `\
 name: ${name}
 on: { push: { tags: ['${name}-v*'] } }
 jobs:
@@ -1758,11 +1771,15 @@ test('a failed observed release can install dispatch and retry the same tag from
 	const preview = await api('/api/executions/recovery-setup/preview', { id: failed.id });
 	expect([preview.status, field(preview.body, 'head'), field(preview.body, 'ready')]).toEqual([200, pushed.sha, false]);
 	const stale = await api('/api/executions/recovery-setup/apply', {
-		id: failed.id, head: failed.sourceSha, delivery: 'direct',
+		id: failed.id,
+		head: failed.sourceSha,
+		delivery: 'direct',
 	});
 	expect(stale.status).toBe(422);
 	const applied = await api('/api/executions/recovery-setup/apply', {
-		id: failed.id, head: pushed.sha, delivery: 'direct',
+		id: failed.id,
+		head: pushed.sha,
+		delivery: 'direct',
 	});
 	expect([applied.status, field(applied.body, 'delivery')]).toEqual([200, 'direct']);
 	expect(repository.runs).toHaveLength(1);
@@ -1773,10 +1790,18 @@ test('a failed observed release can install dispatch and retry the same tag from
 	await world.wait(16_000);
 	const run = defined(repository.runs.at(-1));
 	expect([run.event, run.headBranch, run.inputs.beepboop_release_tag]).toEqual([
-		'workflow_dispatch', repository.defaultBranch, 'widget-v1.2.0',
+		'workflow_dispatch',
+		repository.defaultBranch,
+		'widget-v1.2.0',
 	]);
 	run.status = 'in_progress';
-	const registered = await begin(world, runIdentity(repository, run, 'release.yml'), failed.id, 'main', configuredOperationNamed('observe-release'));
+	const registered = await begin(
+		world,
+		runIdentity(repository, run, 'release.yml'),
+		failed.id,
+		'main',
+		configuredOperationNamed('observe-release'),
+	);
 	expect(JSON.parse(registered.outputs.context ?? '').sourceSha).toBe(failed.sourceSha);
 	world.npm.publish('widget', '1.2.0');
 	run.status = 'completed';
@@ -1784,7 +1809,11 @@ test('a failed observed release can install dispatch and retry the same tag from
 	await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
 	await world.wait(16_000);
 	const done = await api('/api/executions/get', { id: failed.id });
-	expect([done.status, field(done.body, 'state'), field(done.body, 'sourceSha')]).toEqual([200, 'succeeded', failed.sourceSha]);
+	expect([done.status, field(done.body, 'state'), field(done.body, 'sourceSha')]).toEqual([
+		200,
+		'succeeded',
+		failed.sourceSha,
+	]);
 }, 60_000);
 
 test('a missing or moved tag cannot offer to edit the workflow', async () => {
@@ -1792,7 +1821,10 @@ test('a missing or moved tag cannot offer to edit the workflow', async () => {
 	repository.refs.delete('tags/widget-v1.2.0');
 	const api = bearer(world, await world.cliSession());
 	const preview = await api('/api/executions/recovery-setup/preview', { id: failed.id });
-	expect([preview.status, field(preview.body, 'error')]).toEqual([422, 'Tag widget-v1.2.0 no longer points at the original commit']);
+	expect([preview.status, field(preview.body, 'error')]).toEqual([
+		422,
+		'Tag widget-v1.2.0 no longer points at the original commit',
+	]);
 });
 
 test('a protected default branch routes recovery setup to a PR with auto-merge', async () => {
@@ -1803,30 +1835,38 @@ test('a protected default branch routes recovery setup to a PR with auto-merge',
 	repository.protectedBranches.add(repository.defaultBranch);
 	repository.allowAutoMerge = true;
 	const applied = await api('/api/executions/recovery-setup/apply', {
-		id: failed.id, head: pushed.sha, delivery: 'direct',
+		id: failed.id,
+		head: pushed.sha,
+		delivery: 'direct',
 	});
 	expect([applied.status, field(applied.body, 'delivery'), field(applied.body, 'autoMerge')]).toEqual([
-		200, 'pull-request', true,
+		200,
+		'pull-request',
+		true,
 	]);
 	expect(world.github.head(repository)).toBe(pushed.sha);
 	expect(repository.refs.get('tags/widget-v1.2.0')).toBe(failed.sourceSha);
 	expect(repository.runs).toHaveLength(1);
 	expect(repository.pulls).toHaveLength(2);
 	const retried = await api('/api/executions/recovery-setup/apply', {
-		id: failed.id, head: pushed.sha, delivery: 'pull-request',
+		id: failed.id,
+		head: pushed.sha,
+		delivery: 'pull-request',
 	});
 	expect([retried.status, field(retried.body, 'url')]).toEqual([200, field(applied.body, 'url')]);
 	expect(repository.pulls).toHaveLength(2);
 	const branch = defined(repository.pulls.at(-1)).head.ref;
 	world.github.push(repository, { 'README.md': 'User edit' }, 'Preserve user changes', branch);
 	const changed = await api('/api/executions/recovery-setup/apply', {
-		id: failed.id, head: pushed.sha, delivery: 'pull-request',
+		id: failed.id,
+		head: pushed.sha,
+		delivery: 'pull-request',
 	});
 	expect([changed.status, field(changed.body, 'error')]).toEqual([
-		422, 'Recovery branch changed; no pull request was created or updated.',
+		422,
+		'Recovery branch changed; no pull request was created or updated.',
 	]);
 	expect(repository.pulls).toHaveLength(2);
-
 });
 
 test('tag recovery updates expressions in workflow values and preserves YAML comments', () => {

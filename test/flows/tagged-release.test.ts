@@ -151,8 +151,7 @@ version = "1.0.0"
 name = "lint-core"
 version.workspace = true
 ${crateMetadata}`,
-		'crates/cli/Cargo.toml':
-			`\
+		'crates/cli/Cargo.toml': `\
 [package]
 name = "lint"
 version.workspace = true
@@ -522,11 +521,13 @@ cargo test --workspace --locked`,
 
 test('a Go module with its own released tags becomes its own stream', async () => {
 	const repository = lintRepository();
-	world.github.push(repository, { 'sdk/go.mod': `\
+	world.github.push(repository, {
+		'sdk/go.mod': `\
 module github.com/octo/lint/sdk
 
 go 1.26
-` }, 'Add the SDK');
+`,
+	}, 'Add the SDK');
 	repository.refs.set('tags/sdk/v0.3.0', world.github.head(repository));
 	const api = bearer(world, await world.cliSession());
 	const plan = await previewSetup(api, repository.name);
@@ -568,11 +569,13 @@ go 1.26
 
 test('a Go module stream whose tag names an existing stream takes the next free name', async () => {
 	const repository = lintRepository();
-	world.github.push(repository, { 'lint/go.mod': `\
+	world.github.push(repository, {
+		'lint/go.mod': `\
 module github.com/octo/lint/lint
 
 go 1.26
-` }, 'Add a module');
+`,
+	}, 'Add a module');
 	repository.refs.set('tags/lint/v0.3.0', world.github.head(repository));
 	const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name);
 	expect(plan.choices.streams.map(stream => [stream.name, stream.packages.filter(id => id.startsWith('pkg:golang/'))]))
@@ -584,11 +587,13 @@ go 1.26
 
 test('a released Go module that tracks the stream tags is proposed as a companion and changed only on request', async () => {
 	const repository = lintRepository();
-	world.github.push(repository, { 'sdk/go.mod': `\
+	world.github.push(repository, {
+		'sdk/go.mod': `\
 module github.com/octo/lint/sdk
 
 go 1.26
-` }, 'Add the SDK');
+`,
+	}, 'Add the SDK');
 	for (const tag of ['sdk/v0.3.0', 'lint-v0.3.0']) repository.refs.set(`tags/${tag}`, world.github.head(repository));
 	const api = bearer(world, await world.cliSession());
 	const sdk = 'pkg:golang/github.com/octo/lint/sdk';
@@ -1262,11 +1267,13 @@ test('an uncustomized setup PR follows the current proposal when the default bra
 	const plan = await discoverSetup(api, repository.name);
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
 	expect(applied.status).toBe(200);
-	world.github.push(repository, { 'sdk/go.mod': `\
+	world.github.push(repository, {
+		'sdk/go.mod': `\
 module github.com/octo/lint/sdk
 
 go 1.26
-` }, 'Add the SDK');
+`,
+	}, 'Add the SDK');
 	expect((await world.push(repository)).status).toBe(202);
 	await world.wait(5_000);
 	const configured = decodeSync(
@@ -1455,8 +1462,7 @@ for (const scenario of ['observed', 'unobserved', 'renamed'] as const) {
 name = "lint-engine"
 version.workspace = true
 `,
-					'crates/cli/Cargo.toml':
-						`\
+					'crates/cli/Cargo.toml': `\
 [package]
 name = "lint"
 version.workspace = true
@@ -1491,8 +1497,7 @@ lint-engine = { path = "../core", version = "1.0.0" }
 name = "lint-core"
 version.workspace = true
 `,
-						'crates/cli/Cargo.toml':
-							`\
+						'crates/cli/Cargo.toml': `\
 [package]
 name = "lint"
 version.workspace = true

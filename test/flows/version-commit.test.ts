@@ -54,8 +54,7 @@ async function configured(publishWhen: PublishWhen, lint = false) {
 			'.github/beepboop.json': taggedConfiguration(publishWhen, lint),
 			...(lint
 				? {
-					'.github/workflows/lint.yml':
-						`\
+					'.github/workflows/lint.yml': `\
 name: Lint
 on:
   workflow_dispatch:
@@ -86,11 +85,18 @@ async function squashedVersionPr(publishWhen: PublishWhen, lint = false) {
 	expect((await prepareRelease(api, request, { start: false })).prepared.status).toBe(200);
 	await world.wait(16_000);
 	const pull = one(repository.pulls, 'version PR');
-	world.github.push(repository, { 'CHANGELOG.md': `\
+	world.github.push(
+		repository,
+		{
+			'CHANGELOG.md': `\
 # 1.0.1
 
 Notes.
-` }, 'Write the release notes', pull.head.ref);
+`,
+		},
+		'Write the release notes',
+		pull.head.ref,
+	);
 	const merged = world.github.merge(repository, pull.number, 'squash');
 	return { repository, api, merged };
 }
@@ -410,8 +416,7 @@ test('a commit that GitHub cannot compare with an earlier release still gets a r
 test('a change to a reusable workflow that the release workflow calls gets its own release', async () => {
 	const { repository, api } = await configured('approved-in-beepboop');
 	const publish = world.github.file(repository, '.github/workflows/publish.yml') ?? '';
-	const build = (step: string) =>
-		`\
+	const build = (step: string) => `\
 on: workflow_call
 jobs:
   build:

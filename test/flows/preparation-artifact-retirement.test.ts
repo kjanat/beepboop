@@ -80,7 +80,13 @@ test('retirement removes only old unreferenced objects from sealed preparations'
 	expect(audit.report.retired).toBe(0);
 	expect(bucket.objects.has(obsolete)).toBe(true);
 	const { report } = await Effect.runPromise(inspectPreparationArtifacts(bucket, load, now, 30));
-	expect(report).toMatchObject({ retired: 1, retiredBytes: 1, retainedBytes: protectedKeys.length, missing: 2, unknown: 2 });
+	expect(report).toMatchObject({
+		retired: 1,
+		retiredBytes: 1,
+		retainedBytes: protectedKeys.length,
+		missing: 2,
+		unknown: 2,
+	});
 	expect([...bucket.objects.keys()].sort()).toEqual(protectedKeys.sort());
 });
 

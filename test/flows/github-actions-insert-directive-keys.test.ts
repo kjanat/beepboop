@@ -159,8 +159,7 @@ ${repeatedInsertDirectiveKeys.map(line => line.slice(2)).join('\n')}
 	const effects = workflowModels(snapshotOf({
 		'package.json': JSON.stringify({ name: 'widget', version: '1.0.0' }),
 		'actions/publish/action.yml': publishAction,
-		'.github/workflows/release.yml':
-			`\
+		'.github/workflows/release.yml': `\
 on: { push: { tags: ['v*'] } }
 jobs:
   publish:

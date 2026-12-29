@@ -11,7 +11,7 @@ const pseudoVersion = re2(
 	/^v[0-9]+\.(?:0\.0-|\d+\.\d+-(?:[^+]*\.)?0\.)\d{14}-[A-Za-z0-9]+(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/,
 );
 
-function isGoPseudoVersion(version: string): boolean {
+export function isGoPseudoVersion(version: string): boolean {
 	return pseudoVersion.test(`v${version.replace(re2(/^v/), '')}`);
 }
 
@@ -57,6 +57,11 @@ export function splitModulePath(path: string): ModulePath | undefined {
 	const [, prefix, major] = versioned;
 	if (!prefix || !major || !majorSuffix.test(`v${major}`)) return undefined;
 	return { prefix, majors: [Number(major)], suffix: `v${major}` };
+}
+/** The module of the major version before this one: `/v2` for `/v3`, and no suffix for `/v2`. */
+export function previousModulePath({ prefix, majors: [major], suffix }: ModulePath): string | undefined {
+	if (!suffix || major === undefined) return undefined;
+	return major > 2 ? `${prefix}/v${major - 1}` : prefix;
 }
 function join(...parts: string[]): string {
 	return parts.filter(Boolean).join('/');

@@ -386,36 +386,51 @@ jobs:
 	expect(integration(single).blockers).not.toContain(order);
 	const early = single
 		.replace('      - run: npm publish\n', '')
-		.replace(`\
+		.replace(
+			`\
       - uses: actions/checkout@v7
-        with: { ref:`, `\
+        with: { ref:`,
+			`\
       - run: npm publish
-$&`);
+$&`,
+		);
 	expect(integration(early).blockers).toContain(order);
 	expect(
-		integration(single.replace(`\
+		integration(single.replace(
+			`\
       - uses: actions/checkout@v7
-        with: { ref:`, `${tooling[0]}$&`)).blockers,
+        with: { ref:`,
+			`${tooling[0]}$&`,
+		)).blockers,
 	).toContain(
 		'publish.yml: move the steps between the first checkout and the checkout of the execution sourceSha after that checkout',
 	);
 	for (const setup of tooling) {
 		const prepared = single
-			.replace(`\
+			.replace(
+				`\
       - uses: actions/checkout@v7
-      - uses: ./actions/begin`, '      - uses: ./actions/begin')
-			.replace(`\
+      - uses: ./actions/begin`,
+				'      - uses: ./actions/begin',
+			)
+			.replace(
+				`\
       - uses: actions/checkout@v7
-        with: { ref:`, `${setup}$&`);
+        with: { ref:`,
+				`${setup}$&`,
+			);
 		expect(integration(prepared).blockers).not.toContain(order);
 	}
 	expect(
 		integration(
-			single.replace(`\
+			single.replace(
+				`\
       - uses: actions/checkout@v7
-      - uses: ./actions/begin`, `\
+      - uses: ./actions/begin`,
+				`\
       - run: echo start
-$&`),
+$&`,
+			),
 		)
 			.blockers,
 	).not.toContain(order);
@@ -433,8 +448,7 @@ $&`),
 });
 
 test('setup refuses to rewrite a step that repeats the insert directive key', () => {
-	const publishRefs = (inputs: readonly string[]) =>
-		`\
+	const publishRefs = (inputs: readonly string[]) => `\
 name: Publish
 run-name: \${{ inputs.beepboop_title || github.workflow }}
 on:
@@ -510,8 +524,7 @@ test('a workflow wired across jobs, or one wired job that depends on another, st
 	expect(integrated(carried).notes).toEqual([
 		'publish.yml: runs Beepboop in jobs build-package, publish; setup leaves the workflow unchanged.',
 	]);
-	const distributed =
-		`\
+	const distributed = `\
 ${base}      - uses: kjanat/beepboop/actions/publish-refs@v1
         with: { files: '["dist/index.js"]' }
 `;
@@ -535,14 +548,20 @@ ${base}      - uses: kjanat/beepboop/actions/publish-refs@v1
 	);
 	expect(integrated(bootstrapped).blockers).toEqual([]);
 	for (const setup of tooling) {
-		const before = base.replace(`\
+		const before = base.replace(
+			`\
       - uses: kjanat/beepboop/actions/begin@v1
         id: start
-`, `${setup}$&`);
+`,
+			`${setup}$&`,
+		);
 		expect(integrated(before).blockers).toEqual([]);
-		const after = base.replace(`\
+		const after = base.replace(
+			`\
       - uses: actions/checkout@v7
-        with: { ref: "\${{ fromJSON(`, `${setup}$&`);
+        with: { ref: "\${{ fromJSON(`,
+			`${setup}$&`,
+		);
 		expect(integrated(after).blockers).toEqual([]);
 	}
 	const announced = base.replace(
@@ -575,10 +594,13 @@ $&`,
 `,
 	);
 	for (const status of ['always()', 'ALWAYS( )', '${{ !cancelled() }}', "${{ always() && contains('it''s', 's') }}"]) {
-		const withStatusCheck = skippedBuild.replace('    needs: build\n', `\
+		const withStatusCheck = skippedBuild.replace(
+			'    needs: build\n',
+			`\
     needs: build
     if: ${status}
-`);
+`,
+		);
 		expect(integrated(withStatusCheck).blockers).toEqual([]);
 	}
 	const independent = skippedBuild.replace('    needs: build\n', '');
@@ -603,10 +625,13 @@ for (
 	const [label, source, blockers, options] of [
 		[
 			'another trigger',
-			base.replace('on:\n', `\
+			base.replace(
+				'on:\n',
+				`\
 on:
   push: { branches: [master] }
-`),
+`,
+			),
 			['a workflow that runs Beepboop in several jobs must run only on workflow_dispatch'],
 		],
 		[
@@ -821,9 +846,12 @@ $&`,
       - uses: ./actions/begin
         id: start
 `,
-			).replace(`\
+			).replace(
+				`\
       - uses: actions/checkout@v7
-        with: { ref: "\${{ fromJSON(`, `${tooling[0]}$&`),
+        with: { ref: "\${{ fromJSON(`,
+				`${tooling[0]}$&`,
+			),
 			['job build: move the steps between the bootstrap checkout and the planned checkout after the planned checkout'],
 		],
 		[
@@ -854,10 +882,13 @@ $&`,
 		...['if: false', 'continue-on-error: true'].map(guard =>
 			[
 				`a begin step with ${guard}`,
-				base.replace('        id: start\n', `\
+				base.replace(
+					'        id: start\n',
+					`\
         id: start
         ${guard}
-`),
+`,
+				),
 				['job build: run begin without if or continue-on-error'],
 			] as const
 		),
@@ -876,35 +907,44 @@ $&`,
 		),
 		[
 			'a publishing job with if: false',
-			base.replace('    needs: build\n', `\
+			base.replace(
+				'    needs: build\n',
+				`\
     needs: build
     if: false
-`),
+`,
+			),
 			['report a result for pkg:npm/widget from a job with a begin step'],
 		],
 		[
 			'a publishing job that needs a job with if: false',
-			base.replace(`\
+			base.replace(
+				`\
   build:
     runs-on: ubuntu-latest
-`, `\
+`,
+				`\
   build:
     if: false
     runs-on: ubuntu-latest
-`),
+`,
+			),
 			['report a result for pkg:npm/widget from a job with a begin step'],
 		],
 		[
 			'a publishing job that needs a job with if: false through another job',
 			base
-				.replace(`\
+				.replace(
+					`\
   build:
     runs-on: ubuntu-latest
-`, `\
+`,
+					`\
   build:
     if: false
     runs-on: ubuntu-latest
-`)
+`,
+				)
 				.replace(
 					`\
   publish:
@@ -927,18 +967,24 @@ $&`,
 			[
 				`a publishing job that needs a job with if: false and quotes a status function in if: ${status}`,
 				base
-					.replace(`\
+					.replace(
+						`\
   build:
     runs-on: ubuntu-latest
-`, `\
+`,
+						`\
   build:
     if: false
     runs-on: ubuntu-latest
-`)
-					.replace('    needs: build\n', `\
+`,
+					)
+					.replace(
+						'    needs: build\n',
+						`\
     needs: build
     if: ${status}
-`),
+`,
+					),
 				['report a result for pkg:npm/widget from a job with a begin step'],
 			] as const
 		),
@@ -960,9 +1006,12 @@ ${base}      - uses: kjanat/beepboop/actions/publish-refs@v1
       - uses: actions/checkout@v7
         ${guard}
         with: { ref: "\${{ fromJSON(`,
-			).replace('  publish:\n', `\
+			).replace(
+				'  publish:\n',
+				`\
       - run: npm ci && npm run build
-$&`);
+$&`,
+			);
 			const unconditional =
 				'job build: check out the begin context sourceSha in a step without if or continue-on-error';
 			return [
@@ -1142,8 +1191,7 @@ jobs:
 		{ alias: 'prepare-token' },
 		{ alias: 'stray-token' },
 	]);
-	const only =
-		`\
+	const only = `\
 jobs:
   only:
     steps:

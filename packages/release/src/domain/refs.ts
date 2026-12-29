@@ -158,6 +158,8 @@ export function releaseCommit(execution: Execution, source = execution.sourceSha
 export function releasePublicationCommit(execution: Execution, completed: Execution | undefined): string {
 	if (!completed || completed.sourceSha === execution.sourceSha) return releaseCommit(execution);
 	const policy = execution.workflow?.refs;
-	const inherited = policy?.phase === 'version' && !policy.distribution ? completed.sourceSha : releaseCommit(completed);
+	const inherited = policy?.phase === 'version' && !policy.distribution
+		? completed.sourceSha
+		: releaseCommit(completed);
 	return releaseCommit(execution, inherited);
 }

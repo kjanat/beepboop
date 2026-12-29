@@ -97,8 +97,7 @@ test('uv preparation keeps locks for transitive path consumers but not independe
 		'pyproject.toml': pythonProject('widget'),
 		'consumer/pyproject.toml': uvSource('widget', '..'),
 		'consumer/uv.lock': '',
-		'transitive/pyproject.toml':
-			`\
+		'transitive/pyproject.toml': `\
 [tool.uv.sources]
 consumer = [{ path = "../consumer", marker = "sys_platform == 'linux'" }]
 `,
@@ -134,8 +133,7 @@ test('Cargo does not infer package identity from a lock entry for an unread path
 	const input = snapshot({
 		'Cargo.toml': widgetCrate,
 		'Cargo.lock': widgetLock,
-		'example/Cargo.toml':
-			`\
+		'example/Cargo.toml': `\
 [package]
 name = "example"
 version = "0.1.0"
@@ -151,8 +149,7 @@ widget = { path = "../fixtures/widget" }
 
 test('uv follows named workspace members from a separate consumer', () => {
 	const input = snapshot({
-		'pyproject.toml':
-			`\
+		'pyproject.toml': `\
 [project]
 name = "root"
 [tool.uv.workspace]
@@ -173,8 +170,7 @@ my_widget = { workspace = true }
 
 test('uv path-linked members inherit sources relative to the workspace root unless overridden', () => {
 	const input = snapshot({
-		'pyproject.toml':
-			`\
+		'pyproject.toml': `\
 [tool.uv.workspace]
 members = ["packages/*"]
 [tool.uv.sources]
@@ -187,8 +183,7 @@ name = "lib"
 dependencies = ["my-widget>=1", "helper"]
 `,
 		'packages/widget/pyproject.toml': pythonProject('my-widget'),
-		'packages/other/pyproject.toml':
-			`\
+		'packages/other/pyproject.toml': `\
 [project]
 name = "other"
 dependencies = ["my-widget"]
@@ -258,8 +253,7 @@ dependencies = ["widget[extra] @ file://\${PROJECT_ROOT}/.."]
 [project]
 dependencies = ["widget [extra] @ file://\${PROJECT_ROOT}/.."]
 `,
-		'bridge-consumer/pyproject.toml':
-			`\
+		'bridge-consumer/pyproject.toml': `\
 [project]
 dependencies = ["bridge @ file://\${PROJECT_ROOT}/../fixtures/bridge"]
 `,
@@ -482,8 +476,7 @@ name = "my-lib"
 version = "1.0.0"
 source = { editable = "lib" }
 `;
-	const consumer =
-		`\
+	const consumer = `\
 [[package]]
 name = "app"
 version = "2.0.0"
@@ -513,8 +506,7 @@ version="1.0.0"`,
 });
 
 test('Cargo updates disambiguated local references only', () => {
-	const local =
-		`\
+	const local = `\
 version = 4
 [[package]]
 name = "widget"
@@ -564,12 +556,19 @@ test('Yarn Classic omits local workspace pins but retains external resolutions',
 		after: before.replace('1.0.0', '1.1.0'),
 	}));
 	expect(
-		planLockfileEdits(snapshot({ ...files, 'yarn.lock': source + `\
+		planLockfileEdits(
+			snapshot({
+				...files,
+				'yarn.lock': source + `\
 lib@1.0.0:
   version "1.0.0"
-` }), edits, [
-			'yarn.lock',
-		]),
+`,
+			}),
+			edits,
+			[
+				'yarn.lock',
+			],
+		),
 	).toEqual(['yarn.lock']);
 });
 
@@ -720,8 +719,7 @@ widget={path=".."}`,
 test('a consuming Cargo lock resolves inherited paths from the external crate’s own workspace', () => {
 	const files = managedBump(
 		{
-			'Cargo.toml':
-				`\
+			'Cargo.toml': `\
 [package]
 name="widget"
 version="1.0.0"
@@ -758,8 +756,7 @@ test.each(['', 'workspace=".."'])(
 members=["helper"]
 [workspace.dependencies]
 widget={path=".."}`,
-				'lib/helper/Cargo.toml':
-					`\
+				'lib/helper/Cargo.toml': `\
 [package]
 name="helper"
 version="0.1.0"

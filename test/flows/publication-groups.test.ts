@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { PublicationRow, } from '@/server/views/publications.ts';
+import type { PublicationRow } from '@/server/views/publications.ts';
 import { platformParents, publicationGroups } from '@/server/views/publications.ts';
 
 function npm(npmName: string, version = '1.0.0', outcome: PublicationRow['outcome'] = 'waiting'): PublicationRow {

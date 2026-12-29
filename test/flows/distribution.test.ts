@@ -247,7 +247,11 @@ test('distribution overlays the full reviewed tree and signs an ours ancestry co
 		expect(scenario.signatures[index]).toEqual({
 			payload: `\
 tree ${commit.tree}
-${commit.parents.map(parent => `parent ${parent}\n`).join('')}author Release Maintainer <release@example.com> 1700000000 +0000
+${
+	commit.parents.map(parent => `parent ${parent}\n`).join(
+		'',
+	)
+}author Release Maintainer <release@example.com> 1700000000 +0000
 committer Release Maintainer <release@example.com> 1700000000 +0000
 
 ${commit.message}`,

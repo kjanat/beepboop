@@ -30,9 +30,12 @@ const registries: Fetcher = async input => {
 		return new Response(null, { status: 500 });
 	}
 	if (url.host === 'proxy.golang.org') {
-		return url.pathname === '/example.com/tool/v2/@latest'
-			? Response.json({ Version: 'v2.1.0' })
-			: Response.json({ Version: 'v1.9.0' });
+		const latest = {
+			'/example.com/tool/@latest': 'v1.9.0',
+			'/example.com/tool/v2/@latest': 'v2.1.0',
+			'/example.com/tool/v3/@latest': 'v3.0.0-20261229113644-9695af1ae03f',
+		}[url.pathname];
+		return latest ? Response.json({ Version: latest }) : new Response(null, { status: 404 });
 	}
 	return new Response(null, { status: 404 });
 };
@@ -76,6 +79,23 @@ test('published lookups set the status, the version, every destination and the p
 		subject: { kind: 'package', key: 'pkg:pypi/widget-py' },
 		message: 'pypi:widget-py: HTTP 500 from https://pypi.org/pypi/widget-py/json',
 	}]);
+});
+
+test('a Go module without a release is missing, and continues from the major version before it', async () => {
+	const inventory = await Effect.runPromise(resolvePublished({
+		packages: [pkg('go', 'example.com/tool/v3')],
+		workflows: [],
+		managers: [],
+		diagnostics: [],
+		publicationOrder: [],
+	}, registries));
+	const [go] = inventory.packages;
+	expect([go?.publicationStatus, go?.published, go?.previousModule]).toEqual([
+		'missing',
+		undefined,
+		{ name: 'example.com/tool/v2', version: '2.1.0' },
+	]);
+	expect(inventory.diagnostics).toEqual([]);
 });
 
 test('repository downstream manifests report a published AUR package, a missing Scoop manifest and a failed tap lookup', async () => {

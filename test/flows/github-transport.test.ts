@@ -108,9 +108,12 @@ test('only REST reads and explicit GraphQL queries retry server failures', async
 		const [operation, expected] of [
 			[undefined, 3],
 			[
-				GraphQL.query('Read', { document: `\
+				GraphQL.query('Read', {
+					document: `\
 # Read viewer
-query Read { viewer { login } }`, result: Schema.Unknown }),
+query Read { viewer { login } }`,
+					result: Schema.Unknown,
+				}),
 				3,
 			],
 			[GraphQL.mutation('Change', { document: 'mutation Change { example }', result: Schema.Unknown }), 1],

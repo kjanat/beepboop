@@ -7,32 +7,36 @@ const second = { asset: 'dist/pkg 2.zip' };
 
 test('all structured manifests retain paths, digest, display label and optional filename', () => {
 	const expected = [first, second];
-	const csv =
-		`\
+	const csv = `\
 \uFEFFasset,sha256,displayname,name\r
 "dist/pkg,1.zip",SHA256:${digest.toUpperCase()},"Linux ""x86""",linux.zip\r
 dist/pkg 2.zip,,,\r
 `;
 	expect(parseAssetManifest(csv, 'csv')).toEqual(expected);
-	const tsv =
-		`\
+	const tsv = `\
 name\tdisplayname\tsha256\tasset
 linux.zip\t"Linux ""x86"""\t${digest}\tdist/pkg,1.zip
 \t\t\tdist/pkg 2.zip`;
 	expect(parseAssetManifest(tsv, 'tsv')).toEqual(expected);
 	expect(parseAssetManifest(JSON.stringify(expected), 'json')).toEqual(expected);
 	expect(parseAssetManifest(expected.map(item => JSON.stringify(item)).join('\r\n'), 'ndjson')).toEqual(expected);
-	expect(parseAssetManifest(`\
+	expect(parseAssetManifest(
+		`\
 dist/a,,Mac binary
-dist/b`, 'csv')).toEqual([
+dist/b`,
+		'csv',
+	)).toEqual([
 		{ asset: 'dist/a', label: 'Mac binary' },
 		{ asset: 'dist/b' },
 	]);
-	expect(parseAssetManifest(`\
+	expect(parseAssetManifest(
+		`\
 
 ${first.asset}\r
 ${second.asset}
-`, 'nl-sv')).toEqual([
+`,
+		'nl-sv',
+	)).toEqual([
 		{ asset: first.asset },
 		second,
 	]);
@@ -43,19 +47,28 @@ test('invalid records and duplicate output names fail before upload', () => {
 		const [format, source] of [
 			['csv', '"unclosed'],
 			['csv', 'a,b,c,d,e'],
-			['csv', `\
+			[
+				'csv',
+				`\
 asset,name,name
-a,b,c`],
-			['csv', `\
+a,b,c`,
+			],
+			[
+				'csv',
+				`\
 asset,sha265
-file,`],
+file,`,
+			],
 			['json', '[{"asset":"a","sha256":"bad"}]'],
 			['json', '[{"asset":"a","sha265":"bad"}]'],
 			['json', '[{"asset":"a","name":"../out"}]'],
 			['ndjson', '{"asset":"  "}'],
-			['nl-sv', `\
+			[
+				'nl-sv',
+				`\
 dist/a
-other/a`],
+other/a`,
+			],
 			['json', '[]'],
 			['tsv', '\n'],
 			['json', '{"asset":"file"}'],
@@ -69,9 +82,12 @@ other/a`],
 });
 
 test('a label column names the display label, and the deprecated displayname column still does', () => {
-	expect(parseAssetManifest(`\
+	expect(parseAssetManifest(
+		`\
 asset,label
-dist/a,Linux`, 'csv')).toEqual([{ asset: 'dist/a', label: 'Linux' }]);
+dist/a,Linux`,
+		'csv',
+	)).toEqual([{ asset: 'dist/a', label: 'Linux' }]);
 	expect(parseAssetManifest('[{"asset":"dist/a","displayname":"Linux"}]', 'json')).toEqual([
 		{ asset: 'dist/a', label: 'Linux' },
 	]);

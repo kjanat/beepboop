@@ -76,26 +76,29 @@ test('Bun leaves a peer bound to the registry for preparation', () => {
 
 test.each(
 	[
-		['pnpm-lock.yaml', `\
+		[
+			'pnpm-lock.yaml',
+			`\
 lockfileVersion: '9.0'
 importers:
   .: {}
-`],
-		['yarn.lock', `\
+`,
+		],
+		[
+			'yarn.lock',
+			`\
 __metadata:
   version: 8
 "widget@workspace:.":
   resolution: "widget@workspace:."
-`],
+`,
+		],
 	] as const,
 )('version-only releases still validate %s', (file, source) => {
 	const update = (text: string) => updateJavascriptLock(`widget/${file}`, text, [widget], {});
 	expect(update(source)).toBe(source);
-	expect(update(source + `\
-<<<<<<< HEAD
-=======
->>>>>>> branch
-`)).toBeUndefined();
+	const conflict = ['<<<<<<< HEAD', '=======', '>>>>>>> branch', ''].join('\n');
+	expect(update(source + conflict)).toBeUndefined();
 	expect(update('plain text')).toBeUndefined();
 });
 
@@ -201,13 +204,15 @@ const npmWorkspace = JSON.stringify({
 	},
 });
 
-test.each([
-	['Yarn Classic', 'yarn.lock', '# yarn lockfile v1\n'],
-	['Yarn Berry', 'yarn.lock', yarnWorkspace],
-	['pnpm', 'pnpm-lock.yaml', pnpmWorkspace],
-	['Bun', 'bun.lock', bunWorkspace],
-	['npm', 'package-lock.json', npmWorkspace],
-] as const)('%s rechecks unchanged workspace ranges on version bumps', (_, path, source) => {
+test.each(
+	[
+		['Yarn Classic', 'yarn.lock', '# yarn lockfile v1\n'],
+		['Yarn Berry', 'yarn.lock', yarnWorkspace],
+		['pnpm', 'pnpm-lock.yaml', pnpmWorkspace],
+		['Bun', 'bun.lock', bunWorkspace],
+		['npm', 'package-lock.json', npmWorkspace],
+	] as const,
+)('%s rechecks unchanged workspace ranges on version bumps', (_, path, source) => {
 	const files = { 'package.json': JSON.stringify(rangeConsumer), 'widget/package.json': widget.before };
 	expect(updateJavascriptLock(path, source, [widget], files)).toBeUndefined();
 	const patch = { ...widget, after: JSON.stringify({ ...widgetManifest, version: '1.0.1' }) };

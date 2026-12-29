@@ -29,11 +29,14 @@ async function setup(bootstrap: boolean) {
 members = ["widget", "helper"]
 `,
 		...Object.fromEntries(
-			names.map(name => [`${name}/Cargo.toml`, `\
+			names.map(name => [
+				`${name}/Cargo.toml`,
+				`\
 [package]
 name = "${name}"
 version = "1.0.0"
-`]),
+`,
+			]),
 		),
 		'.github/workflows/publish.yml': publishWorkflow,
 		'.github/beepboop.json': JSON.stringify({

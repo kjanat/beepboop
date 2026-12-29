@@ -201,12 +201,14 @@ test('an identical build before the reviewed checkout does not satisfy distribut
 test('adoption offers action refs only for action metadata at root or nested paths', async () => {
 	expect(actionReleaseOffer(snapshot({ 'README.md': 'hi' }))).toBeUndefined();
 	for (const path of ['action.yml', 'action.yaml', 'actions/tool/action.yml', 'packages/tool/action.yaml']) {
-		const source = snapshot({ [path]: `\
+		const source = snapshot({
+			[path]: `\
 name: Tool
 runs:
   using: composite
   steps: []
-` });
+`,
+		});
 		const plan = await preview(source);
 		expect(plan.actionReleaseOffer).toEqual({ manifests: [path], files: [], missing: [], commands: '' });
 		expect(plan.choices.streams.every(stream => stream.actionRelease === undefined)).toBe(true);
@@ -216,8 +218,7 @@ runs:
 
 test('JavaScript entry points resolve against their metadata folder and reject unsafe paths', () => {
 	const source = snapshot({
-		'packages/a/action.yaml':
-			`\
+		'packages/a/action.yaml': `\
 runs:
   using: node24
   main: ./bundle/start.mjs
@@ -245,16 +246,21 @@ bun run build`,
 });
 
 test('composite and Docker actions can adopt immutable patch releases and dependent major/minor refs', async () => {
-	for (const runs of [`\
+	for (const runs of [
+		`\
 using: composite
-  steps: []`, `\
+  steps: []`,
+		`\
 using: docker
-  image: Dockerfile`]) {
-		const source = snapshot({ 'action.yml': `\
+  image: Dockerfile`,
+	]) {
+		const source = snapshot({
+			'action.yml': `\
 name: Tool
 runs:
   ${runs}
-` });
+`,
+		});
 		const plan = await preview(source, {
 			streams: [{
 				name: defaultStreamName,
@@ -287,12 +293,14 @@ runs:
 });
 
 test('an action-only stream retains its selected prefix across patch, minor and major refs', async () => {
-	const source = snapshot({ 'action.yml': `\
+	const source = snapshot({
+		'action.yml': `\
 name: Tool
 runs:
   using: composite
   steps: []
-` });
+`,
+	});
 	const plan = await preview(source, {
 		streams: [{
 			name: streamName('tool'),
@@ -312,12 +320,14 @@ runs:
 });
 
 test('adopting action aliases blocks an unrelated aliases operation without replacing it', async () => {
-	const source = snapshot({ 'action.yml': `\
+	const source = snapshot({
+		'action.yml': `\
 name: Tool
 runs:
   using: composite
   steps: []
-` });
+`,
+	});
 	const choices: SetupChoices = {
 		streams: [{
 			name: defaultStreamName,
@@ -521,12 +531,14 @@ runs:
 });
 
 test('a new stream beside a configured one gets its own default prefix', async () => {
-	const source = snapshot({ 'action.yml': `\
+	const source = snapshot({
+		'action.yml': `\
 name: Tool
 runs:
   using: composite
   steps: []
-` });
+`,
+	});
 	const first = await preview(source, {
 		streams: [{
 			name: defaultStreamName,

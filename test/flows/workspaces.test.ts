@@ -49,8 +49,7 @@ async function packages(files: Record<string, string>) {
 test('Cargo workspace members under vendor are discovered, with the path dependencies Cargo adds', async () => {
 	expect(
 		await packages({
-			'Cargo.toml':
-				`\
+			'Cargo.toml': `\
 [workspace]
 members = ["crates/*", "vendor/sqlparser"]
 exclude = ["vendor/sqlparser/bench"]
@@ -61,8 +60,7 @@ version = "0.1.0"
 [workspace.dependencies]
 sqlparser = { package = "fsql-sqlparser", path = "vendor/sqlparser", version = "0.1.0" }
 `,
-			'crates/fsql/Cargo.toml':
-				`\
+			'crates/fsql/Cargo.toml': `\
 [package]
 name = "fsql"
 version.workspace = true
@@ -70,8 +68,7 @@ version.workspace = true
 [dependencies]
 sqlparser = { workspace = true }
 `,
-			'vendor/sqlparser/Cargo.toml':
-				`\
+			'vendor/sqlparser/Cargo.toml': `\
 [package]
 name = "fsql-sqlparser"
 version.workspace = true
@@ -82,8 +79,7 @@ sqlparser_derive = { path = "derive", version = "0.6.0", optional = true }
 [dev-dependencies]
 bench = { path = "bench" }
 `,
-			'vendor/sqlparser/derive/Cargo.toml':
-				`\
+			'vendor/sqlparser/derive/Cargo.toml': `\
 [package]
 name = "sqlparser_derive"
 version = "0.6.0"
@@ -146,8 +142,7 @@ packages:
 test('uv workspace members under testdata are discovered', async () => {
 	expect(
 		await packages({
-			'pyproject.toml':
-				`\
+			'pyproject.toml': `\
 [project]
 name = "root"
 version = "1.0.0"

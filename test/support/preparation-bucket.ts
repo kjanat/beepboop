@@ -24,9 +24,13 @@ export class TestPreparationBucket implements PreparationBucket, RetirementBucke
 		);
 		const limit = options?.limit ?? 1000;
 		const objects = keys.slice(0, limit).map(key => ({
-			key, uploaded: this.uploads.get(key) ?? new Date(), size: defined(this.objects.get(key)).length,
+			key,
+			uploaded: this.uploads.get(key) ?? new Date(),
+			size: defined(this.objects.get(key)).length,
 		}));
-		return keys.length > limit ? { objects, truncated: true as const, cursor: defined(objects.at(-1)).key } : { objects, truncated: false as const };
+		return keys.length > limit
+			? { objects, truncated: true as const, cursor: defined(objects.at(-1)).key }
+			: { objects, truncated: false as const };
 	}
 	async delete(key: string | string[]) {
 		for (const entry of Array.isArray(key) ? key : [key]) this.objects.delete(entry);

@@ -28,9 +28,7 @@ function verifyImage(publication: Publication, request: Fetcher = platformFetch)
 	};
 	const result = checkOutcomes(publication, url);
 	const manifest = () =>
-		fromPromise(signal =>
-			request(url, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) })
-		);
+		fromPromise(signal => request(url, { headers, signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]) }));
 	return Effect.gen(function*() {
 		let response = yield* manifest();
 		if (response.status === 401) {

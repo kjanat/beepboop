@@ -96,16 +96,14 @@ export const npmMetadata = {
 	license: 'MIT',
 	repository: 'https://github.com/octo/example',
 };
-export const crateMetadata =
-	`\
+export const crateMetadata = `\
 description = "A test crate"
 license-file = "../../LICENSE"
 repository = "https://github.com/octo/example"
 readme = "../../README.md"
 `;
 export const licenseText = 'MIT License\n';
-export const pythonMetadata =
-	`\
+export const pythonMetadata = `\
 readme = { text = "A test project", content-type = "text/plain" }
 license = "MIT"
 urls = { Repository = "https://github.com/octo/example" }

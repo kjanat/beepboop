@@ -128,9 +128,12 @@ test.each([
 	['Ship npm to jsr', true],
 	['Ship npm jsr', false],
 	['Ship to', false],
-	[`\
+	[
+		`\
 Ship n
-pm to jsr`, false],
+pm to jsr`,
+		false,
+	],
 	['Ship npm to j\u2028sr', false],
 ])('deploys matches %p against the literal text around each expression: %p', (check, expected) => {
 	const jobs = checkJobs(

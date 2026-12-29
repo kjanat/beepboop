@@ -1,5 +1,10 @@
 import { Effect } from 'effect';
-import { goDiscoverer, splitModulePath } from '@/discovery/domain/managers/go.ts';
+import {
+	goDiscoverer,
+	isGoPseudoVersion,
+	previousModulePath,
+	splitModulePath,
+} from '@/discovery/domain/managers/go.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -13,6 +18,7 @@ import {
 	latestVersion,
 	registryRequest,
 	unconfirmed,
+	unpublished,
 	verificationFailure,
 } from '@/publication/registries/verification.ts';
 
@@ -42,6 +48,7 @@ export const goManager: Adapter<'go'> = {
 	...goDiscoverer,
 	latest(pkg, request) {
 		const split = splitModulePath(pkg.name);
+		const previousPath = split && previousModulePath(split);
 		const lookup = (name: string) =>
 			latestVersion(
 				request,
@@ -49,17 +56,19 @@ export const goManager: Adapter<'go'> = {
 				body => {
 					const version = object(body).Version;
 					const module = splitModulePath(name);
+					// The proxy makes up a version from the last commit for a module without a release.
+					if (typeof version === 'string' && isGoPseudoVersion(version)) return unpublished;
 					return typeof version === 'string' && re2(/^v\d/).test(version)
 							&& module?.majors.includes(Number(version.slice(1).split('.')[0]))
 						? version
 						: undefined;
 				},
 			);
-		return Effect.all([lookup(pkg.name), split?.suffix ? lookup(split.prefix) : Effect.undefined], {
+		return Effect.all([lookup(pkg.name), previousPath ? lookup(previousPath) : Effect.undefined], {
 			concurrency: ioConcurrency,
 		}).pipe(Effect.map(([current, previous]) =>
-			previous?._tag === 'Published' && split
-				? { ...current, previousModule: { name: split.prefix, version: previous.version } }
+			previous?._tag === 'Published' && previousPath
+				? { ...current, previousModule: { name: previousPath, version: previous.version } }
 				: current
 		));
 	},

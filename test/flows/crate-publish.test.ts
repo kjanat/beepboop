@@ -10,9 +10,12 @@ eachDirectory('crate-publish-', created => {
 });
 beforeEach(() => {
 	const tool = (name: string, body: string) => {
-		writeFileSync(join(stub, name), `\
+		writeFileSync(
+			join(stub, name),
+			`\
 #!/usr/bin/env bash
-${body}`);
+${body}`,
+		);
 		chmodSync(join(stub, name), 0o755);
 	};
 	tool(

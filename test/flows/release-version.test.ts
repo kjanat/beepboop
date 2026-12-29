@@ -4,7 +4,12 @@ import { discover } from '@/discovery/domain/discover.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { fileSource, tagSource } from '@/domain/version-tags.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
-import { resolvePackageVersion, unreleasedManifestVersion } from '@/release/domain/version.ts';
+import {
+	bumpedVersion,
+	recommendedVersion,
+	resolvePackageVersion,
+	unreleasedManifestVersion,
+} from '@/release/domain/version.ts';
 
 function manifest(version = '1.2.0'): Package {
 	return {
@@ -55,6 +60,31 @@ test('mixed releases still require synchronized manifests and verified registry 
 		.toBeUndefined();
 });
 
+test('a major release moves a Go module to its new path', () => {
+	const published = { ...manifest('2.1.0'), published: '2.1.0' };
+	const moved: Package = {
+		...module(),
+		name: 'github.com/octo/widget/go/v3',
+		version: undefined,
+		published: undefined,
+		publicationStatus: 'missing',
+		previousModule: { name: 'github.com/octo/widget/go/v2', version: '2.1.0' },
+	};
+	const bumped = (packages: Package[], bump: 'minor' | 'major') =>
+		Effect.runSyncExit(resolvePackageVersion(packages, { bump }));
+	expect(bumped([published, moved], 'major')).toEqual(Exit.succeed('3.0.0'));
+	expect(bumped([moved], 'major')).toEqual(Exit.succeed('3.0.0'));
+	expect(Exit.isFailure(bumped([published, moved], 'minor'))).toBe(true);
+	expect(Effect.runSync(bumpedVersion([published, moved], { bump: 'major' }))).toBe('3.0.0');
+	expect(Effect.runSync(bumpedVersion([published, moved], { bump: 'minor' }))).toBeUndefined();
+	const prepared = (version: string) =>
+		Effect.runSync(recommendedVersion([{ ...published, version }, { ...moved, version }]));
+	expect(prepared('3.0.0')).toBe('3.0.0');
+	expect(prepared('2.2.0')).toBeUndefined();
+	const first = { ...moved, previousModule: undefined };
+	expect(Exit.isFailure(bumped([published, first], 'major'))).toBe(true);
+});
+
 const unanswered = (version: string): Package => ({
 	...manifest(version),
 	name: 'gadget',
@@ -78,9 +108,14 @@ test('answered packages already at the target still refuse it', () => {
 });
 
 test.each([
-	['table header', `\
+	[
+		'table header',
+		`\
 [workspace.package] # shared fields
-  version = "0.1.1"  # current`, '"0.1.1"', '"0.1.2"'],
+  version = "0.1.1"  # current`,
+		'"0.1.1"',
+		'"0.1.2"',
+	],
 	['dotted key', "  package . version    = '0.1.1'  # current", "'0.1.1'", '"0.1.2"'],
 ])(
 	'plans a Cargo workspace version using a %s without rewriting neighboring fields',

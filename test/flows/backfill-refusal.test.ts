@@ -39,6 +39,8 @@ test('each backfill refusal names what to change', () => {
 	expect(backfillRefusalMessage({ kind: 'operation-not-enabled-for-backfills', operation: docs })).toBe(
 		'Select an operation enabled for backfills in repository configuration',
 	);
-	expect(backfillRefusalMessage({ kind: 'workflow-off-default-branch', ref: 'refs/heads/next', defaultBranch: 'master' }))
+	expect(
+		backfillRefusalMessage({ kind: 'workflow-off-default-branch', ref: 'refs/heads/next', defaultBranch: 'master' }),
+	)
 		.toBe('Backfill workflow must run on the repository default branch');
 });

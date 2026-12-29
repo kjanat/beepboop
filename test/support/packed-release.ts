@@ -137,11 +137,13 @@ export async function packedRelease(
 	const pushed = world.github.push(repository, {
 		'.github/beepboop.json': jsonFile(configuration, '\t'),
 		'.github/workflows/prepare.yml': prepareWorkflow,
-		...(companionModule === undefined ? {} : { 'go/go.mod': `\
+		...(companionModule === undefined ? {} : {
+			'go/go.mod': `\
 module ${companionModule}
 
 go 1.26
-` }),
+`,
+		}),
 	}, 'Prepare in the workflow');
 	const checkout = materialize(filesAt(repository, pushed.sha));
 	const scratch = mkdtempSync(join(tmpdir(), 'beepboop-refs-'));
@@ -222,10 +224,14 @@ go 1.26
 			`\
 [url "${origin}"]
 \tinsteadOf = https://github.com/${repository.name}.git
-${local ? `\
+${
+	local
+		? `\
 [user]
 \tsigningkey = ${local.fingerprint}
-` : ''}`,
+`
+		: ''
+}`,
 		);
 		gitOutput(scratch, ['init', '--bare', origin]);
 		// Mirror tags already published through the fake GitHub API into its Git transport.

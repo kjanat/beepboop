@@ -98,8 +98,7 @@ test('a crate license-file must name a file that exists', () => {
 });
 
 test('cargo finds a README in the crate directory and reads inherited workspace fields', () => {
-	const shared =
-		`\
+	const shared = `\
 [workspace]
 members = ["crates/core"]
 
@@ -140,12 +139,14 @@ readme = ${readme}
 });
 
 test('an unpublished crate is never checked', () => {
-	expect(problems({ 'Cargo.toml': `\
+	expect(problems({
+		'Cargo.toml': `\
 [package]
 name = "tool"
 version = "1.0.0"
 publish = false
-` })).toEqual([]);
+`,
+	})).toEqual([]);
 });
 
 test('an npm package needs a README and a license file next to package.json and its metadata fields', () => {
@@ -178,10 +179,13 @@ ${fields}`,
 	expect(problems(project(`${pythonMetadata}license-files = ["legal/*.txt"]\n`, { 'legal/MIT.txt': licenseText })))
 		.toEqual([]);
 	expect(problems(project(pythonMetadata, { 'LICENSES/MIT.txt': licenseText }))).toEqual([]);
-	expect(problems(project(`\
+	expect(problems(
+		project(`\
 readme = "README.md"
 license = { file = "TERMS" }
-`), ['README.md', 'TERMS']))
+`),
+		['README.md', 'TERMS'],
+	))
 		.toEqual(['lint-py (pyproject.toml) lacks urls']);
 	expect(problems(project(`\
 readme = "README.md"
