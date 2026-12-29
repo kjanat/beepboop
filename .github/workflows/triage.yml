@@ -13,7 +13,8 @@ on:
 
 concurrency:
   group: triage-${{ github.repository }}-${{ github.event.issue.number || github.event.pull_request.number || inputs.target }}
-  cancel-in-progress: true
+  # A cancelled run shows as a failed check on the pull request.
+  cancel-in-progress: false
 permissions: {}
 
 jobs:
