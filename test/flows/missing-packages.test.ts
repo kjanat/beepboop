@@ -3,11 +3,13 @@ import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import type { Api } from '@root/test/support/http.ts';
 import { bearer } from '@root/test/support/http.ts';
+import { buildThenRelease, finish, lastRun, releaseSet } from '@root/test/support/release-sets.ts';
 import { approveRelease, only, releaseExecutions } from '@root/test/support/releases.ts';
 import {
 	editableConfiguration,
 	npmManifest,
 	passChecks,
+	publishWorkflow,
 	runWorkflow,
 	widget,
 } from '@root/test/support/repositories.ts';
@@ -56,17 +58,18 @@ async function releaseWithoutReport() {
 	return { api, repository };
 }
 
-async function repositoryWithTwoWorkflows() {
+async function repositoryWithTwoWorkflows(otherWorkflows = {}) {
 	const repository = widget(world.github);
 	world.npm.publish('widget', '1.0.0');
 	const configuration = editableConfiguration();
 	const { main } = configuration.streams;
 	main.release.workflow.publications = [];
 	Object.assign(main, {
-		workflows: { npm: { file: 'npm.yml', mode: 'observe', publications: ['pkg:npm/widget'] } },
+		workflows: { npm: { file: 'npm.yml', mode: 'observe', publications: ['pkg:npm/widget'] }, ...otherWorkflows },
 	});
 	world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify(configuration),
+		'.github/workflows/repair.yml': publishWorkflow.replace('operation: release', 'operation: repair'),
 		'.github/workflows/npm.yml': `name: npm\n${runWorkflow('{ push: { branches: [master] } }', 'npm publish')}`,
 	}, 'Publish in a second workflow');
 	const api = bearer(world, await world.cliSession());
@@ -74,13 +77,13 @@ async function repositoryWithTwoWorkflows() {
 	return { api, repository };
 }
 
-async function versionCommit() {
-	const { api, repository } = await repositoryWithTwoWorkflows();
+async function versionCommit(otherWorkflows = {}) {
+	const { api, repository } = await repositoryWithTwoWorkflows(otherWorkflows);
 	return { api, repository, sha: await pushVersion(repository) };
 }
 
-async function releasedWidget() {
-	const { api, repository, sha } = await versionCommit();
+async function releasedWidget(otherWorkflows = {}) {
+	const { api, repository, sha } = await versionCommit(otherWorkflows);
 	await release(api, repository, sha);
 	expect(await only(api, 'release')).toMatchObject({ state: 'succeeded', version: '1.1.0' });
 	return { api, repository, sha };
@@ -220,4 +223,46 @@ test('a release workflow that publishes but reports nothing also waits for npm',
 	world.npm.publish('widget', '1.1.0');
 	await world.wait(2 * minute);
 	expect(await only(api, 'release')).toMatchObject({ state: 'succeeded' });
+});
+
+test('npm answers with a version that it did not accept: the release is listed', async () => {
+	const { repository } = await releasedWidget();
+	const rejected = { name: 'widget', version: '1.1.0', dist: { integrity: '' } };
+	world.network.serve('registry.npmjs.org', () => Response.json(rejected));
+	await world.wait(125 * minute);
+	expect(await listed(repository)).toEqual([[
+		'release',
+		'widget 1.1.0 is on npm, but it was withdrawn or is not the package that was built.',
+	]]);
+});
+
+test('a backfill for the same package does not count as its publisher', async () => {
+	const { api } = await releasedWidget({
+		repair: {
+			file: 'repair.yml',
+			mode: 'dispatch',
+			backfill: true,
+			ref: 'refs/heads/master',
+			publications: ['pkg:npm/widget'],
+		},
+	});
+	expect(await releasePackages(api)).toEqual([{ name: 'widget', version: '1.1.0', outcome: 'pending' }]);
+});
+
+test('Beepboop also asks npm for the packages of a release set', async () => {
+	world.runReleaseWorkflows();
+	const { repository, idle, stored, approve } = await releaseSet(world, buildThenRelease, undefined, true);
+	await world.wait(1_000);
+	await idle();
+	await finish(world, repository, lastRun(repository, 'build.yml'), 'success');
+	await idle();
+	await approve('release');
+	await world.wait(1_000);
+	await idle();
+	await finish(world, repository, lastRun(repository, 'publish.yml'), 'success');
+	await idle();
+	expect(await stored('release')).toMatchObject({ state: 'succeeded', awaited: [{ outcome: 'pending' }] });
+	world.npm.publish('widget', '1.1.0');
+	await world.wait(2 * minute);
+	expect(await stored('release')).toMatchObject({ awaited: [{ outcome: 'succeeded' }] });
 });

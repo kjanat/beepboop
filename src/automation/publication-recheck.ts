@@ -27,8 +27,9 @@ import { Executions } from '@/release/services/coordinator/executions.ts';
 const longestWait = 86_400_000;
 
 export function unresolved(execution: Execution, now: number): boolean {
-	const awaited = execution.state === 'succeeded' && missingOnRegistry(execution).length > 0;
-	if (awaited) return now - endedAt(execution) <= longestWait;
+	if (execution.state === 'succeeded' && missingOnRegistry(execution).some(recheckable)) {
+		return now - endedAt(execution) <= longestWait;
+	}
 	return (execution.state === 'succeeded' || Boolean(execution.releaseCancelledBy) || recoverable(execution))
 		&& execution.publications.some(recheckable);
 }
