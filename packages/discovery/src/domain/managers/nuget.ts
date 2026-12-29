@@ -18,7 +18,7 @@ import type { VersionSource } from '@/domain/version-tags.ts';
 import { fileSource } from '@/domain/version-tags.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
-export const nugetPackageIdPattern = re2(/^\w+(?:[_.-]\w+)*$/);
+export const nugetPackageIdPattern = re2(/^\w+(?:[.-]\w+)*$/);
 const projectFile = re2(/\.(?:cs|fs|vb)proj$/);
 const versionCarrier = re2(/\.(?:csproj|fsproj|vbproj|props|targets)$/);
 const splitVersion = 'VersionPrefix-VersionSuffix';
