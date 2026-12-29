@@ -4,7 +4,12 @@ import { discover } from '@/discovery/domain/discover.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { fileSource, tagSource } from '@/domain/version-tags.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
-import { bumpedVersion, resolvePackageVersion, unreleasedManifestVersion } from '@/release/domain/version.ts';
+import {
+	bumpedVersion,
+	recommendedVersion,
+	resolvePackageVersion,
+	unreleasedManifestVersion,
+} from '@/release/domain/version.ts';
 
 function manifest(version = '1.2.0'): Package {
 	return {
@@ -72,6 +77,10 @@ test('a major release moves a Go module to its new path', () => {
 	expect(Exit.isFailure(bumped([published, moved], 'minor'))).toBe(true);
 	expect(Effect.runSync(bumpedVersion([published, moved], { bump: 'major' }))).toBe('3.0.0');
 	expect(Effect.runSync(bumpedVersion([published, moved], { bump: 'minor' }))).toBeUndefined();
+	const prepared = (version: string) =>
+		Effect.runSync(recommendedVersion([{ ...published, version }, { ...moved, version }]));
+	expect(prepared('3.0.0')).toBe('3.0.0');
+	expect(prepared('2.2.0')).toBeUndefined();
 	const first = { ...moved, previousModule: undefined };
 	expect(Exit.isFailure(bumped([published, first], 'major'))).toBe(true);
 });

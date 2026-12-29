@@ -86,6 +86,7 @@ export function bumpedVersion(packages: Package[], request: VersionRequest): Eff
 }
 
 export function recommendedVersion(packages: Package[]): Effect.Effect<string | undefined> {
+	const bumped = bumpedVersion(packages, { bump: 'patch' });
 	const manifests = unique(packages.map(pkg => pkg.version));
 	const [manifest] = manifests;
 	const released = unique(packages.map(releasedVersion));
@@ -93,9 +94,9 @@ export function recommendedVersion(packages: Package[]): Effect.Effect<string | 
 		manifests.length === 1 && manifest !== undefined
 		&& released.every(version => compareVersions(manifest, version) > 0)
 	) {
-		return Effect.succeed(manifest);
+		return matchingModulePaths(packages, manifest).pipe(Effect.catch(() => bumped));
 	}
-	return bumpedVersion(packages, { bump: 'patch' });
+	return bumped;
 }
 
 export function unreleasedManifestVersion(packages: Package[]): string | undefined {
