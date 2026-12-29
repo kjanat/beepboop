@@ -709,13 +709,15 @@ test('a package the registry cannot answer for gets no release and a repository 
 		]]);
 });
 
-async function uncheckedBesideGadget() {
+async function besideGadget(
+	module: { packages: string[]; files: Record<string, string> } = { packages: [], files: {} },
+) {
 	const { repository, configuration } = await delegated(['widget', 'gadget'], { widget: '1.2.3', gadget: '1.0.0' });
 	const file = decodeSync(looseStruct({ streams: streamRecord }), JSON.parse(JSON.stringify(configuration)));
 	const widgetId = 'pkg:npm/widget';
 	const gadgetId = 'pkg:npm/gadget';
 	file.streams.main = withMain(file, {
-		packages: [widgetId],
+		packages: [widgetId, ...module.packages],
 		mustPublish: [widgetId],
 		release: {
 			...configuration.streams.main.release,
@@ -731,11 +733,22 @@ async function uncheckedBesideGadget() {
 		},
 	});
 	const head = world.github.push(repository, {
-		'.github/beepboop.json': JSON.stringify(file),
+		'.github/beepboop.json': JSON.stringify({
+			...file,
+			...(module.packages.length ? { managers: ['npm', 'go', 'workflow'] } : {}),
+		}),
 		'.github/workflows/gadget.yml': publishWorkflow.replace('stream: main', 'stream: gadget'),
 		'packages/gadget/package.json': JSON.stringify({ name: 'gadget', version: '1.1.0' }),
+		...module.files,
 	}, 'Split gadget into its own stream');
 	passChecks(repository, head.sha);
+	if (module.packages.length) {
+		world.network.serve('proxy.golang.org', () => new Response(null, { status: 404 }));
+	}
+	return repository;
+}
+async function uncheckedBesideGadget() {
+	const repository = await besideGadget();
 	world.network.serve('registry.npmjs.org', request =>
 		new URL(request.url).pathname === '/widget'
 			? new Response(null, { status: 503 })
@@ -764,6 +777,38 @@ test('a registry warning survives a later stream that fails', async () => {
 		message:
 			'Beepboop starts no release of stream main until its registries answer for pkg:npm/widget. The next push or discovery asks again.',
 	});
+});
+
+const moduleOnItsNextPath = (version: string) => ({
+	packages: ['pkg:golang/github.com/octo/widget/go/v3'],
+	files: {
+		'go/go.mod': 'module github.com/octo/widget/go/v3\n',
+		'package.json': npmManifest('widget', version),
+	},
+});
+
+test('a version that no longer fits a module path stops the release of its own stream only', async () => {
+	const repository = await besideGadget(moduleOnItsNextPath('1.2.4'));
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(1_000);
+	expect((await releaseExecutions()).map(({ stream, version }) => [stream, version])).toEqual([['gadget', '1.1.0']]);
+	const discovered = await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	expect(discovered.findings).toContainEqual({
+		code: 'module-path-mismatch',
+		severity: 'warning',
+		subject: { kind: 'stream', name: 'main' },
+		message:
+			'Beepboop starts no release of stream main, because 1.2.4 does not match the major version in the module path of pkg:golang/github.com/octo/widget/go/v3.',
+	});
+});
+
+test('a module that waits on its next path for a major release gives no warning', async () => {
+	const repository = await besideGadget(moduleOnItsNextPath('1.2.3'));
+	expect((await world.push(repository)).status).toBe(202);
+	await world.wait(1_000);
+	expect((await releaseExecutions()).map(({ stream, version }) => [stream, version])).toEqual([['gadget', '1.1.0']]);
+	const discovered = await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	expect((discovered.findings ?? []).map(finding => finding.code)).not.toContain('module-path-mismatch');
 });
 
 test('the warnings of a slow discovery never replace a newer discovery', async () => {

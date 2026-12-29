@@ -78,3 +78,19 @@ export function registriesHaveNotAnsweredDiagnostic(streamName: StreamName, pack
 		}. The next push or discovery asks again.`,
 	};
 }
+
+export function modulePathMismatchDiagnostic(
+	streamName: StreamName,
+	version: string,
+	packageIds: readonly string[],
+): Diagnostic {
+	return {
+		code: 'module-path-mismatch',
+		severity: 'warning',
+		subject: { kind: 'stream', name: streamName },
+		message:
+			`Beepboop starts no release of stream ${streamName}, because ${version} does not match the major version in the module path of ${
+				packageIds.join(', ')
+			}.`,
+	};
+}

@@ -46,6 +46,7 @@ import { planRelease } from '@/release/domain/planning/managers.ts';
 import {
 	dependentOperationsUncheckedDiagnostic,
 	dependentPublicationsUncheckedDiagnostic,
+	modulePathMismatchDiagnostic,
 	preparedCommitHasARetiredReleaseExecution,
 	registriesHaveNotAnsweredDiagnostic,
 	releaseExecutionApprovedByThePush,
@@ -54,6 +55,7 @@ import {
 } from '@/release/domain/planning/push-release-start-rules.ts';
 import { conflictMessage, streamModuleTagPrefixes, tagConflicts } from '@/release/domain/refs.ts';
 import {
+	fitsModulePath,
 	manifestProblems,
 	releasedVersion,
 	releasePaths,
@@ -391,6 +393,15 @@ export class PushReleaseStarts {
 				// Enqueue rechecks the stop under the lock in case cancellation races discovery.
 				const direct = stream.prepare.versionLands === 'via-direct-commit';
 				if (yield* this.ports.releaseStopped(repository.id, name, version, direct ? repository.sha : undefined)) {
+					continue;
+				}
+				const fitting = packages.filter(pkg => fitsModulePath(pkg, version));
+				if (fitting.length < packages.length) {
+					// A module on its next major path waits for that release while the others stay at this one.
+					if (!fitting.length || fitting.some(pkg => releasedVersion(pkg) !== version)) {
+						const others = packages.filter(pkg => !fitting.includes(pkg));
+						tagged.push(modulePathMismatchDiagnostic(name, version, others.map(packageId)));
+					}
 					continue;
 				}
 				const { started, merge, held, snapshot } = yield* this.releaseSource(

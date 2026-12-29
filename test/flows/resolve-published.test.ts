@@ -33,8 +33,10 @@ const registries: Fetcher = async input => {
 		const latest = {
 			'/example.com/tool/@latest': 'v1.9.0',
 			'/example.com/tool/v2/@latest': 'v2.1.0',
+			'/example.com/down/v3/@latest': 'v3.0.0-20261229113644-9695af1ae03f',
 			'/example.com/tool/v3/@latest': 'v3.0.0-20261229113644-9695af1ae03f',
 		}[url.pathname];
+		if (url.pathname === '/example.com/down/v2/@latest') return new Response(null, { status: 503 });
 		return latest ? Response.json({ Version: latest }) : new Response(null, { status: 404 });
 	}
 	return new Response(null, { status: 404 });
@@ -132,5 +134,22 @@ test('repository downstream manifests report a published AUR package, a missing 
 		code: 'lookup-failed',
 		severity: 'warning',
 		message: '.goreleaser.yaml: HTTP 500 from https://raw.githubusercontent.com/octo/homebrew-tap/HEAD/Casks/widget.rb',
+	}]);
+});
+
+test('a failed lookup of the module before it is a failure, and no first release', async () => {
+	const inventory = await Effect.runPromise(resolvePublished({
+		packages: [pkg('go', 'example.com/down/v3')],
+		workflows: [],
+		managers: [],
+		diagnostics: [],
+		publicationOrder: [],
+	}, registries));
+	expect(inventory.packages[0]?.publicationStatus).toBe('failed');
+	expect(inventory.diagnostics).toEqual([{
+		code: 'lookup-failed',
+		severity: 'warning',
+		subject: { kind: 'package', key: 'pkg:golang/example.com/down/v3' },
+		message: 'go:example.com/down/v3: HTTP 503 from https://proxy.golang.org/example.com/down/v2/@latest',
 	}]);
 });

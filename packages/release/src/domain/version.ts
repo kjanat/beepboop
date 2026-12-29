@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import { splitModulePath } from '@/discovery/domain/managers/go.ts';
 import { operations } from '@/domain/configuration/schema.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
-import { matchesPackage } from '@/domain/package-identity.ts';
+import { matchesPackage, packageId } from '@/domain/package-identity.ts';
 import { blocking } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -26,11 +26,13 @@ function bumpBase(pkg: Package): string | undefined {
 }
 
 /** Go refuses a version whose major is not the one in the module path. */
-function matchingModulePaths(packages: Package[], version: string): Effect.Effect<string, DomainError> {
+export function fitsModulePath(pkg: Package, version: string): boolean {
 	const major = Number(version.split('.')[0]);
-	const mismatch = packages.find(pkg =>
-		pkg.manager === 'go' && splitModulePath(pkg.name)?.majors.includes(major) === false
-	);
+	return pkg.manager !== 'go' || splitModulePath(pkg.name)?.majors.includes(major) !== false;
+}
+
+function matchingModulePaths(packages: Package[], version: string): Effect.Effect<string, DomainError> {
+	const mismatch = packages.find(pkg => !fitsModulePath(pkg, version));
 	return mismatch
 		? precondition(`${version} does not match the major version in the module path ${mismatch.name}`)
 		: Effect.succeed(version);
@@ -40,23 +42,33 @@ function unique(values: (string | undefined)[]): string[] {
 	return distinct(values.flatMap(value => value === undefined ? [] : [value]));
 }
 
+/** The one version that every package of a bump continues from. */
+function sharedBumpBase(packages: Package[]): Effect.Effect<string, DomainError> {
+	const baseless = packages.filter(pkg => bumpBase(pkg) === undefined);
+	const unanswered = baseless.filter(pkg => pkg.publicationStatus === 'failed');
+	if (unanswered.length) {
+		return precondition(
+			`The registry did not answer for ${
+				unanswered.map(packageId).join(', ')
+			}. Try again, or select an explicit version`,
+		);
+	}
+	if (baseless.length) return precondition('Select an explicit version for the first release');
+	const [base, ...others] = unique(packages.map(bumpBase));
+	return base === undefined || others.length
+		? precondition('Select a synchronized version group or supply an explicit version')
+		: Effect.succeed(base);
+}
+
 /** Resolve the shared release target from publication state, independently of file editing. */
 export function resolvePackageVersion(
 	packages: Package[],
 	request: VersionRequest,
 ): Effect.Effect<string, DomainError> {
 	return Effect.gen(function*() {
-		const current = unique(packages.map(bumpBase));
-		if (!('version' in request) && packages.some(pkg => bumpBase(pkg) === undefined)) {
-			return yield* precondition('Select an explicit version for the first release');
-		}
-		if (!('version' in request) && current.length !== 1) {
-			return yield* precondition('Select a synchronized version group or supply an explicit version');
-		}
-		const [first] = current;
-		const version = 'version' in request ? request.version : first === undefined
-			? yield* precondition('Select an explicit version for the first release')
-			: yield* nextVersion(first, request);
+		const version = 'version' in request
+			? request.version
+			: yield* nextVersion(yield* sharedBumpBase(packages), request);
 		yield* matchingModulePaths(packages, version);
 		const answered = packages.filter(pkg => pkg.publicationStatus !== 'failed');
 		const completing = answered.length < packages.length || answered.some(pkg => releasedVersion(pkg) !== version);
@@ -70,23 +82,22 @@ export function resolvePackageVersion(
 	});
 }
 
-export function currentRelease(packages: Package[]): string | undefined {
-	const released = unique(packages.map(bumpBase));
-	return released.length === 1 ? released[0] : undefined;
-}
-
+/** The version a bump gives, or nothing where {@link resolvePackageVersion} refuses the bump. */
 export function bumpedVersion(packages: Package[], request: VersionRequest): Effect.Effect<string | undefined> {
-	const current = currentRelease(packages);
-	return current === undefined
-		? Effect.undefined
-		: nextVersion(current, request).pipe(
-			Effect.flatMap(version => matchingModulePaths(packages, version)),
-			Effect.orElseSucceed(() => undefined),
-		);
+	return sharedBumpBase(packages).pipe(
+		Effect.flatMap(base => nextVersion(base, request)),
+		Effect.flatMap(version => matchingModulePaths(packages, version)),
+		Effect.orElseSucceed(() => undefined),
+	);
 }
 
+/** An explicit version to propose. A package without a release joins the version of the others. */
 export function recommendedVersion(packages: Package[]): Effect.Effect<string | undefined> {
-	const bumped = bumpedVersion(packages, { bump: 'patch' });
+	const bumped = bumpedVersion(packages.filter(pkg => bumpBase(pkg) !== undefined), { bump: 'patch' }).pipe(
+		Effect.map(version =>
+			version !== undefined && packages.every(pkg => fitsModulePath(pkg, version)) ? version : undefined
+		),
+	);
 	const manifests = unique(packages.map(pkg => pkg.version));
 	const [manifest] = manifests;
 	const released = unique(packages.map(releasedVersion));

@@ -31,6 +31,7 @@ export const diagnosticCodes = [
 	'unconfigured',
 	'version-tagged',
 	'release-unchecked',
+	'module-path-mismatch',
 	'dependents-unchecked',
 	'companion-module',
 	'package-tag',

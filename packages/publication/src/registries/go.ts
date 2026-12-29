@@ -66,11 +66,14 @@ export const goManager: Adapter<'go'> = {
 			);
 		return Effect.all([lookup(pkg.name), previousPath ? lookup(previousPath) : Effect.undefined], {
 			concurrency: ioConcurrency,
-		}).pipe(Effect.map(([current, previous]) =>
-			previous?._tag === 'Published' && previousPath
+		}).pipe(Effect.map(([current, previous]) => {
+			// Without a release of its own, the module continues from the one before it. So a lookup of
+			// that one which failed is a failure of this one, and no first release.
+			if (current._tag === 'Missing' && previous?._tag === 'LookupFailed') return previous;
+			return previous?._tag === 'Published' && previousPath
 				? { ...current, previousModule: { name: previousPath, version: previous.version } }
-				: current
-		));
+				: current;
+		}));
 	},
 	verifyPublication: verifyModule,
 };
