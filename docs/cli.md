@@ -449,7 +449,8 @@ A workflow choice has these fields:
   An existing workflow with push or tag triggers needs `replace-with-dispatch`,
   and when it has several jobs you first move the release job into its own
   workflow.
-- `commands`, the Bash commands for the generated step.
+- `commands`, the Bash commands for the generated step: one string, or a list of
+  strings that run in order. Setup writes a list back as a list.
 - `publicationSteps`, which maps PURLs to the IDs of the steps that publish
   them. A workflow that already reports through Beepboop needs no new mappings.
 - `credentials`, which maps environment variable names to secret aliases for

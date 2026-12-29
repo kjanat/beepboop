@@ -8,6 +8,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { releaseStarts } from '@/domain/release-start.ts';
 import { publishWhenSchema, versionLandingSchema, versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
+import { commandsInput } from '@/domain/workflow-setup.ts';
 import { decodeWith } from '@/kernel/schema/decode.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord } from '@/kernel/schema/structs.ts';
@@ -33,6 +34,7 @@ const workflowBindingAsWritten = looseStruct({
 	publications: Schema.optional(textList),
 	inputs: Schema.optional(mutableRecord(Schema.String, Schema.Union([Schema.String, Schema.Boolean, Schema.Finite]))),
 	refs: Schema.optional(workflowBindingRefsAsWritten),
+	setup: Schema.optional(looseStruct({ commands: Schema.optional(commandsInput) })),
 });
 const prepareStageAsWritten = looseStruct({
 	strategy: Schema.optional(Schema.Literals(['managed', 'workflow'])),

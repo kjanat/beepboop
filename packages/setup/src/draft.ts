@@ -53,6 +53,7 @@ import { versionsInFiles } from '@/domain/version-tags.ts';
 import { operationInput } from '@/domain/workflow-inputs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import type { WorkflowSetupInput } from '@/domain/workflow-setup.ts';
+import { commandsAsWritten } from '@/domain/workflow-setup.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
@@ -607,7 +608,7 @@ function drafted(
 					publications: entry.publications,
 					needs: entry.needs,
 					...(entry.needsJobs ? { needsJobs: entry.needsJobs } : {}),
-					setup: workflowInput(generator),
+					setup: workflowInput(generator, previous?.setup),
 				};
 				if (!entry.needsJobs) delete operation.needsJobs;
 				bindings[entry.name] = operation;
@@ -667,7 +668,7 @@ function drafted(
 				const inherited = resolved?.streams[selection.name]?.[operation].workflow;
 				const binding: WorkflowBindingAsWrittenInRepository = {
 					...previousBinding,
-					setup: workflowInput(workflow),
+					setup: workflowInput(workflow, previousBinding?.setup),
 					file: workflow.file,
 					ref: previousBinding?.ref ?? inherited?.ref ?? snapshot.repository.defaultBranch,
 					...(operation === releaseOperation
@@ -1032,12 +1033,15 @@ function drafted(
 	});
 }
 /** The repository configuration keeps each generated workflow's setup input next to its binding. */
-export function workflowInput(workflow: SetupWorkflow): WorkflowSetupInput {
+export function workflowInput(
+	workflow: SetupWorkflow,
+	written?: WorkflowBindingAsWrittenInRepository['setup'],
+): WorkflowSetupInput {
 	const { file: _file, existingTriggers, commands, publicationSteps, job, credentials, tagPrefix, binaries } = workflow;
 	return {
 		...(job === undefined ? {} : { job }),
 		...(existingTriggers === defaultExistingTriggers ? {} : { existingTriggers }),
-		...(commands ? { commands } : {}),
+		...(commands ? { commands: commandsAsWritten(commands, written?.commands) } : {}),
 		...(Object.keys(publicationSteps).length ? { publicationSteps } : {}),
 		...(credentials === undefined ? {} : { credentials }),
 		...(tagPrefix === undefined ? {} : { tagPrefix }),

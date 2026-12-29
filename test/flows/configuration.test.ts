@@ -543,6 +543,15 @@ test('workflow setup rejects unknown keys before normalization in runtime and pu
 		publicationSteps: {},
 		existingTriggers: 'replace-with-dispatch',
 	});
+	expect(decodeSync(workflowSetup, { commands: ['npm ci', 'npm publish'] })).toEqual(
+		decodeSync(workflowSetup, { commands: 'npm ci\nnpm publish' }),
+	);
+	const listed = (commands: unknown) => ({
+		streams: { main: { release: { workflow: { file: 'publish.yml', setup: { commands } } } } },
+	});
+	expect(published.validate(listed(['npm ci', 'npm publish'])).errors).toEqual([]);
+	expect(published.validate(listed(['npm ci', 1])).valid).toBe(false);
+	expect(safeDecode(configurationSchema, listed(['npm ci', 1])).success).toBe(false);
 	expect(decodeSync(workflowSetup, {})).toEqual({
 		commands: '',
 		publicationSteps: {},
