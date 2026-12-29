@@ -140,9 +140,11 @@ export function overduePublications(
 function missingReason({ manager, name, version, outcome }: Publication) {
 	const primary = managerSpec(manager).destinations?.primary;
 	const registry = primary ? destinationLabels[primary] : manager;
-	return outcome === 'uncertain'
-		? `Beepboop could not check whether ${name} ${version} is on ${registry}.`
-		: `${name} ${version} is not on ${registry}.`;
+	if (outcome === 'uncertain') return `Beepboop could not check whether ${name} ${version} is on ${registry}.`;
+	if (outcome === 'failed') {
+		return `${name} ${version} is on ${registry}, but it was withdrawn or is not the package that was built.`;
+	}
+	return `${name} ${version} is not on ${registry}.`;
 }
 
 const awaitedOutcomes: readonly string[] = ['waiting', 'pending', 'rate-limited'];

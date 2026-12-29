@@ -230,7 +230,10 @@ test('npm answers with a version that it did not accept: the release is listed',
 	const rejected = { name: 'widget', version: '1.1.0', dist: { integrity: '' } };
 	world.network.serve('registry.npmjs.org', () => Response.json(rejected));
 	await world.wait(125 * minute);
-	expect(await listed(repository)).toEqual([['release', notOnNpm]]);
+	expect(await listed(repository)).toEqual([[
+		'release',
+		'widget 1.1.0 is on npm, but it was withdrawn or is not the package that was built.',
+	]]);
 });
 
 test('a backfill for the same package does not count as its publisher', async () => {
