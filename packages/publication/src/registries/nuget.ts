@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect';
-import { normalizedNugetVersion, nugetDiscoverer, nugetPackageIdPattern } from '@/discovery/domain/managers/nuget.ts';
+import { nugetDiscoverer, nugetPackageIdPattern } from '@/discovery/domain/managers/nuget.ts';
+import { normalizedNugetVersion } from '@/discovery/domain/managers/nuget-version.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import { compareVersions, isPrerelease } from '@/domain/semver.ts';
 import { ResponseReadError, responseJson } from '@/kernel/http/body.ts';

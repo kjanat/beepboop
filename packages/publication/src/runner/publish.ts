@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { Scope } from 'effect';
 import { Data, Effect, Schema } from 'effect';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
-import { normalizedNugetVersion } from '@/discovery/domain/managers/nuget.ts';
+import { normalizedNugetVersion } from '@/discovery/domain/managers/nuget-version.ts';
 import type { LedgerEntry, LedgerManager, LedgerPackage } from '@/domain/publication-ledger-protocol.ts';
 import {
 	claimStep,
