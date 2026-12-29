@@ -119,6 +119,13 @@ function setProperties(group: XmlElement, file: string, properties: Properties):
 		else properties.skip(property);
 	}
 }
+/** Only a build can tell which branch of a `Choose` counts. */
+function skipProperties(parent: XmlElement, properties: Properties): void {
+	for (const element of elements(parent)) {
+		if (element.name === 'PropertyGroup') { for (const property of elements(element)) properties.skip(property); }
+		else skipProperties(element, properties);
+	}
+}
 export function ownProperties(project: XmlElement, file: string): Properties {
 	const properties = new Properties(file);
 	for (const group of elements(project, 'PropertyGroup')) setProperties(group, file, properties);
@@ -136,30 +143,37 @@ function closest(files: Readonly<Record<string, string>>, directory: string, nam
 		if (!current) return undefined;
 	}
 }
-function imported(
-	files: Readonly<Record<string, string>>,
-	file: string,
-	element: XmlElement,
-	properties: Properties,
-): string | undefined {
-	const { Project: reference = '', Condition: condition = '' } = element.attributes;
-	const present = (text: string): string | undefined => {
-		const above = re2(/^\$\(\[MSBuild\]::GetPathOfFileAbove\('?([\w.-]+)'?/i).exec(text)?.[1];
-		const directory = parentDirectory(file);
-		const path = above === undefined
-			? properties.path(text, file)
-			: directory
-			? closest(files, parentDirectory(directory), above)
-			: undefined;
-		return path !== undefined && files[path] !== undefined ? path : undefined;
-	};
-	const tested = re2(/\)\s*(?:and|or)\b/i).test(condition)
+type Files = Readonly<Record<string, string>>;
+/** The repository path of an imported file, when the file is there. */
+function present(files: Files, file: string, reference: string, properties: Properties): string | undefined {
+	const above = re2(/^\$\(\[MSBuild\]::GetPathOfFileAbove\('?([\w.-]+)'?/i).exec(reference)?.[1];
+	const directory = parentDirectory(file);
+	const path = above === undefined
+		? properties.path(reference, file)
+		: directory
+		? closest(files, parentDirectory(directory), above)
+		: undefined;
+	return path !== undefined && files[path] !== undefined ? path : undefined;
+}
+/** The file that `Exists(...)` tests, when that is the whole condition. */
+function testedFile({ attributes: { Condition: condition = '' } }: XmlElement): string | undefined {
+	return re2(/\)\s*(?:and|or)\b/i).test(condition)
 		? undefined
 		: re2(/^\s*Exists\(\s*'?(.+?)'?\s*\)\s*$/i).exec(condition)?.[1];
-	const path = present(reference);
+}
+/** Whether MSBuild reads the imports of an `Import` or `ImportGroup`. Undefined when only a build can tell. */
+function importHolds(files: Files, file: string, element: XmlElement, properties: Properties): boolean | undefined {
+	const tested = testedFile(element);
+	return tested === undefined
+		? conditionHolds(element, properties)
+		: present(files, file, tested, properties) !== undefined;
+}
+function imported(files: Files, file: string, element: XmlElement, properties: Properties): string | undefined {
+	const { Project: reference = '' } = element.attributes;
+	const path = present(files, file, reference, properties);
 	// The project works without the file when the condition tests the same file.
-	if (tested === reference) return path;
-	const read = tested === undefined ? conditionHolds(element, properties) : present(tested) !== undefined;
+	if (testedFile(element) === reference) return path;
+	const read = importHolds(files, file, element, properties);
 	if (!read || path === undefined) properties.complete = false;
 	return read ? path : undefined;
 }
@@ -178,15 +192,25 @@ export function projectProperties(files: Readonly<Record<string, string>>, path:
 			properties.problems.set(file, project.failure);
 			return;
 		}
-		for (const element of elements(project.success)) {
+		evaluateElements(project.success, file);
+	};
+	const evaluateElements = (parent: XmlElement, file: string) => {
+		for (const element of elements(parent)) {
 			if (element.name === 'PropertyGroup') setProperties(element, file, properties);
 			else if (element.name === 'Import') evaluate(imported(files, file, element, properties));
+			else if (element.name === 'ImportGroup') {
+				const read = importHolds(files, file, element, properties);
+				if (read) evaluateElements(element, file);
+				else if (read === undefined) properties.complete = false;
+			} else if (element.name === 'Choose') skipProperties(element, properties);
 		}
 	};
 	const directory = parentDirectory(path);
 	evaluate(closest(files, directory, sharedProperties));
 	evaluate(path);
-	evaluate(closest(files, directory, sharedTargets));
+	const targets = properties.given('ImportDirectoryBuildTargets');
+	if (!targets || targets.value?.toLowerCase() === 'true') evaluate(closest(files, directory, sharedTargets));
+	else if (targets.value === undefined) properties.complete = false;
 	return properties;
 }
 

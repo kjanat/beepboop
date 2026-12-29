@@ -28,12 +28,12 @@ const versionIndex = Schema.Struct({
 });
 
 const versionParts = re2(/^(\d+\.\d+\.\d+)(?:\.(\d+))?(-[^+]+)?(?:\+.*)?$/);
-/** NuGet versions can have a fourth number, which semver does not have. */
+/** NuGet versions can have a fourth number, and NuGet ignores the case of prerelease labels. Semver has neither. */
 function compareNugetVersions(left: string, right: string): number {
 	const [, a = '', aFourth = '0', aPrerelease = ''] = versionParts.exec(left) ?? [];
 	const [, b = '', bFourth = '0', bPrerelease = ''] = versionParts.exec(right) ?? [];
 	return compareVersions(a, b) || Number(aFourth) - Number(bFourth)
-		|| compareVersions(`0.0.0${aPrerelease}`, `0.0.0${bPrerelease}`);
+		|| compareVersions(`0.0.0${aPrerelease.toLowerCase()}`, `0.0.0${bPrerelease.toLowerCase()}`);
 }
 /** The newest version that nuget.org lists. A prerelease counts only when there is no stable version. */
 function newest(entries: typeof versions.Type): string | LookupFailure | typeof unpublished {

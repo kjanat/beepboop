@@ -194,6 +194,34 @@ describe('the name and version of a project', () => {
 		expect(pkg?.[1]).toBe(version);
 	});
 
+	test.each([
+		['without a condition', '', '9.0.0'],
+		['with a condition that holds', ` Condition="Exists('Release.props')"`, '9.0.0'],
+		['with a condition that does not hold', ` Condition="'$(Version)' == ''"`, '1.0.0'],
+	])('an import in an ImportGroup %s', (_, condition, version) => {
+		const [pkg] = versions({
+			'Release.props': shared('<Version>9.0.0</Version>'),
+			'Core.csproj': project(
+				`${id}<Version>1.0.0</Version>`,
+				`<ImportGroup${condition}><Import Project="Release.props" /></ImportGroup>`,
+			),
+		});
+		expect(pkg?.[1]).toBe(version);
+	});
+
+	test.each([
+		['true', '9.0.0'],
+		['False', '1.0.0'],
+	])('Directory.Build.targets when ImportDirectoryBuildTargets is %s', (value, version) => {
+		const [pkg] = versions({
+			'Directory.Build.targets': shared('<Version>9.0.0</Version>'),
+			'Core.csproj': project(
+				`${id}<Version>1.0.0</Version><ImportDirectoryBuildTargets>${value}</ImportDirectoryBuildTargets>`,
+			),
+		});
+		expect(pkg?.[1]).toBe(version);
+	});
+
 	test('a version keeps the value that a property had when the version was set', () => {
 		expect(versions({
 			'Directory.Build.props': shared('<BaseVersion>1.0.0</BaseVersion><Version>$(BaseVersion)</Version>'),
@@ -284,6 +312,14 @@ describe('missing package information', () => {
 		const license =
 			`<PackageLicenseExpression Condition="'$(Configuration)' == 'Release'">MIT</PackageLicenseExpression>`;
 		expect(missing({ 'Core.csproj': project(`<PackageId>Acme</PackageId>${license}`) }))
+			.toEqual(['Acme (Core.csproj) lacks README, description, repository']);
+	});
+
+	test('is not reported when it is in a Choose', () => {
+		const license = `<Choose><When Condition="'$(CI)' == 'true'"><PropertyGroup>
+			<PackageLicenseExpression>MIT</PackageLicenseExpression>
+		</PropertyGroup></When></Choose>`;
+		expect(missing({ 'Core.csproj': project('<PackageId>Acme</PackageId>', license) }))
 			.toEqual(['Acme (Core.csproj) lacks README, description, repository']);
 	});
 
@@ -493,6 +529,12 @@ describe('nuget.org', () => {
 		const items = listing(['1.9.0', true], ['1.10.0', true], ['1.11.0', false], ['2.0.0-rc.1', true]);
 		expect(await latest({ [`${packages}/acme/index.json`]: { items: [{ '@id': 'page', items }] } }))
 			.toEqual(['published', '1.10.0']);
+	});
+
+	test('prerelease labels compare without their case, as NuGet does', async () => {
+		const items = listing(['1.0.0-alpha', true], ['1.0.0-BETA', true]);
+		expect(await latest({ [`${packages}/acme/index.json`]: { items: [{ '@id': 'page', items }] } }))
+			.toEqual(['published', '1.0.0-BETA']);
 	});
 
 	test('a newest version with four numbers is reported, because Beepboop cannot release after it', async () => {
