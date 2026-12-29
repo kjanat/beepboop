@@ -1649,6 +1649,20 @@ describe('a push finished green, but Beepboop got no publication from it', () =>
 		expect(await finishRun(repository, 2, { jobs: publishJob('skipped') })).toEqual([1]);
 	});
 
+	test('a job that calls a workflow of another repository may have published the package', async () => {
+		const repository = await pushedRepository();
+		world.github.push(repository, {
+			'.github/workflows/release.yml': `\
+on: { workflow_dispatch: {} }
+jobs:
+  publish: { runs-on: ubuntu-latest, steps: [{ run: npm publish }] }
+  shared: { uses: other/repo/.github/workflows/publish.yml@v1 }
+`,
+		}, 'Publish with a shared workflow');
+		const jobs = [...publishJob('skipped'), { name: 'shared / publish', status: 'completed', conclusion: 'success' }];
+		expect(await finishRun(repository, 1, { jobs })).toEqual([1]);
+	});
+
 	test('an operation that was configured after the commit does not explain a job of that commit', async () => {
 		const repository = await pushedRepository();
 		const { sha: headSha } = world.github.push(repository, {
