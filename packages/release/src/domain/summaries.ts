@@ -86,16 +86,21 @@ export function attemptTarget(run: Execution) {
 
 const awaitedOutcomes: readonly string[] = ['waiting', 'pending', 'rate-limited'];
 
-function awaitingPublisher(runs: Execution[], latest: Execution, publications: { id: string; outcome: string }[]) {
+/** Workflows that still have to report a publication of this release. */
+function awaitedPublishers(runs: Execution[], latest: Execution, publications: { id: string; outcome: string }[]) {
 	const stream = latest.configuration.streams[latest.stream];
-	if (!stream || latest.state !== 'succeeded' || latest.releaseCancelledBy) return false;
-	if (!runs.some(run => run.operation === releaseOperation && run.state === 'succeeded')) return false;
-	if (publications.some(p => p.outcome === 'failed' || p.outcome === 'uncertain')) return false;
+	if (!stream || latest.state !== 'succeeded' || latest.releaseCancelledBy) return [];
+	if (!runs.some(run => run.operation === releaseOperation && run.state === 'succeeded')) return [];
+	if (publications.some(p => p.outcome === 'failed' || p.outcome === 'uncertain')) return [];
 	const waiting = new Set(publications.filter(p => awaitedOutcomes.includes(p.outcome)).map(p => selectorKey(p.id)));
 	const settled = new Set(runs.filter(run => settledStates.includes(run.state)).map(run => run.operation));
-	return [...operations(stream)].some(([name, binding]) =>
-		!settled.has(name) && binding.publications?.some(id => waiting.has(selectorKey(id)))
-	);
+	return [...operations(stream)].flatMap(([operation, binding]) => {
+		if (settled.has(operation) || !binding.publications?.some(id => waiting.has(selectorKey(id)))) return [];
+		// Beepboop records an observed run when GitHub finishes it.
+		const onGitHub = binding.mode === 'observe' && !runs.some(run => run.operation === operation)
+			&& (binding.needs ?? []).every(need => runs.some(run => run.operation === need && run.state === 'succeeded'));
+		return [{ operation, onGitHub }];
+	});
 }
 
 export type CompletedRelease = Pick<Execution, 'repositoryId' | 'stream'> & {
@@ -221,6 +226,28 @@ export function publishedDuringApproval(candidate: Execution, runs: readonly Exe
 	);
 }
 
+/**
+ * Blocked runs of one observed operation that a newer run replaces. Every push
+ * can start such a run, so a run without targets says nothing the next run does
+ * not. A run with targets stays until a newer one is blocked on the same targets.
+ */
+function repeatedBlocks(runs: Execution[]): Execution[] {
+	orderAttempts(runs);
+	const latest = runs.at(-1);
+	const seen = new Set<string>();
+	return runs.reverse().filter(run => {
+		if (run.state !== 'blocked' || run.github?.kind === 'action-required' || run.stopProgress || stopped(run)) {
+			return false;
+		}
+		const targets = observedTargets(run);
+		if (!targets) return run !== latest;
+		const key = JSON.stringify(targets);
+		if (seen.has(key)) return true;
+		seen.add(key);
+		return false;
+	});
+}
+
 function needsApproval(run: Execution) {
 	return run.state === 'awaiting-approval' && !publishesAutomatically(run);
 }
@@ -255,6 +282,14 @@ export function releaseAttention(
 				verified.push(...run.publications.filter(p => p.outcome === 'succeeded'));
 			}
 		}
+	}
+
+	const branchRuns = releases.filter(run =>
+		run.trigger.kind === 'observed' && run.refNamespace !== 'tags' && !run.version
+	);
+	const observedOperation = (run: Execution) => JSON.stringify([run.repositoryId, run.stream, run.operation]);
+	for (const runs of Object.values(Arr.groupBy(branchRuns, observedOperation))) {
+		for (const run of repeatedBlocks(runs)) current.delete(run);
 	}
 
 	const needing = new Set<string>();
@@ -321,8 +356,8 @@ export function releaseSummaries(
 			return { id, outcome };
 		});
 		const verified = publications.filter(p => p.outcome === 'succeeded').length;
-		const awaiting = awaitingPublisher(executions, latest, publications);
-		const unfinished = awaiting || active;
+		const awaited = awaitedPublishers(executions, latest, publications);
+		const unfinished = awaited.length > 0 || active;
 		const outstanding = executions.filter(run => needing.has(run.id));
 		const cancelledAfterPublication = executions.some(run => stopped(run) && warningScopes.has(releaseScope(run)));
 		const attention = outstanding.length > 0 || cancelledAfterPublication || executions.some(run => run.stopProgress);
@@ -341,7 +376,7 @@ export function releaseSummaries(
 			latest,
 			publications,
 			verified,
-			publishing: awaiting,
+			awaited,
 			unfinished,
 			attention,
 			cancellable,
@@ -354,7 +389,7 @@ export function releaseSummaries(
 export type ReleaseSummary = ReturnType<typeof releaseSummaries>[number];
 
 export function releaseProgress(
-	{ latest, executions, attention, publications, verified, unfinished, publishing }: ReleaseSummary,
+	{ latest, executions, attention, publications, verified, unfinished, awaited }: ReleaseSummary,
 ) {
 	if (latest.state === 'awaiting-approval') {
 		return { kind: publishesAutomatically(latest) ? 'publishing-automatically' : 'awaiting-approval' } as const;
@@ -364,7 +399,7 @@ export function releaseProgress(
 	if (executions.some(run => activeStates.includes(run.state))) return { kind: 'in-progress' } as const;
 	if (executions.some(run => run.state === 'pending')) return { kind: 'waiting-to-start' } as const;
 	if (verified && verified === publications.length) return { kind: 'verified' } as const;
-	if (publishing) return { kind: 'publishing' } as const;
+	if (awaited.length) return { kind: 'publishing' } as const;
 	if (latest.state === 'succeeded' && latest.operation === prepareOperation) return { kind: 'prepared' } as const;
 	return { kind: 'execution', state: latest.state } as const;
 }

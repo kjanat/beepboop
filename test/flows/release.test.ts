@@ -1500,6 +1500,42 @@ describe('What needs my attention?', () => {
 		}
 	});
 
+	test('a newer branch run replaces a blocked one that asks nothing else', async () => {
+		const { finished, repository } = await finishedRelease('pending', true);
+		const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
+		const pkg = defined(finished.publications[0]);
+		const push = runFrom({
+			...finished,
+			operation: operationOf('publish'),
+			refNamespace: 'heads',
+			version: undefined,
+			publications: [],
+			reason: `The workflow run reported no outcome for ${pkg.id}.`,
+		});
+		const blocked = (id: string, at: number, changes: ExecutionChanges = {}) =>
+			push(id, at, { state: 'blocked', trigger: parseExecutionTrigger(`observed:${at}`), ...changes });
+		const empty = [blocked('first', 1), blocked('second', 2), blocked('third', 3)];
+		expect(needing(empty)).toEqual(['third']);
+		expect(needing([...empty, blocked('other', 4, { operation: operationOf('ship') })])).toEqual(['third', 'other']);
+		expect(needing([...empty, blocked('works', 4, { state: 'succeeded' })])).toEqual([]);
+		const target = (version: string) => ({ manifestTargets: [{ id: pkg.id, version }] });
+		expect(needing([
+			blocked('old', 1, target('1.0.0')),
+			blocked('new', 2, target('1.1.0')),
+			blocked('again', 3, target('1.1.0')),
+			blocked('empty', 4),
+		])).toEqual(['old', 'again', 'empty']);
+		const approval = blocked('approval', 1, {
+			github: { kind: 'action-required', status: 'completed', conclusion: 'action_required', completed: true },
+		});
+		expect(needing([approval, ...empty.slice(1)])).toEqual(['approval', 'third']);
+		await using home = await renderPage('Overview', { data: overviewData(empty, [record]) }, '/');
+		expect(home.words('.metric strong')[0]).toBe('1');
+		expect(home.words('.attention-title')).toEqual([
+			`octo/widget / ${finished.stream}: publish run The workflow run reported no outcome for ${pkg.id}.`,
+		]);
+	});
+
 	test('retry evidence belongs to a specific release set and package version', async () => {
 		const { finished } = await finishedRelease('pending', true);
 		const pkg = defined(finished.publications[0]);
@@ -1824,6 +1860,16 @@ describe('Following a release', () => {
 		const ready = run('ready', 1, {});
 		const stopped = { ...ready, releaseCancelledBy: operator };
 		expect(label(ready)).toBe('Publishing');
+		const stages = () => pipeline(defined(releaseSummaries([ready])[0]), Date.now())?.stages.slice(1);
+		expect(stages()).toMatchObject([{ note: 'waiting for GitHub', tone: 'active' }]);
+		expect(overview(overviewData([ready])).active).toBe(1);
+		stream.workflows.crates = { ...binding, needs: ['publish'], publications: ['pkg:npm/widget'] };
+		expect(stages()).toMatchObject([
+			{ operation: 'publish', note: 'waiting for GitHub' },
+			{ operation: 'crates', note: 'waiting to start', tone: 'waiting' },
+		]);
+		expect(overview(overviewData([ready])).active).toBe(1);
+		delete stream.workflows.crates;
 		expect(label(stopped)).toBe('Cancelled');
 		expect([ready, stopped].filter(r => canCancelRelease([r])).map(r => r.id)).toEqual([ready.id]);
 		for (

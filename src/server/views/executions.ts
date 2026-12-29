@@ -322,14 +322,23 @@ export function pipeline(release: ReleaseSummary, now: number) {
 			),
 		);
 		const done = live.filter(group => group.at(-1)?.state === 'succeeded').length;
-		const note = [execution ? progress(execution, now) : 'not run'];
+		const awaited = release.awaited.find(publisher => publisher.operation === operation);
+		const note = [
+			execution
+				? progress(execution, now)
+				: awaited?.onGitHub
+				? 'waiting for GitHub'
+				: awaited
+				? 'waiting to start'
+				: 'not run',
+		];
 		if (execution?.state === 'succeeded' && execution.reason === runFailedNote) note.push('workflow run failed');
 		if (targets.length > 1) note.push(`${done} of ${targets.length} packages succeeded`);
 		if (attempts > 1) note.push(`attempt ${attempts}`);
 		return {
 			operation,
 			execution,
-			tone: execution ? runTone(execution) : 'neutral' as const,
+			tone: execution ? runTone(execution) : awaited?.onGitHub ? 'active' : awaited ? 'waiting' : 'neutral',
 			note: note.join(', '),
 			runHref: execution?.runId
 				? githubHref(execution.repository, 'actions', 'runs', String(execution.runId))
