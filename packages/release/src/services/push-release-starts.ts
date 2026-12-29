@@ -1,9 +1,11 @@
 import { Effect } from 'effect';
 import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.ts';
 import { discover } from '@/discovery/domain/discover.ts';
+import { fitsModulePath } from '@/discovery/domain/managers/go-module-move.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
+import { taggedCompanions } from '@/domain/companion-modules.ts';
 import { releasedVersion } from '@/domain/continued-version.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { activeStates } from '@/domain/execution-state-groups.ts';
@@ -55,7 +57,7 @@ import {
 	releaseExecutionsThatMayHoldTheVersionCommit,
 } from '@/release/domain/planning/push-release-start-rules.ts';
 import { conflictMessage, streamModuleTagPrefixes, tagConflicts } from '@/release/domain/refs.ts';
-import { fitsModulePath, manifestProblems, releasePaths, unreleasedManifestVersion } from '@/release/domain/version.ts';
+import { manifestProblems, releasePaths, unreleasedManifestVersion } from '@/release/domain/version.ts';
 
 export interface SetupMergeCommit {
 	readonly sha: string;
@@ -129,6 +131,12 @@ function correctedReleaseAt(execution: Execution, sha: string): boolean {
 	const correction = execution.changelogCorrection;
 	return correction?.head === sha || (correction?.base === sha && correction.pullRequestBranch !== undefined
 		&& execution.state !== 'failed' && execution.state !== 'cancelled');
+}
+
+/** The Go modules a release would tag at a version their path does not allow. */
+function modulesOffPath(repository: ReadyRepository, stream: Stream, packages: Package[], version: string): Package[] {
+	return [...packages, ...taggedCompanions(repository.inventory.packages, stream)]
+		.filter(pkg => !fitsModulePath(pkg, version));
 }
 
 export class PushReleaseStarts {
@@ -373,7 +381,7 @@ export class PushReleaseStarts {
 				if (unresumed !== undefined) tagged.push(dependentOperationsUncheckedDiagnostic(name, unresumed));
 				const prefix = releaseTagPrefix(stream, repository.inventory);
 				if (prefix !== undefined) {
-					yield* this.releasePreparedTags(repository, name, stream, prefix);
+					yield* this.releasePreparedTags(repository, name, stream, prefix, tagged);
 					continue;
 				}
 				const packages = publishablePackages(repository.inventory.packages, stream.packages);
@@ -390,12 +398,12 @@ export class PushReleaseStarts {
 				if (yield* this.ports.releaseStopped(repository.id, name, version, direct ? repository.sha : undefined)) {
 					continue;
 				}
-				const fitting = packages.filter(pkg => fitsModulePath(pkg, version));
-				if (fitting.length < packages.length) {
+				const misfits = modulesOffPath(repository, stream, packages, version);
+				if (misfits.length) {
+					const fitting = packages.filter(pkg => !misfits.includes(pkg));
 					// A module on its next major path waits for that release while the others stay at this one.
 					if (!fitting.length || fitting.some(pkg => releasedVersion(pkg) !== version)) {
-						const others = packages.filter(pkg => !fitting.includes(pkg));
-						tagged.push(modulePathMismatchDiagnostic(name, version, others.map(packageId)));
+						tagged.push(modulePathMismatchDiagnostic(name, version, misfits.map(packageId)));
 					}
 					continue;
 				}
@@ -491,6 +499,7 @@ export class PushReleaseStarts {
 		name: StreamName,
 		stream: Stream,
 		prefix: string,
+		tagged: Diagnostic[],
 	): Effect.Effect<void, DomainError> {
 		return Effect.gen({ self: this }, function*() {
 			if (releaseWorkflowTagPrefix(stream) !== prefix) return;
@@ -509,6 +518,11 @@ export class PushReleaseStarts {
 				if (!prepared) continue;
 				const snapshot = yield* this.releaseHeld(repository, stream, packages, prepared);
 				if (!snapshot) continue;
+				const misfits = modulesOffPath(repository, stream, packages, version);
+				if (misfits.length) {
+					tagged.push(modulePathMismatchDiagnostic(name, version, misfits.map(packageId)));
+					continue;
+				}
 				const plan = stream.packages?.length !== 0 && versionsInFiles(repository.inventory)
 					? yield* planRelease(snapshot, repository.inventory, version, stream.packages, undefined, stream.versionFiles)
 					: stream.versionFiles?.length

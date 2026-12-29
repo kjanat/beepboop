@@ -172,6 +172,30 @@ selects its runner and build commands. Output `kind` declares the expected forma
 The producer reports the artifact container identity and digest returned by its
 upload. Beepboop records that receipt without another GitHub request.
 
+## Go major versions
+
+A Go module path names its major version from `/v2` on. When a release takes a
+module to a later major, the version PR also moves the module: the `module` line,
+imports, package identities in `.github/beepboop.json` and workflows, and other
+files that name the module, such as a README. `@v2.4.0` behind the path becomes
+the new version. The module drops its `retract` lines, because Go refuses them on
+another major path. Companion modules that the release tags move too.
+
+The old path stays at its last release. Changelogs, `go.sum`, `vendor` and
+`node_modules` stay as they are, and so do files over 1 MiB. A module in the
+repository that requires a published version of the moved module stays on that
+version. The preview names it. A module that takes the code from the repository
+with `replace` moves along.
+
+For a module without a major in its path, `github.com/owner/repository` is also the
+address of the repository. Beepboop changes only imports, `go.mod`, `go` commands,
+versions behind `@`, linker flags, package identities, documentation links and quoted
+module names in `.github`. Beepboop refuses the release when the module has its own
+directory per major, such as `v2/go.mod`, or when `prepare.strategy: "workflow"`
+delegates the preparation. Move the module yourself in those cases.
+
+Beepboop needs the `workflows` permission to change a workflow file.
+
 ## Additional version files
 
 Declare additional version carriers under a stream's `versionFiles`:

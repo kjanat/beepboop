@@ -3,10 +3,9 @@ import { Effect, Schema } from 'effect';
 import type { Look } from '@/cli/render/look.ts';
 import { changes, line, notice, publication, registryOf, section, table } from '@/cli/render/look.ts';
 import { failure } from '@/cli/render/output.ts';
-import type { ShownPackage } from '@/cli/render/packages.ts';
 import { currentVersion, repositoryPackages, shownVersion } from '@/cli/render/packages.ts';
 import type { ResponseOf, routes } from '@/contract/routes.ts';
-import { matchesPackage } from '@/domain/package-identity.ts';
+import { taggedCompanions } from '@/domain/companion-modules.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { shaSchema } from '@/domain/parsing/schema-result.ts';
 import { storedReleaseStarts } from '@/domain/release-start.ts';
@@ -106,21 +105,13 @@ interface ReleasePreview {
 	merging: VersionPrMerge | undefined;
 }
 
-/** The Go modules outside the stream that its release tags on the same commit. */
-function taggedCompanions(repository: RepositoryView, stream: ReleasePreview['config']): ShownPackage[] {
-	if (stream.release.workflow?.refs?.phase !== 'version') return [];
-	return repositoryPackages(repository).filter(pkg =>
-		pkg.manager === 'go'
-		&& stream.companionModules?.some(reference => matchesPackage(reference, pkg))
-		&& !stream.packages?.some(reference => matchesPackage(reference, pkg))
-	);
-}
-
 export function printPreview(out: Out, look: Look, preview: ReleasePreview): void {
 	const { repository, stream: selected, config: stream, summary, plan, release } = preview;
 	const { started, pending, direct, committing, merging } = preview;
 	const { publishWhen } = stream.release;
-	const packages = summary.packages?.length ? [...summary.packages, ...taggedCompanions(repository, stream)] : [];
+	const packages = summary.packages?.length
+		? [...summary.packages, ...taggedCompanions(repositoryPackages(repository), stream)]
+		: [];
 	line(
 		out,
 		out.color.bold(

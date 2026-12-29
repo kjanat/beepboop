@@ -2256,6 +2256,39 @@ describe('release preview of Go modules', () => {
 	});
 });
 
+test('a major release of a stream with only a Go module previews the move and its version PR', async () => {
+	world.network.serve('proxy.golang.org', () => Response.json({ Version: 'v2.1.0' }));
+	const repository = widget(world.github);
+	const configuration = editableConfiguration();
+	const { release } = configuration.streams.main;
+	const module = 'pkg:golang/github.com/octo/widget/go/v2';
+	configuration.streams.main = {
+		...configuration.streams.main,
+		packages: [module],
+		mustPublish: [module],
+		versionSource: { kind: 'tags', prefix: 'go/v' },
+		release: {
+			...release,
+			workflow: { ...release.workflow, publications: [module], refs: { phase: 'version', prefix: 'go/v' } },
+		},
+	};
+	repository.refs.set('tags/go/v2.1.0', world.github.head(repository));
+	world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify({ ...configuration, managers: ['go', 'workflow'] }),
+		'go/go.mod': 'module github.com/octo/widget/go/v2\n',
+	}, 'Release only the Go module');
+	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	const preview = await run(['release', 'major', '-R', repository.name, '--dry-run', '--merge', 'squash']);
+	expect([preview.exitCode, preview.stderr.join('')]).toEqual([0, '']);
+	const output = preview.stdout.join('');
+	expect(output).toContain('+module github.com/octo/widget/go/v3');
+	expect(output).toContain(
+		'The Go module github.com/octo/widget/go/v2 becomes github.com/octo/widget/go/v3. Its old path stays at its last release.',
+	);
+	expect(output).toContain('Version PR: ');
+	expect(output).not.toContain('goes straight to');
+});
+
 test('inspect names the earlier module of a Go module that has no release on its new path', async () => {
 	const repository = await moduleOnNewPath({ 'wasm/v2': 'v2.1.0' });
 	const inspected = await run(['repositories', 'inspect', repository.name]);
