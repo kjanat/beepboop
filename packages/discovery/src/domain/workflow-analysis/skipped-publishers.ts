@@ -14,7 +14,7 @@ const reportingRoles: readonly ActionRole[] = ['begin', 'publish', 'report'];
  * Whether GitHub skipped every job that can publish for this operation. A green
  * run proves nothing: only skipped jobs do. False when a publishing job did run,
  * undefined when the jobs do not tell. A job that calls a workflow of another
- * repository may publish. A job named after another operation of the same
+ * repository or at another version may publish. A job named after another operation of the same
  * workflow publishes for that one. An unreadable workflow, a job with a
  * computed name or no recognized publisher is no proof.
  */
@@ -35,7 +35,7 @@ export function publishersSkipped(
 	const publishes = (workflow: Workflow | undefined, trail: readonly string[]): Workflow['jobs'] | undefined =>
 		workflow && !trail.includes(workflow.file)
 			? workflow.jobs.filter(job =>
-				job.callsElsewhere
+				job.callsElsewhere || job.callRef !== undefined
 				|| job.roles.some(role => reportingRoles.includes(role) || (githubRelease && role === 'release'))
 				|| job.effects.some(effect => effect.kind === 'publish' || (githubRelease && effect.kind === 'release'))
 				|| (job.calls !== undefined
