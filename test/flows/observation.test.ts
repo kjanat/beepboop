@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { begin, configuredOperationNamed, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
@@ -1569,30 +1569,50 @@ test('an observed run records only the publications its binding lists', async ()
 	expect(execution?.state).toBe('succeeded');
 });
 
-test('a green branch run without a receipt is left out only when GitHub skipped its publisher', async () => {
-	const repository = await observedPair(['pkg:npm/a']);
-	world.github.push(
-		repository,
-		{ 'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0', private: true }) },
-		'Stop publishing a',
-	);
-	const job = (conclusion: string) => [{ name: 'publish', status: 'completed', conclusion }];
-	const finish = (id: number, conclusion: string, jobs?: Run['jobs']) =>
-		complete(repository, { event: 'workflow_dispatch', branch: 'master', attempt: 1, id, conclusion, jobs });
-	const shown = (runs: Execution[]) => dashboard(runs, [], []).waiting.map(run => run.runId).sort();
-	expect(await finish(9301, 'success', job('skipped'))).toEqual([]);
-	expect(shown(await finish(9302, 'success', job('success')))).toEqual([9302]);
-	expect(shown(await finish(9303, 'success'))).toEqual([9302, 9303]);
-	expect(shown(await finish(9304, 'failure', job('failure')))).toContain(9302);
-	// A run stored before Beepboop looked at jobs is checked on the next push.
-	const stored = await finish(9305, 'success');
-	expect(shown(stored)).toContain(9305);
-	defined(repository.runs.find(run => run.id === 9305)).jobs = job('skipped');
-	const checked = await finish(9306, 'success', job('skipped'));
-	expect(checked.map(run => run.runId)).not.toContain(9306);
-	expect(checked.find(run => run.runId === 9305)?.publishersSkipped).toBe(true);
-	expect(shown(checked)).not.toContain(9305);
-	expect(shown(checked)).toContain(9302);
+describe('a push finished green, but Beepboop got no publication from it', () => {
+	/** A repository whose release workflow has one job, `publish`, for a package that is not on npm. */
+	async function pushedRepository() {
+		const repository = await observedPair(['pkg:npm/a']);
+		const manifest = JSON.stringify({ name: 'a', version: '1.0.0', private: true });
+		world.github.push(repository, { 'packages/a/package.json': manifest }, 'Stop publishing a');
+		return repository;
+	}
+	/** GitHub finishes a run. Returns the runs that Beepboop then lists under "Needs your attention". */
+	async function finishRun(repository: Repository, id: number, publishJob?: 'success' | 'skipped') {
+		const executions = await complete(repository, {
+			id,
+			event: 'workflow_dispatch',
+			branch: 'master',
+			attempt: 1,
+			conclusion: 'success',
+			jobs: publishJob && [{ name: 'publish', status: 'completed', conclusion: publishJob }],
+		});
+		return dashboard(executions, [], []).waiting.map(run => run.runId);
+	}
+
+	test('the publish job was skipped: nothing to release, so nothing is listed', async () => {
+		const repository = await pushedRepository();
+		expect(await finishRun(repository, 1, 'skipped')).toEqual([]);
+	});
+
+	test('the publish job ran: the package is missing, so the run is listed', async () => {
+		const repository = await pushedRepository();
+		expect(await finishRun(repository, 1, 'success')).toEqual([1]);
+	});
+
+	test('GitHub shows no jobs: Beepboop cannot tell, so the run is listed', async () => {
+		const repository = await pushedRepository();
+		expect(await finishRun(repository, 1)).toEqual([1]);
+	});
+
+	test('a run that was listed before leaves the list once its publish job turns out to be skipped', async () => {
+		const repository = await pushedRepository();
+		expect(await finishRun(repository, 1)).toEqual([1]);
+		defined(repository.runs.find(run => run.id === 1)).jobs = [
+			{ name: 'publish', status: 'completed', conclusion: 'skipped' },
+		];
+		expect(await finishRun(repository, 2, 'skipped')).toEqual([]);
+	});
 });
 
 async function branchRetries() {

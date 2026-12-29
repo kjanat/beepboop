@@ -1500,7 +1500,7 @@ describe('What needs my attention?', () => {
 		}
 	});
 
-	test('a green branch run without a receipt asks for attention unless its publishers were skipped', async () => {
+	test('Overview lists a run whose package is missing and says why, not one that had nothing to release', async () => {
 		const { finished, repository } = await finishedRelease('pending', true);
 		const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
 		const pkg = defined(finished.publications[0]);
