@@ -13,7 +13,7 @@ import {
 	workspaceScope,
 	workspaceSelectors,
 } from '@/discovery/domain/release-graph/cli-flags.ts';
-import { packDirectories } from '@/discovery/domain/release-graph/shell.ts';
+import { packDirectories, withoutOtherNugetFeeds } from '@/discovery/domain/release-graph/shell.ts';
 import type { Job, ObservedDestination, StepEffect, Workflow } from '@/discovery/domain/release-graph/workflows.ts';
 import {
 	declaredWorkspaces,
@@ -349,13 +349,16 @@ function compatibilityNames(snapshot: Snapshot, text: string, binaries: readonly
 function mentions(text: string, name: string): boolean {
 	return new RegExp(`(?<![\\w-])${escapeRegExp(name)}(?![\\w-])`).test(text);
 }
-/** The ID in a file name such as `dist/Acme.Core.1.2.0.nupkg`, or the project or its folder. */
-function citesNugetPackage(text: string, pkg: Package): boolean {
+/** A file name such as `dist/Acme.Core.1.2.0.nupkg` has the ID of the package. */
+function citesNugetFile(text: string, pkg: Package): boolean {
 	const id = `(?<![\\w.-])${escapeRegExp(pkg.name)}\\.(?:nupkg\\b|(?![A-Za-z_])[^\\s"';]*\\.nupkg\\b)`;
+	return new RegExp(id, 'i').test(text);
+}
+function citesProject(text: string, pkg: Package): boolean {
 	const directory = parentDirectory(pkg.manifest);
 	const project = `(?<![\\w.-])${escapeRegExp(pkg.manifest)}(?![\\w.-])`;
 	const folder = directory ? `|(?<![\\w./-])(?:\\./)?${escapeRegExp(directory)}/?(?![\\w./-])` : '';
-	return new RegExp(`${id}|${project}${folder}`, 'i').test(text);
+	return new RegExp(`${project}${folder}`, 'i').test(text);
 }
 function normalized(name: string): string {
 	return `(?<![\\w-])${
@@ -756,7 +759,11 @@ function targetsOf(
 		if (destination === 'nuget') {
 			const candidates = managed('nuget');
 			const choose = (subset: typeof found): { packages: Package[]; cited: boolean } => {
-				const citedBy = (text: string) => candidates.filter(pkg => citesNugetPackage(text, pkg));
+				const citedBy = (source: string) => {
+					const text = withoutOtherNugetFeeds(source);
+					const files = candidates.filter(pkg => citesNugetFile(text, pkg));
+					return files.length ? files : candidates.filter(pkg => citesProject(text, pkg));
+				};
 				// The other commands of the job can push other packages elsewhere, so they count only when a push names none.
 				const pushed = subset.map(entry => citedBy(commandText(entry.effect)));
 				const cited = pushed.every(packages => packages.length)

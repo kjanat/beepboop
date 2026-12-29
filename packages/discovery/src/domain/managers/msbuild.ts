@@ -35,7 +35,16 @@ export class Properties {
 	}
 	/** Whether a build can set the property, also when only the build can tell. */
 	possible(name: string): boolean {
-		return !this.complete || this.conditional.has(name.toLowerCase()) || this.given(name) !== undefined;
+		return this.uncertain(name) || this.given(name) !== undefined;
+	}
+	/** Whether a build can set the property to true, also when only the build can tell. */
+	possiblyTrue(name: string): boolean {
+		const property = this.given(name);
+		return this.uncertain(name)
+			|| property !== undefined && (property.value === undefined || property.value.toLowerCase() === 'true');
+	}
+	private uncertain(name: string): boolean {
+		return !this.complete || this.conditional.has(name.toLowerCase());
 	}
 	skip(element: XmlElement): void {
 		this.conditional.add(element.name.toLowerCase());
@@ -52,7 +61,7 @@ export class Properties {
 		this.entries.set(element.name.toLowerCase(), {
 			name: element.name,
 			raw,
-			value: this.expand(raw),
+			value: this.expand(raw, file),
 			file,
 			element,
 			origin: reference === undefined ? undefined : this.origin(reference),
@@ -65,19 +74,21 @@ export class Properties {
 	}
 	/** The repository path of a reference in a project file. MSBuild accepts backslashes on every system. */
 	path(reference: string, file: string): string | undefined {
-		const expanded = this.expand(reference, {
-			msbuildthisfiledirectory: `/${parentDirectory(file)}/`,
-			msbuildprojectdirectory: `/${parentDirectory(this.project)}`,
-		})?.replaceAll('\\', '/');
+		const expanded = this.expand(reference, file)?.replaceAll('\\', '/');
 		if (!expanded) return undefined;
 		const { path, escaped } = walkRelative(expanded.startsWith('/') ? '' : parentDirectory(file), expanded);
 		return escaped ? undefined : path;
 	}
-	private expand(raw: string, folders: Readonly<Record<string, string>> = {}): string | undefined {
+	/** Fills in the properties of a text in `file`. A folder starts at the root of the repository. */
+	private expand(raw: string, file: string): string | undefined {
+		const builtIn: Readonly<Record<string, string>> = {
+			msbuildprojectname: projectName(this.project),
+			msbuildthisfiledirectory: `/${parentDirectory(file)}/`,
+			msbuildprojectdirectory: `/${parentDirectory(this.project)}`,
+		};
 		let known = true;
 		const value = raw.replace(re2(/\$\(([A-Za-z_][\w-]*)\)/g), (_, name: string) => {
-			const key = name.toLowerCase();
-			const found = key === 'msbuildprojectname' ? projectName(this.project) : folders[key] ?? this.value(name);
+			const found = builtIn[name.toLowerCase()] ?? this.value(name);
 			known &&= found !== undefined;
 			return found ?? '';
 		});
@@ -114,9 +125,11 @@ export function conditionHolds(element: XmlElement, properties: Properties): boo
 }
 function setProperties(group: XmlElement, file: string, properties: Properties): void {
 	const read = conditionHolds(group, properties);
+	if (read === false) return;
 	for (const property of elements(group)) {
-		if (read && conditionHolds(property, properties)) properties.set(property, file);
-		else properties.skip(property);
+		const holds = conditionHolds(property, properties);
+		if (read && holds) properties.set(property, file);
+		else if (holds !== false) properties.skip(property);
 	}
 }
 /** Only a build can tell which branch of a `Choose` counts. */
@@ -169,6 +182,7 @@ function importHolds(files: Files, file: string, element: XmlElement, properties
 		: present(files, file, tested, properties) !== undefined;
 }
 function imported(files: Files, file: string, element: XmlElement, properties: Properties): string | undefined {
+	if (conditionHolds(element, properties) === false) return undefined;
 	const { Project: reference = '' } = element.attributes;
 	const path = present(files, file, reference, properties);
 	// The project works without the file when the condition tests the same file.
@@ -235,5 +249,7 @@ export function editProperty(source: string, key: string, value: string): string
 	const [text, ...others] = element?.children ?? [];
 	if (!(text instanceof XmlText) || others.length || text.text.includes('$(')) return undefined;
 	const written = source.slice(text.start, text.end);
+	// The parser leaves comments and CDATA marks out of the text.
+	if (written.includes('<')) return undefined;
 	return source.slice(0, text.start) + written.replace(written.trim(), value) + source.slice(text.end);
 }

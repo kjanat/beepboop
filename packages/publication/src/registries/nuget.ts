@@ -35,11 +35,13 @@ function compareNugetVersions(left: string, right: string): number {
 	return compareVersions(a, b) || Number(aFourth) - Number(bFourth)
 		|| compareVersions(`0.0.0${aPrerelease.toLowerCase()}`, `0.0.0${bPrerelease.toLowerCase()}`);
 }
-/** The newest version that nuget.org lists. A prerelease counts only when there is no stable version. */
-function newest(entries: typeof versions.Type): string | LookupFailure | typeof unpublished {
-	const listed = entries.flatMap(({ catalogEntry: { version, listed } }) =>
+function listedVersions(entries: typeof versions.Type): string[] {
+	return entries.flatMap(({ catalogEntry: { version, listed } }) =>
 		listed !== false && versionParts.test(version) ? [version] : []
 	);
+}
+/** The newest version. A prerelease counts only when there is no stable version. */
+function newest(listed: string[]): string | LookupFailure | typeof unpublished {
 	const stable = listed.filter(version => !isPrerelease(version));
 	const version = (stable.length ? stable : listed).toSorted(compareNugetVersions).at(-1);
 	if (version === undefined) return unpublished;
@@ -47,27 +49,37 @@ function newest(entries: typeof versions.Type): string | LookupFailure | typeof 
 		? version
 		: new LookupFailure(`unsupported four-number version ${version}`);
 }
+function invalidResponse(error: unknown): LookupFailure {
+	return new LookupFailure(`${invalidRegistryResponse}: ${decodeError(error)}`);
+}
 
 export const nugetManager: Adapter<'nuget'> = {
 	...nugetDiscoverer,
 	latest: Effect.fnUntraced(function*(pkg, request) {
-		let separate: string[] = [];
-		const inline = yield* latestVersion(request, `${packages}/${pkg.name.toLowerCase()}/index.json`, body => {
-			const index = safeDecode(versionIndex, body).data;
-			if (!index) return new LookupFailure(invalidRegistryResponse);
-			separate = index.items.flatMap(page => page.items ? [] : [page['@id']]);
-			return newest(index.items.flatMap(page => page.items ?? []));
+		const listed: string[] = [];
+		const separate: string[] = [];
+		const index = yield* latestVersion(request, `${packages}/${pkg.name.toLowerCase()}/index.json`, body => {
+			const { data, error } = safeDecode(versionIndex, body);
+			if (!data) return invalidResponse(error);
+			for (const page of data.items) {
+				if (page.items) listed.push(...listedVersions(page.items));
+				else separate.push(page['@id']);
+			}
+			return newest(listed);
 		});
-		if (inline._tag === 'LookupFailed') return inline;
-		let found = inline;
+		let found = index;
 		for (const url of separate.toReversed()) {
-			if (found._tag === 'Published' && !isPrerelease(found.version)) break;
+			if (listed.some(version => !isPrerelease(version))) break;
+			let read = false;
 			const page = yield* latestVersion(request, url, body => {
-				const versions = safeDecode(versionPage, body).data?.items;
-				return versions ? newest(versions) : new LookupFailure(invalidRegistryResponse);
+				const { data, error } = safeDecode(versionPage, body);
+				if (!data) return invalidResponse(error);
+				read = true;
+				listed.push(...listedVersions(data.items));
+				return newest(listed);
 			});
-			if (page._tag === 'LookupFailed') return page;
-			if (page._tag === 'Published' && (found._tag !== 'Published' || !isPrerelease(page.version))) found = page;
+			if (read) found = page;
+			else if (page._tag === 'LookupFailed') return page;
 		}
 		return found;
 	}),
@@ -81,9 +93,9 @@ export const nugetManager: Adapter<'nuget'> = {
 			const response = yield* registryRequest(request, url);
 			const missing = unconfirmed(response, url);
 			if (missing) return missing;
-			const found = safeDecode(publishedVersion, yield* responseJson(response)).data;
-			if (!found) return result.failed(invalidRegistryResponse);
-			return found.listed ? result.published() : result.rejected();
+			const { data, error } = safeDecode(publishedVersion, yield* responseJson(response));
+			if (!data) return result.failed(invalidResponse(error).reason);
+			return data.listed ? result.published() : result.rejected();
 		}).pipe(
 			Effect.scoped,
 			Effect.catch(error =>

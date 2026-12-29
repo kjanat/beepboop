@@ -14,15 +14,19 @@ import { inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import { fileSource, versionSourceText } from '@/domain/version-tags.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { resolvePublished, verifyPublication } from '@/publication/registries/verify.ts';
+import { planRelease } from '@/release/domain/planning/managers.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
 
-function discover(files: Record<string, string>) {
-	return discoveryRegistry.discover({
+function repository(files: Record<string, string>) {
+	return {
 		repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
 		sha: 'a'.repeat(40),
 		files,
 		paths: Object.keys(files),
-	}, ['nuget']);
+	};
+}
+function discover(files: Record<string, string>) {
+	return discoveryRegistry.discover(repository(files), ['nuget']);
 }
 function project(properties: string, rest = '', sdk = 'Microsoft.NET.Sdk') {
 	return `<Project Sdk="${sdk}"><PropertyGroup>${properties}</PropertyGroup>${rest}</Project>`;
@@ -229,6 +233,16 @@ describe('the name and version of a project', () => {
 		})).toEqual([['Acme', '1.0.0', 'Directory.Build.props#BaseVersion']]);
 	});
 
+	test('a version file whose folder is in a property', () => {
+		const file = '<VersionFile>$(MSBuildThisFileDirectory)Version.props</VersionFile>';
+		expect(versions({
+			'build/Version.props': shared('<Version>8.0.0</Version>'),
+			'build/Shared.props':
+				`<Project><PropertyGroup>${file}</PropertyGroup><Import Project="$(VersionFile)" /></Project>`,
+			'Core.csproj': project(`${id}<Version>1.0.0</Version>`, '<Import Project="build/Shared.props" />'),
+		})).toEqual([['Acme', '8.0.0', 'build/Version.props#Version']]);
+	});
+
 	test('a version that refers to another property is edited where the text is', () => {
 		expect(versions({
 			'Directory.Build.props': shared('<BaseVersion>4.1.0</BaseVersion>'),
@@ -285,12 +299,7 @@ describe('which projects are packages', () => {
 
 describe('missing package information', () => {
 	function missing(files: Record<string, string>) {
-		return metadataDiagnostics({
-			repository: { id: 1, name: 'octo/widget', defaultBranch: 'master' },
-			sha: 'a'.repeat(40),
-			files,
-			paths: Object.keys(files),
-		}, discover(files).packages).map(entry => entry.message);
+		return metadataDiagnostics(repository(files), discover(files).packages).map(entry => entry.message);
 	}
 	const bare = project('<PackageId>Acme</PackageId>');
 
@@ -321,6 +330,20 @@ describe('missing package information', () => {
 		</PropertyGroup></When></Choose>`;
 		expect(missing({ 'Core.csproj': project('<PackageId>Acme</PackageId>', license) }))
 			.toEqual(['Acme (Core.csproj) lacks README, description, repository']);
+	});
+
+	const off = `Condition="'$(PackageId)' == ''"`;
+	test.each([
+		['PublishRepositoryUrl is false', '<PublishRepositoryUrl>false</PublishRepositoryUrl>', ''],
+		[
+			'it is in a group that is switched off',
+			'',
+			`<PropertyGroup ${off}><RepositoryUrl>x</RepositoryUrl></PropertyGroup>`,
+		],
+		['a missing file is switched off', '', `<Import Project="$(Shared)/pack.targets" ${off} />`],
+	])('is reported when %s', (_, properties, rest) => {
+		expect(missing({ 'Core.csproj': project(`<PackageId>Acme</PackageId>${properties}`, rest) }))
+			.toEqual(['Acme (Core.csproj) lacks README, description, license, repository']);
 	});
 
 	test('is not reported when the project imports a file that Beepboop cannot find', () => {
@@ -358,23 +381,20 @@ test('a reference that is switched off does not count', () => {
 });
 
 describe('the packages that a workflow publishes', () => {
-	const files = {
-		'src/Core/Core.csproj': project('<PackageId>Acme</PackageId><Version>1.0.0</Version>'),
-		'src/Json/Json.csproj': project('<PackageId>Acme.Json</PackageId><Version>1.0.0</Version>'),
-	};
-	function published(...commands: string[]) {
+	const acme = project('<PackageId>Acme</PackageId><Version>1.0.0</Version>');
+	const json = project('<PackageId>Acme.Json</PackageId><Version>1.0.0</Version>');
+	const separateFolders = { 'src/Core/Core.csproj': acme, 'src/Json/Json.csproj': json };
+	function targets(commands: string[], projects: Record<string, string> = separateFolders) {
 		const all: Record<string, string> = {
-			...files,
+			...projects,
 			'.github/workflows/release.yml': runWorkflow('{ push: { branches: [master] } }', ...commands),
 		};
-		const snapshot = {
-			repository: { id: 1, name: 'octo/acme', defaultBranch: 'master' },
-			sha: 'a'.repeat(40),
-			files: all,
-			paths: Object.keys(all),
-		};
-		return inferReleaseGraph(snapshot, discoverRepository(snapshot)).streams.flatMap(stream =>
-			stream.targets.filter(target => target.destination === 'nuget').flatMap(target => target.packages)
+		const snapshot = repository(all);
+		return inferReleaseGraph(snapshot, discoverRepository(snapshot)).streams.flatMap(stream => stream.targets);
+	}
+	function published(commands: string[], projects?: Record<string, string>) {
+		return targets(commands, projects).filter(target => target.destination === 'nuget').flatMap(target =>
+			target.packages
 		);
 	}
 	const nugetOrg = '--source https://api.nuget.org/v3/index.json';
@@ -400,8 +420,38 @@ describe('the packages that a workflow publishes', () => {
 			],
 			['pkg:nuget/Acme'],
 		],
+		[
+			'every package when another push sends one of them to GitHub Packages',
+			[
+				`dotnet nuget push "dist/*.nupkg" ${nugetOrg}`,
+				'dotnet nuget push dist/Acme.Json.1.0.0.nupkg --source https://nuget.pkg.github.com/octo/index.json',
+			],
+			['pkg:nuget/Acme', 'pkg:nuget/Acme.Json'],
+		],
+		[
+			'nuget.org and GitHub Packages in one quoted command',
+			[
+				`bash -c 'dotnet nuget push dist/Acme.Json.1.0.0.nupkg --source github; dotnet nuget push dist/Acme.1.0.0.nupkg ${nugetOrg}'`,
+			],
+			['pkg:nuget/Acme'],
+		],
+		[
+			'nuget.org with a port',
+			['dotnet nuget push dist/Acme.1.0.0.nupkg --source https://api.nuget.org:443/v3/index.json'],
+			['pkg:nuget/Acme'],
+		],
+		[
+			'a source with a variable of the repository in it',
+			['dotnet nuget push dist/Acme.1.0.0.nupkg --source "https://${{ vars.NUGET_HOST }}/v3/index.json"'],
+			['pkg:nuget/Acme'],
+		],
 		['nuget.exe', ['nuget push dist/Acme.1.0.0.nupkg -Source nuget.org'], ['pkg:nuget/Acme']],
 		['a source in a variable', ['dotnet nuget push dist/Acme.1.0.0.nupkg --source "$SOURCE"'], ['pkg:nuget/Acme']],
+		[
+			'GitHub Packages, after more than one space',
+			['dotnet nuget push dist/Acme.1.0.0.nupkg --source   https://nuget.pkg.github.com/octo/index.json'],
+			[],
+		],
 		[
 			'GitHub Packages',
 			['dotnet nuget push dist/Acme.1.0.0.nupkg --source https://nuget.pkg.github.com/octo/index.json'],
@@ -410,7 +460,21 @@ describe('the packages that a workflow publishes', () => {
 		['a named feed', ['dotnet nuget push dist/Acme.1.0.0.nupkg --source github'], []],
 		['a folder', ['dotnet nuget push dist/Acme.1.0.0.nupkg -s ./feed'], []],
 	])('%s', (_, commands, packages) => {
-		expect(published(...commands)).toEqual(packages);
+		expect(published(commands)).toEqual(packages);
+	});
+
+	test('the package in the file name, when both projects are in the folder of the push', () => {
+		const projects = { 'src/Core.csproj': acme, 'src/Json.csproj': json };
+		expect(published([`cd src && dotnet nuget push Acme.1.0.0.nupkg ${nugetOrg}`], projects))
+			.toEqual(['pkg:nuget/Acme']);
+	});
+
+	test('an npm publication next to a push to GitHub Packages is still found', () => {
+		const command = `bash -c 'dotnet nuget push dist/Acme.1.0.0.nupkg --source github; npm publish'`;
+		expect(
+			targets([command], { ...separateFolders, 'package.json': '{ "name": "widget", "version": "1.0.0" }' })
+				.map(target => target.destination),
+		).toEqual(['npm']);
 	});
 });
 
@@ -462,8 +526,24 @@ describe('a new version', () => {
 			'Core.csproj has no fixed Version that Beepboop can edit',
 		],
 		['Version', project(''), 'Core.csproj has no fixed Version that Beepboop can edit'],
+		[
+			'Version',
+			project('<Version>1<!-- major -->.0.0</Version>'),
+			'Core.csproj has no fixed Version that Beepboop can edit',
+		],
 	])('is refused with a reason: %s', (key, before, reason) => {
 		expect(Result.getOrThrow(Result.flip(edit(before, key))).message).toBe(reason);
+	});
+
+	test('is refused when it also changes a package outside the release', () => {
+		const files = {
+			'Directory.Build.props': shared('<BaseVersion>1.0.0</BaseVersion>'),
+			'Core.csproj': project('<PackageId>Acme</PackageId><Version>$(BaseVersion)</Version>'),
+			'Json.csproj': project('<PackageId>Acme.Json</PackageId><Version>$(BaseVersion)-beta</Version>'),
+		};
+		const plan = planRelease(repository(files), discover(files), '2.0.0', ['pkg:nuget/Acme']);
+		expect(Effect.runSync(Effect.flip(plan)).message)
+			.toBe('The new version would also change packages outside the selection: pkg:nuget/Acme.Json');
 	});
 });
 
@@ -514,6 +594,16 @@ describe('nuget.org', () => {
 		expect(outcome).toMatchObject({ _tag: 'LookupFailed', reason: 'socket closed' });
 	});
 
+	test('an answer without the expected fields says which one', async () => {
+		const publication = defined(referenceProbe('pkg:nuget/kjanat.Runny', '0.6.0'));
+		const pages = { [`${packages}/kjanat.runny/0.6.0.json`]: {} };
+		const outcome = await Effect.runPromise(verifyPublication(publication, site(pages)));
+		expect(outcome).toMatchObject({
+			_tag: 'LookupFailed',
+			reason: 'invalid registry response: Missing key\n  at ["listed"]',
+		});
+	});
+
 	test('an unlisted version is rejected', async () => {
 		const pages = { [`${packages}/kjanat.runny/0.6.0.json`]: { listed: false } };
 		expect(await check('pkg:nuget/kjanat.Runny', pages)).toBe('Rejected');
@@ -555,6 +645,17 @@ describe('nuget.org', () => {
 				[page('new')]: { items: listing(['2.0.0-rc.1', true]) },
 			}),
 		).toEqual(['published', '1.1.0']);
+	});
+
+	test('a stable version on an older page counts before a newer prerelease with four numbers', async () => {
+		const page = (name: string) => `${packages}/acme/page/${name}.json`;
+		expect(
+			await latest({
+				[`${packages}/acme/index.json`]: { items: [{ '@id': page('old') }, { '@id': page('new') }] },
+				[page('old')]: { items: listing(['1.0.0', true]) },
+				[page('new')]: { items: listing(['2.0.0.1-alpha', true]) },
+			}),
+		).toEqual(['published', '1.0.0']);
 	});
 
 	test('a package that does not exist is missing', async () => {

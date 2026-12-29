@@ -95,7 +95,7 @@ function nugetMissing(snapshot: Snapshot, pkg: Package): string[] {
 		description: set('PackageDescription', 'Description'),
 		license: set('PackageLicenseExpression', 'PackageLicenseFile'),
 		// PublishRepositoryUrl lets .NET fill in the address of the Git remote.
-		repository: set('RepositoryUrl', 'PackageProjectUrl', 'PublishRepositoryUrl'),
+		repository: set('RepositoryUrl', 'PackageProjectUrl') || properties.possiblyTrue('PublishRepositoryUrl'),
 	});
 }
 

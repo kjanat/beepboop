@@ -26,8 +26,8 @@ import {
 import {
 	executed,
 	isolatedLines,
-	nugetPush,
 	posixShell,
+	pushesToNugetOrg,
 	walkDirectories,
 } from '@/discovery/domain/release-graph/shell.ts';
 import type { ActionRole } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
@@ -114,7 +114,7 @@ export interface Workflow {
 
 interface Pattern {
 	destination: ObservedDestination;
-	command?: RegExp | RE2;
+	command?: { test(command: string): boolean };
 	action?: RegExp | RE2;
 }
 const patterns: readonly Pattern[] = [
@@ -143,7 +143,7 @@ const patterns: readonly Pattern[] = [
 		),
 		action: re2(/^pypa\/gh-action-pypi-publish@/),
 	},
-	{ destination: 'nuget', command: nugetPush },
+	{ destination: 'nuget', command: { test: pushesToNugetOrg } },
 	{
 		destination: 'oci',
 		command: re2(
