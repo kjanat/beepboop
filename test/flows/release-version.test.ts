@@ -83,6 +83,7 @@ test('a major release moves a Go module to its new path', () => {
 	expect(prepared('2.2.0')).toBeUndefined();
 	const first = { ...moved, previousModule: undefined };
 	expect(Exit.isFailure(bumped([published, first], 'major'))).toBe(true);
+	expect(Effect.runSync(bumpedVersion([published, first], { bump: 'major' }))).toBeUndefined();
 });
 
 const unanswered = (version: string): Package => ({
@@ -93,6 +94,23 @@ const unanswered = (version: string): Package => ({
 	published: undefined,
 	publicationStatus: 'failed',
 });
+
+test('a bump says which package the registry did not answer for', () => {
+	const packages = [{ ...manifest('1.1.0'), published: '1.1.0' }, { ...unanswered('1.1.0'), version: undefined }];
+	const refused = Effect.runSync(Effect.flip(resolvePackageVersion(packages, { bump: 'minor' })));
+	expect(refused.message).toBe(
+		'The registry did not answer for pkg:npm/gadget. Try again, or select an explicit version',
+	);
+	expect(Effect.runSync(bumpedVersion(packages, { bump: 'minor' }))).toBeUndefined();
+});
+
+test('a package without a release joins the version that the others go to', () => {
+	const first: Package = { ...unanswered('1.0.0'), publicationStatus: 'missing' };
+	const packages = [{ ...manifest('1.1.0'), published: '1.1.0' }, first];
+	expect(Effect.runSync(recommendedVersion(packages))).toBe('1.1.1');
+	expect(Effect.runSync(bumpedVersion(packages, { bump: 'patch' }))).toBeUndefined();
+});
+
 const resolved = (packages: Package[], version: string) =>
 	Effect.runSyncExit(resolvePackageVersion(packages, { version }));
 
