@@ -25,9 +25,14 @@ export class Properties {
 	find(name: string): Property | undefined {
 		return this.entries.get(name.toLowerCase());
 	}
+	/** The property, unless its text is or becomes empty. MSBuild treats that as not set. */
+	given(name: string): Property | undefined {
+		const property = this.find(name);
+		return property?.value === '' ? undefined : property;
+	}
 	/** Whether a build can set the property, also when only the build can tell. */
 	possible(name: string): boolean {
-		return !this.complete || this.conditional.has(name.toLowerCase()) || Boolean(this.find(name)?.raw);
+		return !this.complete || this.conditional.has(name.toLowerCase()) || this.given(name) !== undefined;
 	}
 	skip(element: XmlElement): void {
 		this.conditional.add(element.name.toLowerCase());
@@ -91,17 +96,22 @@ export function elements(parent: XmlElement, name?: string): XmlElement[] {
 		child instanceof XmlElement && (name === undefined || child.name === name)
 	);
 }
-/** Only the condition that lets the command line or an earlier file set a property applies without a build. */
-function applies(element: XmlElement, properties: Properties): boolean {
+/**
+ * Undefined when only a build can tell. Without a build, the only known condition is the one that lets the command line
+ * or an earlier file set a property.
+ */
+export function conditionHolds(element: XmlElement, properties: Properties): boolean | undefined {
 	const condition = element.attributes.Condition?.trim();
 	if (!condition) return true;
-	const unset = re2(/^'\$\(([A-Za-z_][\w-]*)\)'\s*==\s*''$/).exec(condition)?.[1];
-	return unset !== undefined && !properties.find(unset)?.raw;
+	const name = re2(/^'\$\(([A-Za-z_][\w-]*)\)'\s*==\s*''$/).exec(condition)?.[1];
+	if (name === undefined) return undefined;
+	const property = properties.given(name);
+	return property === undefined || (property.value === undefined ? undefined : false);
 }
 function setProperties(group: XmlElement, file: string, properties: Properties): void {
-	const read = applies(group, properties);
+	const read = conditionHolds(group, properties);
 	for (const property of elements(group)) {
-		if (read && applies(property, properties)) properties.set(property, file);
+		if (read && conditionHolds(property, properties)) properties.set(property, file);
 		else properties.skip(property);
 	}
 }
@@ -130,7 +140,7 @@ function imported(
 ): string | undefined {
 	const { Project: reference = '', Condition: condition = '' } = element.attributes;
 	const optional = re2(/^\s*Exists\(/i).test(condition);
-	if (!optional && !applies(element, properties)) {
+	if (!optional && !conditionHolds(element, properties)) {
 		properties.complete = false;
 		return undefined;
 	}

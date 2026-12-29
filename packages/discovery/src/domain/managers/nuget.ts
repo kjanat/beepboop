@@ -1,6 +1,8 @@
+import type { XmlElement } from '@rgrove/parse-xml';
 import { Effect } from 'effect';
 import type { Properties } from '@/discovery/domain/managers/msbuild.ts';
 import {
+	conditionHolds,
 	editProperty,
 	elements,
 	ownProperties,
@@ -47,8 +49,8 @@ function carriedBy(properties: Properties, name: string, manifest: string): Vers
 }
 function packageVersion(properties: Properties, manifest: string): { version?: string; versionSource: VersionSource } {
 	for (const name of ['PackageVersion', 'Version']) {
-		const property = properties.find(name);
-		if (!property?.raw) continue;
+		const property = properties.given(name);
+		if (!property) continue;
 		return {
 			...(property.value ? { version: normalizedNugetVersion(property.value) } : {}),
 			versionSource: carriedBy(properties, name, manifest),
@@ -56,8 +58,8 @@ function packageVersion(properties: Properties, manifest: string): { version?: s
 	}
 	const prefix = properties.value('VersionPrefix');
 	if (!prefix) return { versionSource: fileSource(manifest, 'Version') };
-	const suffix = properties.find('VersionSuffix');
-	if (!suffix?.raw) {
+	const suffix = properties.given('VersionSuffix');
+	if (!suffix) {
 		return {
 			version: normalizedNugetVersion(prefix),
 			versionSource: carriedBy(properties, 'VersionPrefix', manifest),
@@ -89,23 +91,23 @@ export const nugetDiscoverer: DiscovererOf<'nuget'> = {
 			const described = ownProperties(project, path).names().some(name => re2(/^Package[A-Z]/i).test(name));
 			if (!requested && !described) continue;
 			inventory.managers = ['nuget'];
-			const id = properties.find('PackageId') ?? properties.find('AssemblyName');
-			const name = id?.raw ? id.value : projectName(path);
+			const id = properties.given('PackageId') ?? properties.given('AssemblyName');
+			const name = id ? id.value : projectName(path);
 			if (name === undefined || !nugetPackageIdPattern.test(name)) {
 				inventory.diagnostics.push(
 					fileProblem(path, 'invalid-manifest', `Beepboop cannot read the package ID ${id?.raw}`, 'warning'),
 				);
 				continue;
 			}
-			const packable = properties.find('IsPackable')?.raw
+			const packable = properties.given('IsPackable')
 				? enabled(properties, 'IsPackable')
 				: !applicationSdk.test(project.attributes.Sdk ?? '');
 			names.set(path, name);
+			const used = (element: XmlElement) => conditionHolds(element, properties) !== false;
 			references.set(
 				name,
-				elements(project, 'ItemGroup').flatMap(group => elements(group, 'ProjectReference')).flatMap(reference =>
-					properties.path(reference.attributes.Include ?? '', path) ?? []
-				),
+				elements(project, 'ItemGroup').filter(used).flatMap(group => elements(group, 'ProjectReference')).filter(used)
+					.flatMap(reference => properties.path(reference.attributes.Include ?? '', path) ?? []),
 			);
 			inventory.packages.push({
 				manager: 'nuget',

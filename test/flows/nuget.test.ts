@@ -159,6 +159,22 @@ describe('the name and version of a project', () => {
 		]);
 	});
 
+	test.each([
+		[
+			'a condition that replaces it',
+			`<Version>$(Empty)</Version><Version Condition="'$(Version)' == ''">1.0.0</Version>`,
+			['1.0.0', 'Core.csproj#Version[2]'],
+		],
+		['Version', '<PackageVersion>$(Empty)</PackageVersion><Version>3.0.0</Version>', ['3.0.0', 'Core.csproj#Version']],
+		[
+			'VersionPrefix',
+			'<Version>$(Empty)</Version><VersionPrefix>4.0.0</VersionPrefix>',
+			['4.0.0', 'Core.csproj#VersionPrefix'],
+		],
+	])('an empty version leaves the version to %s', (_, properties, expected) => {
+		expect(versions({ 'Core.csproj': project(`${id}<Empty></Empty>${properties}`) })).toEqual([['Acme', ...expected]]);
+	});
+
 	test('a version keeps the value that a property had when the version was set', () => {
 		expect(versions({
 			'Directory.Build.props': shared('<BaseVersion>1.0.0</BaseVersion><Version>$(BaseVersion)</Version>'),
@@ -259,6 +275,21 @@ test('a package comes after the packages of the projects it refers to', () => {
 		'src/Core/Core.csproj': project('<PackageId>Core</PackageId>'),
 	});
 	expect(inventory.publicationOrder).toEqual(['pkg:nuget/Core', 'pkg:nuget/App']);
+});
+
+test('a reference that is switched off does not count', () => {
+	const off = `Condition="'$(UseCore)' == ''"`;
+	const reference = (condition = '') => `<ProjectReference Include="../Core/Core.csproj" ${condition} />`;
+	const dependencies = (items: string) =>
+		discover({
+			'Core/Core.csproj': project('<PackageId>Core</PackageId>'),
+			'Json/Json.csproj': project('<PackageId>Json</PackageId><UseCore>true</UseCore>', items),
+		}).packages.find(pkg => pkg.name === 'Json')?.dependencies;
+	expect([
+		dependencies(`<ItemGroup>${reference()}</ItemGroup>`),
+		dependencies(`<ItemGroup>${reference(off)}</ItemGroup>`),
+		dependencies(`<ItemGroup ${off}>${reference()}</ItemGroup>`),
+	]).toEqual([['Core'], [], []]);
 });
 
 describe('the packages that a workflow publishes', () => {
@@ -408,6 +439,14 @@ describe('nuget.org', () => {
 
 	test('a version that is not there yet is pending', async () => {
 		expect(await check('pkg:nuget/kjanat.Runny', {})).toBe('Pending');
+	});
+
+	test('a failed check says why', async () => {
+		const publication = defined(referenceProbe('pkg:nuget/kjanat.Runny', '0.6.0'));
+		const outcome = await Effect.runPromise(
+			verifyPublication(publication, () => Promise.reject(new Error('socket closed'))),
+		);
+		expect(outcome).toMatchObject({ _tag: 'LookupFailed', reason: 'socket closed' });
 	});
 
 	test('an unlisted version is rejected', async () => {

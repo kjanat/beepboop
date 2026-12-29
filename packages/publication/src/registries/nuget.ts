@@ -1,7 +1,8 @@
 import { Effect, Schema } from 'effect';
 import { normalizedNugetVersion, nugetDiscoverer, nugetPackageIdPattern } from '@/discovery/domain/managers/nuget.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
 import { compareVersions, isPrerelease } from '@/domain/semver.ts';
-import { responseJson } from '@/kernel/http/body.ts';
+import { ResponseReadError, responseJson } from '@/kernel/http/body.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import type { Adapter } from '@/publication/registries/registry.ts';
@@ -13,7 +14,6 @@ import {
 	registryRequest,
 	unconfirmed,
 	unpublished,
-	verificationFailure,
 } from '@/publication/registries/verification.ts';
 
 const packages = 'https://api.nuget.org/v3/registration5-gz-semver2';
@@ -84,6 +84,11 @@ export const nugetManager: Adapter<'nuget'> = {
 			const found = safeDecode(publishedVersion, yield* responseJson(response)).data;
 			if (!found) return result.failed(invalidRegistryResponse);
 			return found.listed ? result.published() : result.rejected();
-		}).pipe(Effect.scoped, Effect.orElseSucceed(() => result.failed(verificationFailure)));
+		}).pipe(
+			Effect.scoped,
+			Effect.catch(error =>
+				Effect.succeed(result.failed(decodeError(error instanceof ResponseReadError ? error.cause : error)))
+			),
+		);
 	},
 };
