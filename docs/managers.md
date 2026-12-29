@@ -51,7 +51,8 @@ with `IsPackable` set to `false` is private. The name is `PackageId`, else
 `Directory.Build.props` and `Directory.Build.targets` and the files that they
 import. It does not run a build, so it skips every condition except
 `'$(Name)' == ''` and `Exists(...)`. Version edits change only the text of the
-property, in the file that sets it. A version made from `VersionPrefix` and
+property, in the file that sets it. When that file sets the property more than
+once, the version source has a number, such as `Version[2]`. A version made from `VersionPrefix` and
 `VersionSuffix` cannot be edited. Verification reads the nuget.org registration of
 the version, and an unlisted version does not count as published. The repository's
 own workflow publishes the package. Packages on GitHub Packages are not verified.

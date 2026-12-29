@@ -7,6 +7,7 @@ import {
 	parseProject,
 	projectName,
 	projectProperties,
+	propertyKey,
 } from '@/discovery/domain/managers/msbuild.ts';
 import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
 import { emptyInventory } from '@/discovery/domain/managers/registry.ts';
@@ -42,7 +43,7 @@ function enabled(properties: Properties, name: string): boolean {
 }
 function carriedBy(properties: Properties, name: string, manifest: string): VersionSource {
 	const property = properties.origin(name);
-	return fileSource(property?.file ?? manifest, property?.name ?? name);
+	return property ? fileSource(property.file, propertyKey(property)) : fileSource(manifest, name);
 }
 function packageVersion(properties: Properties, manifest: string): { version?: string; versionSource: VersionSource } {
 	for (const name of ['PackageVersion', 'Version']) {
@@ -130,7 +131,7 @@ export const nugetDiscoverer: DiscovererOf<'nuget'> = {
 				),
 			);
 		}
-		const after = editProperty(before, source.file, source.key, version);
+		const after = editProperty(before, source.key, version);
 		return after === undefined
 			? Effect.fail(precondition(`${source.file} has no fixed ${source.key} that Beepboop can edit`))
 			: Effect.succeed(after);

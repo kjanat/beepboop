@@ -1,8 +1,9 @@
 import { Effect, Schema } from 'effect';
 import { normalizedNugetVersion, nugetDiscoverer, nugetPackageIdPattern } from '@/discovery/domain/managers/nuget.ts';
-import { compareVersions, isPrerelease, semverPattern } from '@/domain/semver.ts';
+import { compareVersions, isPrerelease } from '@/domain/semver.ts';
 import { responseJson } from '@/kernel/http/body.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
+import { re2 } from '@/kernel/text/re2.ts';
 import type { Adapter } from '@/publication/registries/registry.ts';
 import {
 	checkOutcomes,
@@ -26,13 +27,25 @@ const versionIndex = Schema.Struct({
 	items: Schema.Array(Schema.Struct({ '@id': Schema.String, items: Schema.optional(versions) })),
 });
 
+const versionParts = re2(/^(\d+\.\d+\.\d+)(?:\.(\d+))?(-[^+]+)?(?:\+.*)?$/);
+/** NuGet versions can have a fourth number, which semver does not have. */
+function compareNugetVersions(left: string, right: string): number {
+	const [, a = '', aFourth = '0', aPrerelease = ''] = versionParts.exec(left) ?? [];
+	const [, b = '', bFourth = '0', bPrerelease = ''] = versionParts.exec(right) ?? [];
+	return compareVersions(a, b) || Number(aFourth) - Number(bFourth)
+		|| compareVersions(`0.0.0${aPrerelease}`, `0.0.0${bPrerelease}`);
+}
 /** The newest version that nuget.org lists. A prerelease counts only when there is no stable version. */
-function newest(entries: typeof versions.Type): string | typeof unpublished {
+function newest(entries: typeof versions.Type): string | LookupFailure | typeof unpublished {
 	const listed = entries.flatMap(({ catalogEntry: { version, listed } }) =>
-		listed !== false && semverPattern.test(version) ? [version] : []
+		listed !== false && versionParts.test(version) ? [version] : []
 	);
 	const stable = listed.filter(version => !isPrerelease(version));
-	return (stable.length ? stable : listed).toSorted(compareVersions).at(-1) ?? unpublished;
+	const version = (stable.length ? stable : listed).toSorted(compareNugetVersions).at(-1);
+	if (version === undefined) return unpublished;
+	return versionParts.exec(version)?.[2] === undefined
+		? version
+		: new LookupFailure(`unsupported four-number version ${version}`);
 }
 
 export const nugetManager: Adapter<'nuget'> = {
@@ -45,6 +58,7 @@ export const nugetManager: Adapter<'nuget'> = {
 			separate = index.items.flatMap(page => page.items ? [] : [page['@id']]);
 			return newest(index.items.flatMap(page => page.items ?? []));
 		});
+		if (inline._tag === 'LookupFailed') return inline;
 		let found = inline;
 		for (const url of separate.toReversed()) {
 			if (found._tag === 'Published' && !isPrerelease(found.version)) break;

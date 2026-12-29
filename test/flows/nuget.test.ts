@@ -159,6 +159,13 @@ describe('the name and version of a project', () => {
 		]);
 	});
 
+	test('a version keeps the value that a property had when the version was set', () => {
+		expect(versions({
+			'Directory.Build.props': shared('<BaseVersion>1.0.0</BaseVersion><Version>$(BaseVersion)</Version>'),
+			'Core.csproj': project(`${id}<BaseVersion>2.0.0</BaseVersion>`),
+		})).toEqual([['Acme', '1.0.0', 'Directory.Build.props#BaseVersion']]);
+	});
+
 	test('a version that refers to another property is edited where the text is', () => {
 		expect(versions({
 			'Directory.Build.props': shared('<BaseVersion>4.1.0</BaseVersion>'),
@@ -289,6 +296,14 @@ describe('the packages that a workflow publishes', () => {
 			['dotnet pack src/Json/Json.csproj -o dist', `dotnet nuget push "dist/*.nupkg" ${nugetOrg}`],
 			['pkg:nuget/Acme.Json'],
 		],
+		[
+			'only the package for nuget.org when another one goes to GitHub Packages',
+			[
+				`dotnet nuget push dist/Acme.1.0.0.nupkg ${nugetOrg}`,
+				'dotnet nuget push dist/Acme.Json.1.0.0.nupkg --source https://nuget.pkg.github.com/octo/index.json',
+			],
+			['pkg:nuget/Acme'],
+		],
 		['nuget.exe', ['nuget push dist/Acme.1.0.0.nupkg -Source nuget.org'], ['pkg:nuget/Acme']],
 		['a source in a variable', ['dotnet nuget push dist/Acme.1.0.0.nupkg --source "$SOURCE"'], ['pkg:nuget/Acme']],
 		[
@@ -316,14 +331,27 @@ describe('a new version', () => {
 		expect(edit(file('1.2.3'), 'Version')).toEqual(Result.succeed(file('2.0.0')));
 	});
 
+	/** The project file after a release of 2.0.0. */
+	function released(files: Record<string, string>) {
+		const [pkg] = discover(files).packages;
+		const source = defined(pkg).versionSource;
+		if (source.kind !== 'file') throw new Error('The version is not in a file');
+		return [source.file, Result.getOrThrow(edit(defined(files[source.file]), defined(source.key), source.file))];
+	}
+
 	test('goes to the last of two version lines, because that is the one that .NET uses', () => {
 		const file = (version: string) =>
+			`<Project><PropertyGroup><PackageId>Acme</PackageId><Version>1.0.0</Version></PropertyGroup><PropertyGroup><Version>${version}</Version></PropertyGroup></Project>`;
+		expect(released({ 'Core.csproj': file('1.1.0') })).toEqual(['Core.csproj', file('2.0.0')]);
+	});
+
+	test('goes to the first of two version lines when Directory.Build.props rules out the second', () => {
+		const file = (version: string) =>
 			project(
-				'<Version>1.0.0</Version>',
-				shared(`<Version>${version}</Version>`)
-					.replace('<Project>', '').replace('</Project>', ''),
+				`<PackageId>Acme</PackageId><Version>${version}</Version><Version Condition="'$(BaseVersion)' == ''">5.0.0</Version>`,
 			);
-		expect(edit(file('1.1.0'), 'Version')).toEqual(Result.succeed(file('2.0.0')));
+		const files = { 'Directory.Build.props': shared('<BaseVersion>3.0.0</BaseVersion>'), 'Core.csproj': file('1.0.0') };
+		expect(released(files)).toEqual(['Core.csproj', file('2.0.0')]);
 	});
 
 	test.each([
@@ -358,16 +386,19 @@ describe('nuget.org', () => {
 		const publication = defined(referenceProbe(reference, '0.6.0'));
 		return (await Effect.runPromise(verifyPublication(publication, site(pages))))._tag;
 	}
-	async function latest(pages: Record<string, unknown>) {
+	function published(pages: Record<string, unknown>) {
 		const { packages: found } = discover({ 'Acme.csproj': project('<PackageId>Acme</PackageId>') });
-		const inventory = await Effect.runPromise(resolvePublished({
+		return Effect.runPromise(resolvePublished({
 			packages: found,
 			workflows: [],
 			managers: [],
 			diagnostics: [],
 			publicationOrder: [],
 		}, site(pages)));
-		return [inventory.packages[0]?.publicationStatus, inventory.packages[0]?.published];
+	}
+	async function latest(pages: Record<string, unknown>) {
+		const [pkg] = (await published(pages)).packages;
+		return [pkg?.publicationStatus, pkg?.published];
 	}
 
 	test('a listed version is published. The address has the name in lower case', async () => {
@@ -394,6 +425,15 @@ describe('nuget.org', () => {
 		const items = listing(['1.9.0', true], ['1.10.0', true], ['1.11.0', false], ['2.0.0-rc.1', true]);
 		expect(await latest({ [`${packages}/acme/index.json`]: { items: [{ '@id': 'page', items }] } }))
 			.toEqual(['published', '1.10.0']);
+	});
+
+	test('a newest version with four numbers is reported, because Beepboop cannot release after it', async () => {
+		const items = listing(['1.2.3', true], ['1.2.3.4', true], ['1.2.3.10', true], ['1.2.2.99', true]);
+		const inventory = await published({ [`${packages}/acme/index.json`]: { items: [{ '@id': 'page', items }] } });
+		expect([inventory.packages[0]?.publicationStatus, inventory.diagnostics.map(entry => entry.message)]).toEqual([
+			'failed',
+			['nuget:Acme: unsupported four-number version 1.2.3.10 from https://api.nuget.org/v3/registration5-gz-semver2/acme/index.json'],
+		]);
 	});
 
 	test('a package with a long history has its versions on separate pages', async () => {

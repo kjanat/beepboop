@@ -12,6 +12,8 @@ export interface Property {
 	name: string;
 	file: string;
 	element: XmlElement;
+	/** The property that held the text when this one was set to `$(Name)`. */
+	origin: Property | undefined;
 }
 /** MSBuild ignores the case of property names. */
 export class Properties {
@@ -38,22 +40,20 @@ export class Properties {
 	}
 	set(element: XmlElement, file: string): void {
 		const raw = element.text.trim();
+		const reference = re2(/^\$\(([A-Za-z_][\w-]*)\)$/).exec(raw)?.[1];
 		this.entries.set(element.name.toLowerCase(), {
 			name: element.name,
 			raw,
 			value: this.expand(raw),
 			file,
 			element,
+			origin: reference === undefined ? undefined : this.origin(reference),
 		});
 	}
 	/** Follows `$(Name)` to the property that holds the text. */
 	origin(name: string): Property | undefined {
 		const property = this.find(name);
-		const reference = property && re2(/^\$\(([A-Za-z_][\w-]*)\)$/).exec(property.raw)?.[1];
-		const next = reference === undefined || reference.toLowerCase() === name.toLowerCase()
-			? undefined
-			: this.find(reference);
-		return next ? this.origin(next.name) : property;
+		return property?.origin ?? property;
 	}
 	/** The repository path of a reference in a project file. MSBuild accepts backslashes on every system. */
 	path(reference: string, file: string): string | undefined {
@@ -167,10 +167,24 @@ export function projectProperties(files: Readonly<Record<string, string>>, path:
 	return properties;
 }
 
+function sameProperty(project: XmlElement, name: string): XmlElement[] {
+	return elements(project, 'PropertyGroup').flatMap(group => elements(group)).filter(element =>
+		element.name.toLowerCase() === name.toLowerCase()
+	);
+}
+/** `Version`, or `Version[2]` for the second of several in a file. Only the whole project tells which one counts. */
+export function propertyKey({ name, element }: Property): string {
+	const project = element.parent?.parent;
+	const same = project instanceof XmlElement ? sameProperty(project, name) : [];
+	return same.length > 1 ? `${name}[${same.indexOf(element) + 1}]` : name;
+}
+
 /** Replaces the text of a property and leaves every other byte of the file as it is. */
-export function editProperty(source: string, file: string, name: string, value: string): string | undefined {
+export function editProperty(source: string, key: string, value: string): string | undefined {
+	const [, name = key, position] = re2(/^(.+)\[(\d+)\]$/).exec(key) ?? [];
 	const project = parseProject(source);
-	const element = project && ownProperties(project, file).find(name)?.element;
+	const same = project ? sameProperty(project, name) : [];
+	const element = position === undefined ? same.length === 1 ? same[0] : undefined : same[Number(position) - 1];
 	const [text, ...others] = element?.children ?? [];
 	if (!(text instanceof XmlText) || others.length || text.text.includes('$(')) return undefined;
 	const written = source.slice(text.start, text.end);

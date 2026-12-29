@@ -438,14 +438,16 @@ function defaultMembers(snapshot: Snapshot, directory: string): string[] {
 		? members.flatMap(member => typeof member === 'string' ? [within(directory, member)] : [])
 		: [];
 }
+function commandText(effect: StepEffect): string {
+	const command = effect.kind === 'publish' || effect.kind === 'release' ? effect.text : '';
+	const directory = effect.kind === 'publish' && effect.directory ? `cd ${effect.directory}\n` : '';
+	return `${directory}${command}`;
+}
 function sourceText(subset: { job: Job; effect: StepEffect }[]): string {
 	const scoped = subset.some(entry => entry.effect.kind === 'publish' && entry.effect.condition !== undefined);
-	return subset.map(entry => {
-		const effect = entry.effect;
-		const command = effect.kind === 'publish' || effect.kind === 'release' ? effect.text : '';
-		const directory = effect.kind === 'publish' && effect.directory ? `cd ${effect.directory}\n` : '';
-		return `${directory}${command}${scoped ? '' : `\n${entry.job.runs.join('\n')}`}`;
-	}).join('\n');
+	return subset.map(entry => `${commandText(entry.effect)}${scoped ? '' : `\n${entry.job.runs.join('\n')}`}`).join(
+		'\n',
+	);
 }
 function sourceKey(entry: { workflow: string; job: Job; effect: StepEffect }): string {
 	const guard = entry.effect.kind === 'publish' ? entry.effect.condition : undefined;
@@ -754,8 +756,12 @@ function targetsOf(
 		if (destination === 'nuget') {
 			const candidates = managed('nuget');
 			const choose = (subset: typeof found): { packages: Package[]; cited: boolean } => {
-				const subsetText = sourceText(subset);
-				const cited = candidates.filter(pkg => citesNugetPackage(subsetText, pkg));
+				const citedBy = (text: string) => candidates.filter(pkg => citesNugetPackage(text, pkg));
+				// The other commands of the job can push other packages elsewhere, so they count only when a push names none.
+				const pushed = subset.map(entry => citedBy(commandText(entry.effect)));
+				const cited = pushed.every(packages => packages.length)
+					? candidates.filter(pkg => pushed.some(packages => packages.includes(pkg)))
+					: citedBy(sourceText(subset));
 				return cited.length ? { packages: cited, cited: true } : { packages: candidates, cited: false };
 			};
 			const { packages, cited } = choose(found);
