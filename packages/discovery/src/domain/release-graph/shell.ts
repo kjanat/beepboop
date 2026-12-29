@@ -7,9 +7,18 @@ const dryRun =
 const cargoRehearsalRegistry =
 	/\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s--(?:registry[= ]["']?(?!crates-io\b)[\w.-]|index\b)/;
 const registryFlag = re2(/(?:^|\s)--(registry|repository(?:-url)?)[= ]["']?([^\s"';&|]+)/g);
+export const nugetPush = re2(/\b(?:dotnet\s+nuget|nuget(?:\.exe)?)\s+push\b/i);
+const nugetSource = re2(/(?:^|\s)(?:--source|-source|-s)[= ]["']?([^\s"';&|]+)/ig);
+/** `dotnet nuget push` also uploads to GitHub Packages, a private feed or a folder. */
+function otherNugetFeed(command: string): boolean {
+	if (!nugetPush.test(command)) return false;
+	return [...findAll(command, nugetSource)].some(([, source = '']) =>
+		!source.includes('$') && !re2(/^(?:https:\/\/(?:[a-z]+\.)?nuget\.org(?:\/|$)|nuget(?:\.org)?$)/i).test(source)
+	);
+}
 function rehearsing(command: string): boolean {
 	const literal = command.replace(re2(/\$\{\{[^}]*\}\}/g), '');
-	if (dryRun.test(literal) || cargoRehearsalRegistry.test(literal)) return true;
+	if (dryRun.test(literal) || cargoRehearsalRegistry.test(literal) || otherNugetFeed(literal)) return true;
 	for (const [, flag, value] of findAll(literal, registryFlag)) {
 		if (!value) continue;
 		if (flag !== 'registry' && value === 'testpypi') return true;

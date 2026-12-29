@@ -127,7 +127,7 @@ export interface ReleaseGraph {
 	unresolved: string[];
 }
 
-const registryLikeOption = re2(/^(?:npm|jsr|pypi|crates-io|mirror|oci|docker|aur|winget)$/);
+const registryLikeOption = re2(/^(?:npm|jsr|pypi|nuget|crates-io|mirror|oci|docker|aur|winget)$/);
 const entryEvents = ['push', 'release', 'workflow_dispatch', 'schedule', 'workflow_run', 'repository_dispatch'];
 const downstreamDestinations: readonly ObservedDestination[] = ['aur', 'homebrew', 'scoop', 'winget', 'zed-extensions'];
 const optionalDestinations: readonly ObservedDestination[] = [...downstreamDestinations, 'docs', 'oci-artifact'];
@@ -348,6 +348,14 @@ function compatibilityNames(snapshot: Snapshot, text: string, binaries: readonly
 }
 function mentions(text: string, name: string): boolean {
 	return new RegExp(`(?<![\\w-])${escapeRegExp(name)}(?![\\w-])`).test(text);
+}
+/** The ID in a file name such as `dist/Acme.Core.1.2.0.nupkg`, or the project or its folder. */
+function citesNugetPackage(text: string, pkg: Package): boolean {
+	const id = `(?<![\\w.-])${escapeRegExp(pkg.name)}\\.(?:nupkg\\b|(?![A-Za-z_])[^\\s"';]*\\.nupkg\\b)`;
+	const directory = parentDirectory(pkg.manifest);
+	const project = `(?<![\\w.-])${escapeRegExp(pkg.manifest)}(?![\\w.-])`;
+	const folder = directory ? `|(?<![\\w./-])(?:\\./)?${escapeRegExp(directory)}/?(?![\\w./-])` : '';
+	return new RegExp(`${id}|${project}${folder}`, 'i').test(text);
 }
 function normalized(name: string): string {
 	return `(?<![\\w-])${
@@ -738,6 +746,30 @@ function targetsOf(
 					[...new Set(found.map(sourceKey))].map(operation => [
 						operation,
 						choose(found.filter(entry => sourceKey(entry) === operation)).map(identify),
+					]),
+				),
+			});
+			continue;
+		}
+		if (destination === 'nuget') {
+			const candidates = managed('nuget');
+			const choose = (subset: typeof found): { packages: Package[]; cited: boolean } => {
+				const subsetText = sourceText(subset);
+				const cited = candidates.filter(pkg => citesNugetPackage(subsetText, pkg));
+				return cited.length ? { packages: cited, cited: true } : { packages: candidates, cited: false };
+			};
+			const { packages, cited } = choose(found);
+			targets.push({
+				...base,
+				selection: cited || packages.length < 2 ? 'cited' : 'all',
+				names: packages.map(pkg => pkg.name),
+				packages: packages.map(packageId),
+				variants: [],
+				optionalVariants: [],
+				sources: Object.fromEntries(
+					[...new Set(found.map(sourceKey))].map(operation => [
+						operation,
+						choose(found.filter(entry => sourceKey(entry) === operation)).packages.map(packageId),
 					]),
 				),
 			});

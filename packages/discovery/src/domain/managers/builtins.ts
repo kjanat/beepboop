@@ -4,6 +4,7 @@ import { goDiscoverer } from '@/discovery/domain/managers/go.ts';
 import { goreleaserDiscoverer } from '@/discovery/domain/managers/goreleaser.ts';
 import { jsrDiscoverer } from '@/discovery/domain/managers/jsr.ts';
 import { npmDiscoverer } from '@/discovery/domain/managers/npm.ts';
+import { nugetDiscoverer } from '@/discovery/domain/managers/nuget.ts';
 import { discoverHooks } from '@/discovery/domain/managers/precommit.ts';
 import { pypiDiscoverer } from '@/discovery/domain/managers/pypi.ts';
 import type { DiscovererOf } from '@/discovery/domain/managers/registry.ts';
@@ -28,6 +29,7 @@ export const discoverers = {
 	vscode: vscodeDiscoverer,
 	jsr: jsrDiscoverer,
 	pypi: pypiDiscoverer,
+	nuget: nugetDiscoverer,
 	workflow: workflowDiscoverer,
 	'github-release': { name: 'github-release', discover: workflowDetected('github-release') },
 	oci: { name: 'oci', discover: workflowDetected('oci') },

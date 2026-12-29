@@ -1,0 +1,178 @@
+import { parseXml, XmlElement, XmlError, XmlText } from '@rgrove/parse-xml';
+import { parentDirectory, walkRelative } from '@/kernel/path/relative-path.ts';
+import { re2 } from '@/kernel/text/re2.ts';
+
+const sharedProperties = 'Directory.Build.props';
+const sharedTargets = 'Directory.Build.targets';
+
+export interface Property {
+	/** Undefined when the value depends on something that only a build knows. */
+	value: string | undefined;
+	raw: string;
+	name: string;
+	file: string;
+	element: XmlElement;
+}
+/** MSBuild ignores the case of property names. */
+export class Properties {
+	private readonly entries = new Map<string, Property>();
+	private readonly conditional = new Set<string>();
+	/** False when a file that the project imports is not in the snapshot. */
+	complete = true;
+	constructor(private readonly project: string) {}
+	find(name: string): Property | undefined {
+		return this.entries.get(name.toLowerCase());
+	}
+	/** Whether a build can set the property, also when only the build can tell. */
+	possible(name: string): boolean {
+		return !this.complete || this.conditional.has(name.toLowerCase()) || Boolean(this.find(name)?.raw);
+	}
+	skip(element: XmlElement): void {
+		this.conditional.add(element.name.toLowerCase());
+	}
+	value(name: string): string | undefined {
+		return this.find(name)?.value;
+	}
+	names(): string[] {
+		return [...this.entries.values()].map(property => property.name);
+	}
+	set(element: XmlElement, file: string): void {
+		const raw = element.text.trim();
+		this.entries.set(element.name.toLowerCase(), {
+			name: element.name,
+			raw,
+			value: this.expand(raw),
+			file,
+			element,
+		});
+	}
+	/** Follows `$(Name)` to the property that holds the text. */
+	origin(name: string): Property | undefined {
+		const property = this.find(name);
+		const reference = property && re2(/^\$\(([A-Za-z_][\w-]*)\)$/).exec(property.raw)?.[1];
+		const next = reference === undefined || reference.toLowerCase() === name.toLowerCase()
+			? undefined
+			: this.find(reference);
+		return next ? this.origin(next.name) : property;
+	}
+	/** The repository path of a reference in a project file. MSBuild accepts backslashes on every system. */
+	path(reference: string, file: string): string | undefined {
+		const expanded = this.expand(reference, {
+			msbuildthisfiledirectory: `/${parentDirectory(file)}/`,
+			msbuildprojectdirectory: `/${parentDirectory(this.project)}`,
+		})?.replaceAll('\\', '/');
+		if (!expanded) return undefined;
+		const { path, escaped } = walkRelative(expanded.startsWith('/') ? '' : parentDirectory(file), expanded);
+		return escaped ? undefined : path;
+	}
+	private expand(raw: string, folders: Readonly<Record<string, string>> = {}): string | undefined {
+		let known = true;
+		const value = raw.replace(re2(/\$\(([A-Za-z_][\w-]*)\)/g), (_, name: string) => {
+			const key = name.toLowerCase();
+			const found = key === 'msbuildprojectname' ? projectName(this.project) : folders[key] ?? this.value(name);
+			known &&= found !== undefined;
+			return found ?? '';
+		});
+		return known && !value.includes('$(') ? value : undefined;
+	}
+}
+
+export function parseProject(source: string): XmlElement | undefined {
+	try {
+		const { root } = parseXml(source, { includeOffsets: true });
+		return root?.name === 'Project' ? root : undefined;
+	} catch (error) {
+		if (error instanceof XmlError) return undefined;
+		throw error;
+	}
+}
+export function elements(parent: XmlElement, name?: string): XmlElement[] {
+	return parent.children.filter((child): child is XmlElement =>
+		child instanceof XmlElement && (name === undefined || child.name === name)
+	);
+}
+/** Only the condition that lets the command line or an earlier file set a property applies without a build. */
+function applies(element: XmlElement, properties: Properties): boolean {
+	const condition = element.attributes.Condition?.trim();
+	if (!condition) return true;
+	const unset = re2(/^'\$\(([A-Za-z_][\w-]*)\)'\s*==\s*''$/).exec(condition)?.[1];
+	return unset !== undefined && !properties.find(unset)?.raw;
+}
+function setProperties(group: XmlElement, file: string, properties: Properties): void {
+	const read = applies(group, properties);
+	for (const property of elements(group)) {
+		if (read && applies(property, properties)) properties.set(property, file);
+		else properties.skip(property);
+	}
+}
+export function ownProperties(project: XmlElement, file: string): Properties {
+	const properties = new Properties(file);
+	for (const group of elements(project, 'PropertyGroup')) setProperties(group, file, properties);
+	return properties;
+}
+export function projectName(path: string): string {
+	return path.slice(path.lastIndexOf('/') + 1).replace(re2(/\.[^.]+$/), '');
+}
+
+/** MSBuild reads only the closest shared file. That file can import the next one. */
+function closest(files: Readonly<Record<string, string>>, directory: string, name: string): string | undefined {
+	for (let current = directory;; current = parentDirectory(current)) {
+		const path = current ? `${current}/${name}` : name;
+		if (files[path] !== undefined) return path;
+		if (!current) return undefined;
+	}
+}
+function imported(
+	files: Readonly<Record<string, string>>,
+	file: string,
+	element: XmlElement,
+	properties: Properties,
+): string | undefined {
+	const { Project: reference = '', Condition: condition = '' } = element.attributes;
+	const optional = re2(/^\s*Exists\(/i).test(condition);
+	if (!optional && !applies(element, properties)) {
+		properties.complete = false;
+		return undefined;
+	}
+	const above = re2(/^\$\(\[MSBuild\]::GetPathOfFileAbove\('?([\w.-]+)'?/i).exec(reference)?.[1];
+	const directory = parentDirectory(file);
+	const path = above === undefined
+		? properties.path(reference, file)
+		: directory
+		? closest(files, parentDirectory(directory), above)
+		: undefined;
+	if (!optional && (path === undefined || files[path] === undefined)) properties.complete = false;
+	return path;
+}
+
+/** Reads the properties of a project in the order in which MSBuild sets them. */
+export function projectProperties(files: Readonly<Record<string, string>>, path: string): Properties {
+	const properties = new Properties(path);
+	const read = new Set<string>();
+	const evaluate = (file: string | undefined) => {
+		const source = file === undefined ? undefined : files[file];
+		if (file === undefined || source === undefined || read.has(file)) return;
+		read.add(file);
+		const project = parseProject(source);
+		if (!project) return;
+		for (const element of elements(project)) {
+			if (element.name === 'PropertyGroup') setProperties(element, file, properties);
+			else if (element.name === 'Import') evaluate(imported(files, file, element, properties));
+		}
+	};
+	const directory = parentDirectory(path);
+	evaluate(closest(files, directory, sharedProperties));
+	evaluate(path);
+	evaluate(closest(files, directory, sharedTargets));
+	return properties;
+}
+
+/** Replaces the text of a property and leaves every other byte of the file as it is. */
+export function editProperty(source: string, file: string, name: string, value: string): string | undefined {
+	const project = parseProject(source);
+	const element = project && ownProperties(project, file).find(name)?.element;
+	const [text, ...others] = element?.children ?? [];
+	if (!(text instanceof XmlText) || others.length || text.text.includes('$(')) return undefined;
+	const written = source.slice(text.start, text.end);
+	return source.slice(0, text.start) + written.replace(written.trim(), value) + source.slice(text.end);
+}

@@ -36,7 +36,7 @@ export function parseIdentity(
 	const catalogType = managerSpec(pkg.manager).purlType;
 	const type = pkg.manager === 'go' && pkg.name.includes('/')
 		? 'golang'
-		: catalogType === 'npm' || catalogType === 'cargo' || catalogType === 'pypi'
+		: catalogType === 'npm' || catalogType === 'cargo' || catalogType === 'pypi' || catalogType === 'nuget'
 		? catalogType
 		: (repository || pkg.name.includes('/')) && catalogType === 'github'
 		? 'github'

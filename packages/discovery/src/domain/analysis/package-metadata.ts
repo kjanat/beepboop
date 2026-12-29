@@ -2,6 +2,7 @@ import { Result } from 'effect';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
 import { matchesPathGlob } from '@/discovery/domain/globs.ts';
 import { object, tomlTable } from '@/discovery/domain/managers/manifest-editing.ts';
+import { projectProperties } from '@/discovery/domain/managers/msbuild.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -86,11 +87,24 @@ function pypiMissing(snapshot: Snapshot, pkg: Package): string[] {
 	});
 }
 
+function nugetMissing(snapshot: Snapshot, pkg: Package): string[] {
+	const properties = projectProperties(snapshot.files, pkg.manifest);
+	const set = (...names: string[]) => names.some(name => properties.possible(name));
+	return lacking({
+		README: set('PackageReadmeFile'),
+		description: set('PackageDescription', 'Description'),
+		license: set('PackageLicenseExpression', 'PackageLicenseFile'),
+		// PublishRepositoryUrl lets .NET fill in the address of the Git remote.
+		repository: set('RepositoryUrl', 'PackageProjectUrl', 'PublishRepositoryUrl'),
+	});
+}
+
 function missing(snapshot: Snapshot, pkg: Package): string[] {
 	if (!publishable(pkg) || pkg.generated) return [];
 	if (pkg.manager === 'cargo') return cargoMissing(snapshot, pkg);
 	if (pkg.manager === 'npm') return npmMissing(snapshot, pkg);
 	if (pkg.manager === 'pypi') return pypiMissing(snapshot, pkg);
+	if (pkg.manager === 'nuget') return nugetMissing(snapshot, pkg);
 	return [];
 }
 

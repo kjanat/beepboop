@@ -5,6 +5,7 @@ import { goManager } from '@/publication/registries/go.ts';
 import { goreleaserManager } from '@/publication/registries/goreleaser.ts';
 import { jsrManager } from '@/publication/registries/jsr.ts';
 import { npmManager } from '@/publication/registries/npm.ts';
+import { nugetManager } from '@/publication/registries/nuget.ts';
 import { ociManager } from '@/publication/registries/oci.ts';
 import { pypiManager } from '@/publication/registries/pypi.ts';
 import type { Adapter } from '@/publication/registries/registry.ts';
@@ -17,6 +18,7 @@ const adapters = {
 	vscode: vscodeManager,
 	jsr: jsrManager,
 	pypi: pypiManager,
+	nuget: nugetManager,
 	workflow: discoverers.workflow,
 	'github-release': discoverers['github-release'],
 	oci: ociManager,

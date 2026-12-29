@@ -52,6 +52,9 @@ export function registryHref(
 	if (destination === 'pypi') {
 		return `https://pypi.org/project/${encodePath(name)}/${version ? `${encodePath(version)}/` : ''}`;
 	}
+	if (destination === 'nuget') {
+		return `https://www.nuget.org/packages/${encodePath(name, version ?? '')}`;
+	}
 	if (destination === 'crates-io') {
 		return `https://crates.io/crates/${encodePath(name, version?.replace(re2(/^v/), '') ?? '')}`;
 	}
