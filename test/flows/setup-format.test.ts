@@ -191,10 +191,14 @@ test.each([
 `,
 		{},
 	],
-	['only a local action', `\
+	[
+		'only a local action',
+		`\
       - uses: ./actions/setup
       - run: npm publish
-`, {}],
+`,
+		{},
+	],
 ])(
 	'a repository without the configuration file stays unconfigured when its publish workflow has %s',
 	async (_case, steps, extra: Record<string, string>) => {
@@ -202,8 +206,7 @@ test.each([
 			'package.json': npmManifest('lib', '1.0.0'),
 			'README.md': '# lib\n',
 			LICENSE: licenseText,
-			'.github/workflows/publish.yml':
-				`\
+			'.github/workflows/publish.yml': `\
 name: Publish
 on: workflow_dispatch
 jobs:

@@ -271,9 +271,9 @@ test('the publish code covers every module the publish job runs or bundles', asy
 		deps: { neverBundle: true },
 		treeshake: false,
 	});
-	const loaded = new Set(bundles.flatMap(bundle =>
-		bundle.chunks.flatMap(chunk => chunk.type === 'chunk' ? chunk.moduleIds : [])
-	));
+	const loaded = new Set(
+		bundles.flatMap(bundle => bundle.chunks.flatMap(chunk => chunk.type === 'chunk' ? chunk.moduleIds : [])),
+	);
 	expect(loaded.has(join(root, 'packages/actions/src/client.ts'))).toBe(true);
 	expect(loaded.has(join(root, 'src/tooling/actions/runtime-bundle.ts'))).toBe(true);
 	const local = [...loaded].map(path => relative(root, path)).filter(path => !path.includes('node_modules/'));

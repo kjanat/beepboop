@@ -687,11 +687,13 @@ go 1.26
 });
 
 test('existing shared Go workflows do not require replacement preparation commands', async () => {
-	const repository = world.github.create('octo/tagged', { 'go.mod': `\
+	const repository = world.github.create('octo/tagged', {
+		'go.mod': `\
 module github.com/octo/tagged
 
 go 1.26
-` });
+`,
+	});
 	const api = bearer(world, await world.cliSession());
 	const choices = {
 		streams: [{
@@ -763,8 +765,7 @@ test('an observed stream rejects a package its workflows do not publish', async 
 	const repository = world.github.create('octo/pair', {
 		'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 		'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
-		'.github/workflows/release.yml':
-			`\
+		'.github/workflows/release.yml': `\
 name: Release
 on:
   push: { tags: ['v*'] }
@@ -846,8 +847,7 @@ version = "1.0.0"
 edition = "2024"
 `,
 		'extra/src/lib.rs': '\n',
-		'.github/workflows/github-release.yml':
-			`\
+		'.github/workflows/github-release.yml': `\
 name: GitHub release
 on: { push: { tags: ['v*'] } }
 jobs:
@@ -918,8 +918,7 @@ version = "1.0.0"
 edition = "2024"
 `,
 		'extra/src/lib.rs': '\n',
-		'.github/workflows/github-release.yml':
-			`\
+		'.github/workflows/github-release.yml': `\
 name: GitHub release
 on: { push: { tags: ['v*'] } }
 jobs:
@@ -971,8 +970,7 @@ edition = "2024"
 `,
 		'Cargo.lock': '# Lockfile\n',
 		'src/main.rs': 'fn main() {}\n',
-		'.github/workflows/github-release.yml':
-			`\
+		'.github/workflows/github-release.yml': `\
 name: Release
 on: { push: { tags: ['v*'] } }
 jobs:
@@ -1016,8 +1014,7 @@ jobs:
 test('an observed branch publisher without publication checks keeps its proposed packages', async () => {
 	const repository = world.github.create('octo/branchy', {
 		'package.json': JSON.stringify({ name: 'branchy', version: '1.0.0' }),
-		'.github/workflows/release.yml':
-			`\
+		'.github/workflows/release.yml': `\
 name: Release
 on:
   push: { branches: [release] }
@@ -1037,8 +1034,7 @@ jobs:
 test('a tag publisher gets a Beepboop release workflow that only pushes the tag', async () => {
 	const repository = world.github.create('octo/tagged', {
 		'package.json': JSON.stringify({ name: 'tagged', version: '1.0.0' }),
-		'.github/workflows/release.yml':
-			`\
+		'.github/workflows/release.yml': `\
 name: Release
 on:
   push: { tags: ['v*'] }

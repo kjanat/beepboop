@@ -108,7 +108,9 @@ export interface PullRequestGitHub {
 		...args: ArgumentsOf<R>
 	): Effect.Effect<Decoded<S> | undefined, Invalid>;
 	endpoint<R extends Route>(route: R, ...args: ArgumentsOf<R>): Effect.Effect<unknown, Invalid>;
-	updateRefs(input: GraphQL.Variables<typeof UpdateRefs>['input']): Effect.Effect<GraphQL.Result<typeof UpdateRefs>, Invalid>;
+	updateRefs(
+		input: GraphQL.Variables<typeof UpdateRefs>['input'],
+	): Effect.Effect<GraphQL.Result<typeof UpdateRefs>, Invalid>;
 }
 
 export function pullRequestGitHub(

@@ -97,10 +97,15 @@ const w = <>from './fragment'</>;
 import d from './d';`;
 
 		expect(references('view.tsx', source).map(reference => reference.specifier)).toEqual(['./c', './d']);
-		expect(references('view.jsx', `\
+		expect(
+			references(
+				'view.jsx',
+				`\
 export default <p>from './a'</p>;
 import b from './b';
-`).map(r => r.specifier))
+`,
+			).map(r => r.specifier),
+		)
 			.toEqual(['./b']);
 	});
 
@@ -121,10 +126,15 @@ ${"const s = 'from /*';\n".repeat(3000)}import './last';
 	});
 
 	test('a shebang line is neither code nor an import, with or without a following line', () => {
-		expect(references('cli.ts', `\
+		expect(
+			references(
+				'cli.ts',
+				`\
 #!/usr/bin/env bun
 import { a } from './a';
-`).map(r => r.specifier)).toEqual([
+`,
+			).map(r => r.specifier),
+		).toEqual([
 			'./a',
 		]);
 		expect([...codeMask('#!/usr/bin/env bun')]).toEqual(Array.from({ length: 18 }, () => 0));
@@ -153,10 +163,16 @@ return /\`/.test(b);`,
 		];
 
 		for (const prefix of prefixes) {
-			expect([prefix, references('x.ts', `\
+			expect([
+				prefix,
+				references(
+					'x.ts',
+					`\
 ${prefix}
 import('./a');
-`).map(r => r.specifier)]).toEqual([prefix, [
+`,
+				).map(r => r.specifier),
+			]).toEqual([prefix, [
 				'./a',
 			]]);
 		}
@@ -195,8 +211,7 @@ import type { distinct as D } from '@/distinct.ts';
 export { distinct } from '../distinct.ts';
 const lazy = import('../distinct');
 `,
-			'src/Page.astro':
-				`\
+			'src/Page.astro': `\
 ---
 import { distinct } from '@/distinct.ts';
 ---
@@ -600,8 +615,7 @@ const hosts = resolve(import.meta.dir, '/etc/hosts');`);
 			'packages/kernel/package.json': '{ "name": "@beepboop/kernel", "exports": { "./*": "./src/*" } }',
 			'packages/kernel/src/a.ts': 'export const a = 1;\n',
 			'src/data.json': '{}\n',
-			'src/view.tsx':
-				`\
+			'src/view.tsx': `\
 import { a } from '@beepboop/kernel/a.ts';
 const raw = new URL('./data.json?raw#part', import.meta.url);
 `,
@@ -893,8 +907,7 @@ ${kernelAlias},
 			'schemas/v1.json': '{}\n',
 			'packages/kernel/package.json':
 				'{ "name": "@beepboop/kernel", "files": ["built.js"], "exports": { "./*": "./src/*" }, "dependencies": { "effect": "4", "yaml": "2" }, "devDependencies": { "@types/mdast": "4", "@types/scoped__thing": "1" } }',
-			'packages/kernel/src/a.ts':
-				`\
+			'packages/kernel/src/a.ts': `\
 import { Effect } from 'effect';
 import type { Root } from 'mdast';
 import { type Point } from 'mdast/position';
@@ -934,8 +947,7 @@ export * from '@beepboop/kernel/b.ts';
 			),
 			'packages/kernel/package.json':
 				'{ "name": "@beepboop/kernel", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/domain": "workspace:*" } }',
-			'packages/kernel/src/a.ts':
-				`\
+			'packages/kernel/src/a.ts': `\
 import { legacy } from '@/legacy.ts';
 const c = await import('@/domain/c.ts');
 import l = require('../../../src/legacy');
@@ -950,8 +962,7 @@ import '@/cli/d.ts';
 `,
 			'packages/cli/package.json':
 				'{ "name": "@beepboop/cli", "dependencies": { "@beepboop/kernel": "workspace:*" }, "devDependencies": { "@types/unist": "3", "@types/hast": "3" } }',
-			'packages/cli/src/d.ts':
-				`\
+			'packages/cli/src/d.ts': `\
 import '@beepboop/kernel/a.ts';
 import '@beepboop/kernel/nope.ts';
 import { type Node, visit } from 'unist';
@@ -1005,27 +1016,23 @@ import type { Root } from 'hast';
 			'packages/kernel/src/k.ts': 'export const k = 1;\n',
 			'packages/domain/package.json':
 				'{ "name": "@beepboop/domain", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/kernel": "workspace:*", "@beepboop/release": "workspace:*" } }',
-			'packages/domain/src/d.ts':
-				`\
+			'packages/domain/src/d.ts': `\
 import { k } from '@/kernel/k.ts';
 import { r } from '@beepboop/release/adapters/r.ts';
 `,
 			'packages/release/package.json':
 				'{ "name": "@beepboop/release", "exports": { "./*": "./src/*" }, "dependencies": { "@beepboop/kernel": "workspace:*", "@beepboop/domain": "workspace:*" } }',
-			'packages/release/src/domain/model.ts':
-				`\
+			'packages/release/src/domain/model.ts': `\
 import { k } from '@/kernel/k.ts';
 import { d } from '@/domain/d.ts';
 import { r } from '@/release/adapters/r.ts';
 import { s } from '../services/s.ts';
 `,
-			'packages/release/src/adapters/r.ts':
-				`\
+			'packages/release/src/adapters/r.ts': `\
 import { model } from '@/release/domain/model.ts';
 import { d } from '@/domain/d.ts';
 `,
-			'packages/release/src/services/s.ts':
-				`\
+			'packages/release/src/services/s.ts': `\
 import { r } from '@/release/adapters/r.ts';
 import { k } from '@/kernel/k';
 `,

@@ -69,9 +69,11 @@ test('known fields reject malformed types while platform and build extensions st
 test('real npm descriptors discover every package with the correct shared version source', async () => {
 	for (
 		const [name, count, versionSource, files] of [
-			['runner', 15, 'Cargo.toml#workspace.package.version', { 'Cargo.toml': `\
+			['runner', 15, 'Cargo.toml#workspace.package.version', {
+				'Cargo.toml': `\
 [workspace.package]
-version="0.28.0"` }],
+version="0.28.0"`,
+			}],
 			['kprint', 18, 'crates/kprint/Cargo.toml#package.version', {
 				'crates/kprint/Cargo.toml': `\
 [package]
@@ -345,9 +347,12 @@ test('duplicate targets fail discovery instead of double counting a publication'
 	const source = await fixture('runner').json();
 	source.targets.push(source.targets[0]);
 	const result = npmManager.discover(
-		snapshot({ 'npm/targets.json': JSON.stringify(source), 'Cargo.toml': `\
+		snapshot({
+			'npm/targets.json': JSON.stringify(source),
+			'Cargo.toml': `\
 [workspace.package]
-version="1.0.0"` }),
+version="1.0.0"`,
+		}),
 	);
 	expect(result.packages).toEqual([]);
 	expect(result.diagnostics[0]?.message).toContain('duplicate');

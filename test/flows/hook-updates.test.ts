@@ -28,8 +28,7 @@ test('a hook update previews the edits for a verified release event, then opens 
 	const configuration = JSON.parse(widgetConfiguration());
 	world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify({ ...configuration, managers: [...configuration.managers, 'pre-commit'] }),
-		'.pre-commit-config.yaml':
-			`\
+		'.pre-commit-config.yaml': `\
 repos:
   - repo: https://github.com/octo/hooks
     rev: v1.0.0

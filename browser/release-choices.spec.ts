@@ -60,7 +60,9 @@ async function approval(page: Page, mode: 'automatic' | 'manual', readiness: App
 		contentType: 'text/html',
 		body: `\
 <!doctype html>
-<form data-action="publish" data-repository="example/repo" data-repository-id="1" data-stream="main" ${automatic ? 'data-automatic="true"' : ''}>
+<form data-action="publish" data-repository="example/repo" data-repository-id="1" data-stream="main" ${
+	automatic ? 'data-automatic="true"' : ''
+}>
 <input type="hidden" name="id" value="${release.id}">
 <input type="hidden" name="sourceSha" value="${release.sourceSha}">
 <input type="hidden" name="force" value="false">
@@ -349,11 +351,13 @@ test('Finish cancellation after a reload confirms the stop without sending Retry
 	await page.route('**/unfinished-stop', route => route.fulfill({
 		contentType: 'text/html',
 		body: `\
-<!doctype html>${requests.length ? '<p>Cancelled</p>' : `\
+<!doctype html>${
+	requests.length ? '<p>Cancelled</p>' : `\
 
 <p>Could not identify the publication targets of GitHub runs 9321.</p>
 <form data-action="cancel"><input type="hidden" name="id" value="publish">
-<input type="hidden" name="scope" value="finish"><button>Finish cancellation</button></form>`}
+<input type="hidden" name="scope" value="finish"><button>Finish cancellation</button></form>`
+}
 <script type="module" src="/app.js"></script>`,
 	}));
 	await page.route('**/api/executions/*', route => {

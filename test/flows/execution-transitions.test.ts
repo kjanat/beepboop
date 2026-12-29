@@ -187,7 +187,10 @@ test('commit gate findings keep skipped gates out and name what they skipped', (
 				{ kind: 'commit-status', state: 'pending', waiting: true },
 			],
 			runningChecks: [{ name: 'build', checkName: 'build', run: undefined }],
-			failedChecks: [{ name: 'test', checkName: 'test', run: undefined }, { name: 'lint (cancelled)', checkName: 'lint', run: undefined }],
+			failedChecks: [
+				{ name: 'test', checkName: 'test', run: undefined },
+				{ name: 'lint (cancelled)', checkName: 'lint', run: undefined },
+			],
 			ambiguousCheckNames: [],
 			skipped: ['commit signature unverified, skipped by octo', 'package metadata incomplete, skipped by octo'],
 		});
@@ -210,7 +213,7 @@ test('commit gate findings keep skipped gates out and name what they skipped', (
 		pending: [{ kind: 'no-verification-check-yet' }],
 		runningChecks: [],
 		failedChecks: [],
-			ambiguousCheckNames: [],
+		ambiguousCheckNames: [],
 		skipped: [],
 	});
 	const building: GateOutcome = { gate: { kind: 'check', name: 'build' }, state: 'waiting', fact: 'running' };

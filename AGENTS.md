@@ -59,4 +59,3 @@ Format the code with `bunx @kjanat/fmt` from the project root.
 ## CHANGELOG
 
 THIS REPO DOES NOT KEEP A FUCKING CHANGELOG.
-

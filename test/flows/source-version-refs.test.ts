@@ -60,10 +60,12 @@ mock
 	});
 	const initial = world.github.head(repository);
 	const source = advance === 'diverge'
-		? world.github.push(repository, { 'README.md': `\
+		? world.github.push(repository, {
+			'README.md': `\
 # widget
 Release source.
-` }, 'Release source').sha
+`,
+		}, 'Release source').sha
 		: initial;
 	passChecks(repository, source);
 	const api = bearer(world, await world.cliSession());
@@ -114,10 +116,14 @@ Release source.
 		workflowSha: source,
 	});
 	if (advance === 'diverge') repository.refs.set(`heads/${repository.defaultBranch}`, initial);
-	if (advance) world.github.push(repository, { 'README.md': `\
+	if (advance) {
+		world.github.push(repository, {
+			'README.md': `\
 # widget
 New.
-` }, 'Unrelated advance');
+`,
+		}, 'Unrelated advance');
+	}
 	let tags = 0, refs = 0, wrongOid = false;
 	world.network.serve('api.github.com', async request => {
 		const path = new URL(request.url).pathname;

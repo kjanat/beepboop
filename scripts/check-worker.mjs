@@ -24,7 +24,7 @@ const startWorker = Effect.sync(() => {
 	}));
 });
 
-const checkWorker = Effect.gen(function* () {
+const checkWorker = Effect.gen(function*() {
 	const runtime = yield* Effect.acquireRelease(startWorker, worker => Effect.promise(() => worker.dispose()));
 	yield* Effect.promise(() => runtime.ready);
 });

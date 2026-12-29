@@ -108,9 +108,7 @@ export function dashboard(
 		const publicationRuns = successes.filter(run => run.sourceSha === original.sourceSha);
 		const receipts = publicationRuns.flatMap(run => run.publications.filter(p => p.outcome === 'succeeded'));
 		if (
-			!required.every(id =>
-				receipts.some(p => p.version === original.version && matchesPublication(id, p))
-			)
+			!required.every(id => receipts.some(p => p.version === original.version && matchesPublication(id, p)))
 		) continue;
 		if (
 			!retries.every(run =>

@@ -30,8 +30,7 @@ function candidates(files: Record<string, string>, extra: string[] = []) {
 
 test('a crate with src/main.rs or a [[bin]] target proposes each binary for every platform', () => {
 	expect(candidates({
-		'Cargo.toml':
-			`\
+		'Cargo.toml': `\
 [package]
 name = "tool"
 version = "1.0.0"
@@ -53,11 +52,13 @@ path = "src/helper.rs"
 			targets: supportedTargets('cargo'),
 		},
 	]);
-	expect(candidates({ 'Cargo.toml': `\
+	expect(candidates({
+		'Cargo.toml': `\
 [package]
 name = "library"
 version = "1.0.0"
-` }, ['src/lib.rs'])).toEqual([]);
+`,
+	}, ['src/lib.rs'])).toEqual([]);
 });
 
 test('an unpublished workspace crate discovers its conventional Cargo binaries', () => {
@@ -93,8 +94,7 @@ test('Cargo binary autodiscovery respects manifest targets and the edition defau
 	const names = (edition: string, config = '') =>
 		cargoBinaryNames(
 			snapshot({
-				'Cargo.toml':
-					`\
+				'Cargo.toml': `\
 [package]
 name = "tool"
 version = "1.0.0"
@@ -134,28 +134,39 @@ nix = "0.30"
 
 test('rustix limits targets only with features beyond its Windows support, and target dependencies stay out', () => {
 	const tool = (dependencies: string) =>
-		snapshot({ 'Cargo.toml': `\
+		snapshot({
+			'Cargo.toml': `\
 [package]
 name = "tool"
 version = "1.0.0"
 
-${dependencies}` }, ['src/main.rs']);
-	expect(unixDependencies(tool(`\
+${dependencies}`,
+		}, ['src/main.rs']);
+	expect(unixDependencies(
+		tool(`\
 [dependencies]
 rustix = { version = "1", features = ["net"] }
-`), 'Cargo.toml'))
+`),
+		'Cargo.toml',
+	))
 		.toEqual([]);
 	expect(
-		unixDependencies(tool(`\
+		unixDependencies(
+			tool(`\
 [dependencies]
 rustix = { version = "1", features = ["process", "fs"] }
-`), 'Cargo.toml'),
+`),
+			'Cargo.toml',
+		),
 	)
 		.toEqual(['rustix (fs, process)']);
-	expect(unixDependencies(tool(`\
+	expect(unixDependencies(
+		tool(`\
 [target.'cfg(unix)'.dependencies]
 nix = "0.30"
-`), 'Cargo.toml')).toEqual([]);
+`),
+		'Cargo.toml',
+	)).toEqual([]);
 });
 
 test('Go main packages under cmd and at the module root are proposed, internal, testdata and nested modules are not', () => {
@@ -191,10 +202,13 @@ test('a package-level main.version that -X cannot set is reported with its type,
 		['var version string = `dev`', undefined],
 		['var version = string(build)', undefined],
 		['var version = commit()', undefined],
-		[`\
+		[
+			`\
 var version = &cli.Command{
 \tName: "version",
-}`, { kind: 'var', type: '*cli.Command' }],
+}`,
+			{ kind: 'var', type: '*cli.Command' },
+		],
 		['var version cli.Command', undefined],
 		['var version Unknown', undefined],
 		['var version int', { kind: 'var', type: 'int' }],
@@ -205,100 +219,166 @@ var version = &cli.Command{
 		['var version = 1.5', { kind: 'var', type: 'float64' }],
 		["var version = 'v'", { kind: 'var', type: 'rune' }],
 		['var version = true', { kind: 'var', type: 'bool' }],
-		[`\
+		[
+			`\
 var (
 \tcommit = "abc"
 \tversion = 2
-)`, { kind: 'var', type: 'int' }],
-		[`\
+)`,
+			{ kind: 'var', type: 'int' },
+		],
+		[
+			`\
 var (
 \tcommit string
 \tversion string
-)`, undefined],
+)`,
+			undefined,
+		],
 		['var commit, version = "abc", 7', { kind: 'var', type: 'int' }],
 		['var commit, version = pair()', undefined],
 		['const version = "dev"', { kind: 'const' }],
-		[`\
+		[
+			`\
 const (
 \tname = "tool"
 \tversion = "dev"
-)`, { kind: 'const' }],
-		[`\
+)`,
+			{ kind: 'const' },
+		],
+		[
+			`\
 var version =
-\t3`, { kind: 'var', type: 'int' }],
-		[`\
+\t3`,
+			{ kind: 'var', type: 'int' },
+		],
+		[
+			`\
 func main() {
 \tprintln()
 \tvar version = 1
 \t_ = version
-}`, undefined],
+}`,
+			undefined,
+		],
 		['var name = "a;var version = true;" // ;var version = true', undefined],
-		[`\
+		[
+			`\
 /*;var version = true;*/
-var raw = \`;var version = true;\``, undefined],
-		[`\
+var raw = \`;var version = true;\``,
+			undefined,
+		],
+		[
+			`\
 var name = 1 /*
-*/var version = true`, { kind: 'var', type: 'bool' }],
+*/var version = true`,
+			{ kind: 'var', type: 'bool' },
+		],
 		['type version struct{}', undefined],
 		['var version = info{}.String()', undefined],
 		['var version = []string{"1.0"}[0]', undefined],
 		['var version = -1', { kind: 'var', type: 'int' }],
 		['var version = -1.5', { kind: 'var', type: 'float64' }],
-		[`\
+		[
+			`\
 var x = 1.
-var version = 2`, { kind: 'var', type: 'int' }],
+var version = 2`,
+			{ kind: 'var', type: 'int' },
+		],
 		['var version (string)', undefined],
-		[`\
+		[
+			`\
 type V = string
-var version V`, undefined],
-		[`\
+var version V`,
+			undefined,
+		],
+		[
+			`\
 type (
 \tV = string
 )
-var version V`, undefined],
-		[`\
+var version V`,
+			undefined,
+		],
+		[
+			`\
 type V string
-var version V`, { kind: 'var', type: 'V' }],
-		[`\
+var version V`,
+			{ kind: 'var', type: 'V' },
+		],
+		[
+			`\
 type A = string
 type B = A
-var version B`, undefined],
-		[`\
+var version B`,
+			undefined,
+		],
+		[
+			`\
 type A = (string)
-var version A`, undefined],
-		[`\
+var version A`,
+			undefined,
+		],
+		[
+			`\
 type A = (int)
-var version A`, { kind: 'var', type: 'A' }],
-		[`\
+var version A`,
+			{ kind: 'var', type: 'A' },
+		],
+		[
+			`\
 type A = int
 type B = A
-var version B`, { kind: 'var', type: 'B' }],
-		[`\
+var version B`,
+			{ kind: 'var', type: 'B' },
+		],
+		[
+			`\
 type A = B
 type B = A
-var version A`, undefined],
-		[`\
+var version A`,
+			undefined,
+		],
+		[
+			`\
 const true = "dev"
-var version = true`, undefined],
-		[`\
+var version = true`,
+			undefined,
+		],
+		[
+			`\
 var (
 \tfalse = "dev"
 )
-var version = false`, undefined],
-		[`\
+var version = false`,
+			undefined,
+		],
+		[
+			`\
 type bool = string
-var version = true`, { kind: 'var', type: 'bool' }],
-		[`\
+var version = true`,
+			{ kind: 'var', type: 'bool' },
+		],
+		[
+			`\
 type chanñ = string
-var version chanñ`, undefined],
+var version chanñ`,
+			undefined,
+		],
 		['var version = ñ{}', { kind: 'var', type: 'ñ' }],
 	];
 	for (const [source, expected] of cases) {
-		expect([source, unsettableVersion([['main.go', `\
+		expect([
+			source,
+			unsettableVersion([[
+				'main.go',
+				`\
 package main
 
 ${source}
-`]])]).toEqual([
+`,
+			]]),
+		]).toEqual([
 			source,
 			expected && { ...expected, file: 'main.go' },
 		]);
@@ -311,58 +391,85 @@ package main
 
 var version = 1
 `;
-	expect(unsettableVersion([['gen.go', `\
+	expect(unsettableVersion([[
+		'gen.go',
+		`\
 //go:build ignore
 
-${declared}`]])).toBeUndefined();
-	expect(unsettableVersion([['gen.go', `\
+${declared}`,
+	]])).toBeUndefined();
+	expect(unsettableVersion([[
+		'gen.go',
+		`\
 // +build ignore
 
-${declared}`]])).toBeUndefined();
+${declared}`,
+	]])).toBeUndefined();
 	expect(
 		unsettableVersion([
-			['a_tools.go', `\
+			[
+				'a_tools.go',
+				`\
 //go:build tools
 
-${declared}`],
-			['main.go', `\
+${declared}`,
+			],
+			[
+				'main.go',
+				`\
 package main
 
 var version string
-`],
+`,
+			],
 		]),
 	).toBeUndefined();
-	expect(unsettableVersion([['version.go', `\
+	expect(unsettableVersion([[
+		'version.go',
+		`\
 // +build linux
 
-${declared}`]])).toBeUndefined();
-	expect(unsettableVersion([['gen.go', `\
+${declared}`,
+	]])).toBeUndefined();
+	expect(unsettableVersion([[
+		'gen.go',
+		`\
 \t//go:build ignore
 
-${declared}`]])).toBeUndefined();
-	expect(unsettableVersion([['main.go', `\
+${declared}`,
+	]])).toBeUndefined();
+	expect(unsettableVersion([[
+		'main.go',
+		`\
 package  /* p */  main
 
 var version = 1
-`]])).toEqual({
+`,
+	]])).toEqual({
 		kind: 'var',
 		type: 'int',
 		file: 'main.go',
 	});
 	expect(
 		unsettableVersion([
-			['main.go', `\
+			[
+				'main.go',
+				`\
 package main
 
 var version V
-`],
-			['types.go', `\
+`,
+			],
+			[
+				'types.go',
+				`\
 //go:build windows
 
 package main
 
 type V struct{}
-`],
+`,
+			],
 		]),
 	).toBeUndefined();
 	for (
@@ -486,46 +593,83 @@ var version = 1
 	const shadows: [string, string, string][] = [
 		['var version int', 'types_windows.go', 'type int = string'],
 		['var version = true', 'types_windows.go', 'const true = "dev"'],
-		['var version = true', 'shadow.go', `\
+		[
+			'var version = true',
+			'shadow.go',
+			`\
 const
-true = "dev"`],
-		['var version int', 'shadow.go', `\
+true = "dev"`,
+		],
+		[
+			'var version int',
+			'shadow.go',
+			`\
 type
-int = string`],
-		['var version = true', 'shadow.go', `\
+int = string`,
+		],
+		[
+			'var version = true',
+			'shadow.go',
+			`\
 var
-true = "dev"`],
-		['var version = false', 'shadow.go', `\
+true = "dev"`,
+		],
+		[
+			'var version = false',
+			'shadow.go',
+			`\
 const
 (
 \tfalse = "dev"
-)`],
-		['var version = true', 'shadow.go', `\
+)`,
+		],
+		[
+			'var version = true',
+			'shadow.go',
+			`\
 var ñvar = 1
 var x = ñvar
-const true = "dev"`],
-		['var version = true', 'shadow.go', `\
+const true = "dev"`,
+		],
+		[
+			'var version = true',
+			'shadow.go',
+			`\
 var xñ = 1
 var y = xñ
-const true = "dev"`],
-		['var version = true', 'shadow.go', `\
+const true = "dev"`,
+		],
+		[
+			'var version = true',
+			'shadow.go',
+			`\
 var éif = 1
 var z = éif
-const true = "dev"`],
+const true = "dev"`,
+		],
 		['var version = true', 'shadow.go', 'const ñ, true = "a", "dev"'],
 	];
 	for (const [version, file, declaration] of shadows) {
 		expect([
 			declaration,
-			unsettableVersion([['main.go', `\
+			unsettableVersion([
+				[
+					'main.go',
+					`\
 package main
 
 ${version}
-`], [file, `\
+`,
+				],
+				[
+					file,
+					`\
 package main
 
 ${declaration}
-`]]),
+`,
+				],
+			]),
 		]).toEqual([declaration, undefined]);
 	}
 	expect(
@@ -553,24 +697,33 @@ var version = 1
 	for (const file of ['linux.go', 'version_tools.go', 'cmd/x_windows/version.go']) {
 		expect([file, unsettableVersion([[file, declared]])]).toEqual([file, { kind: 'var', type: 'int', file }]);
 	}
-	expect(unsettableVersion([['doc.go', `\
+	expect(unsettableVersion([[
+		'doc.go',
+		`\
 package other
 
 var version = 1
-`]])).toBeUndefined();
+`,
+	]])).toBeUndefined();
 	expect(unsettableVersion([['main.go', declared]])).toEqual({ kind: 'var', type: 'int', file: 'main.go' });
 	expect(
 		unsettableVersion([
-			['main.go', `\
+			[
+				'main.go',
+				`\
 package main
 
 var version V
-`],
-			['types.go', `\
+`,
+			],
+			[
+				'types.go',
+				`\
 package main
 
 type V = string
-`],
+`,
+			],
 		]),
 	).toBeUndefined();
 	expect(goMainSources(['go.mod', 'main.go', 'gen.go', '_old.go', '.#main.go', 'cmd/_x/main.go'])).toEqual([
@@ -581,11 +734,13 @@ type V = string
 
 test('a Go binary names the file that declares an unsettable main.version', () => {
 	const source: Snapshot = {
-		...snapshot({ 'go.mod': `\
+		...snapshot({
+			'go.mod': `\
 module github.com/octo/example
 
 go 1.26
-` }, [
+`,
+		}, [
 			'cmd/tool/main.go',
 			'cmd/tool/version.go',
 			'cmd/other/main.go',
@@ -618,11 +773,13 @@ func main() {}
 
 test('a Go package with an unread or symlinked source leaves main.version = true unresolved', () => {
 	const source: Snapshot = {
-		...snapshot({ 'go.mod': `\
+		...snapshot({
+			'go.mod': `\
 module github.com/octo/example
 
 go 1.26
-` }, [
+`,
+		}, [
 			'cmd/read/main.go',
 			'cmd/unread/main.go',
 			'cmd/unread/bindata.go',

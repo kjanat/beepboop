@@ -10,7 +10,8 @@ export function taggedRecoveryInputs(inputs: Readonly<Record<string, unknown>>):
 	return provided.every(name => {
 		const input = inputs[name];
 		return isRecord(input) && input.type === 'string';
-	}) && Object.entries(inputs).every(([name, value]) =>
-		provided.includes(name) || !isRecord(value) || value.required !== true || Object.hasOwn(value, 'default')
-	);
+	})
+		&& Object.entries(inputs).every(([name, value]) =>
+			provided.includes(name) || !isRecord(value) || value.required !== true || Object.hasOwn(value, 'default')
+		);
 }

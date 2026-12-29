@@ -142,10 +142,13 @@ test('setup rechecks registry state and rejects applying a stale readiness propo
 	const repository = world.github.create('octo/tool', {
 		...files,
 		'.github/workflows/publish.yml': files['.github/workflows/publish.yml'].replace('    environment: release\n', '')
-			.replace(`\
+			.replace(
+				`\
         env:
           CARGO_REGISTRY_TOKEN: \${{ secrets.cargo_token }}
-`, ''),
+`,
+				'',
+			),
 	});
 	const api = bearer(world, await world.cliSession());
 	world.network.serve('crates.io', () => new Response(null, { status: 404 }));

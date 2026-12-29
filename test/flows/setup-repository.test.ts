@@ -255,8 +255,7 @@ test('a repository whose stored choices are not in beepboop.json gets one setup 
 
 function engineRepository(): Repository {
 	return world.github.create('octo/engine', {
-		'Cargo.toml':
-			`\
+		'Cargo.toml': `\
 [workspace]
 members = ["crates/*"]
 
@@ -265,8 +264,7 @@ engine = { path = "crates/engine", version = "1.0.0" }
 uzers = "0.12"
 rustix = { version = "1", features = ["fs", "process"] }
 `,
-		'crates/engine/Cargo.toml':
-			`\
+		'crates/engine/Cargo.toml': `\
 [package]
 name = "engine"
 version = "1.0.0"
@@ -277,8 +275,7 @@ uzers.workspace = true
 rustix.workspace = true
 `,
 		'crates/engine/src/lib.rs': '',
-		'crates/cli/Cargo.toml':
-			`\
+		'crates/cli/Cargo.toml': `\
 [package]
 name = "engine-cli"
 version = "1.0.0"
@@ -769,8 +766,7 @@ version = "1.0.0"
 edition = "2024"
 `,
 		'src/main.rs': 'fn main() {}\n',
-		'.github/workflows/github-release.yml':
-			`\
+		'.github/workflows/github-release.yml': `\
 name: GitHub release
 on: { push: { tags: ['v*'] } }
 jobs:
@@ -826,8 +822,7 @@ version = "1.0.0"
 edition = "2024"
 `,
 		'src/main.rs': 'fn main() {}\n',
-		'.github/workflows/github-release.yml':
-			`\
+		'.github/workflows/github-release.yml': `\
 name: GitHub release
 on: { push: { tags: ['v*'] } }
 jobs:
@@ -907,8 +902,7 @@ version = "1.0.0"
 edition = "2024"
 `,
 		'src/main.rs': 'fn main() {}\n',
-		'.github/workflows/github-release.yml':
-			`\
+		'.github/workflows/github-release.yml': `\
 name: GitHub release
 on: { push: { tags: ['v*'] } }
 jobs:
@@ -977,8 +971,7 @@ version = "1.0.0"
 edition = "2024"
 `,
 		'extra/src/lib.rs': '\n',
-		'.github/workflows/github-release.yml':
-			`\
+		'.github/workflows/github-release.yml': `\
 name: GitHub release
 on: { push: { tags: ['v*'] } }
 jobs:
@@ -1034,8 +1027,7 @@ version = "1.0.0"
 edition = "2024"
 `,
 			'src/main.rs': 'fn main() {}\n',
-			'.github/workflows/github-release.yml':
-				`\
+			'.github/workflows/github-release.yml': `\
 name: GitHub release
 on: { push: { tags: ['v*'] } }
 jobs:

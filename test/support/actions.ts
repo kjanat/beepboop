@@ -160,9 +160,11 @@ export function runRuntime(
 		});
 		const stdout = result.stdout.toString();
 		const stderr = result.stderr.toString();
-		if (result.exitCode !== 0) throw new Error(`\
+		if (result.exitCode !== 0) {
+			throw new Error(`\
 ${entry} exited ${result.exitCode}
 ${stdout}${stderr}`);
+		}
 		return stdout;
 	});
 }
@@ -191,8 +193,10 @@ export function commitAll(dir: string, message: string): string {
 
 export function gitOutput(dir: string, args: string[]): string {
 	const result = git(args, { cwd: dir });
-	if (!result.ok) throw new Error(`\
+	if (!result.ok) {
+		throw new Error(`\
 git ${args.join(' ')} failed
 ${result.stderr}`);
+	}
 	return result.stdout;
 }

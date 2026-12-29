@@ -19,8 +19,7 @@ import { streamSummary } from '@/setup/summary.ts';
 test('observed release publishing is described without inventing tag triggers or version PRs', async () => {
 	const files = {
 		'package.json': JSON.stringify({ name: 'example', version: '1.0.0', private: false }),
-		'.github/workflows/publish.yml':
-			`\
+		'.github/workflows/publish.yml': `\
 on: { release: { types: [published] } }
 jobs:
   publish:
@@ -707,10 +706,13 @@ test.each(['string', 'boolean', 'number'])(
     inputs:
       enabled: { type: ${type} }
 `,
-		).replace('  publish:\n', `\
+		).replace(
+			'  publish:\n',
+			`\
   publish:
     if: \${{ inputs.enabled }}
-`) ?? '';
+`,
+		) ?? '';
 		const checks = await Effect.runPromise(checkPublishing(snapshot, inventory, original.choices, missingCrates()));
 		expect(checks.some(check => check.subject.includes(' / publish'))).toBe(false);
 		expect(checks.some(check => check.message.includes('returned 404'))).toBe(true);
@@ -764,16 +766,25 @@ test.each(['false', '0'])('reusable guards keep string input %s truthy', async v
     inputs:
       enabled: { type: string, default: '${value}' }
 `,
-	).replace('  publish:\n', `\
+	).replace(
+		'  publish:\n',
+		`\
   publish:
     if: \${{ inputs.enabled }}
-`)
-		.replace('      - uses:', `\
+`,
+	)
+		.replace(
+			'      - uses:',
+			`\
       - if: \${{ inputs.enabled }}
-        uses:`)
-		.replace('      - run:', `\
+        uses:`,
+		)
+		.replace(
+			'      - run:',
+			`\
       - if: \${{ inputs.enabled }}
-        run:`) ?? '';
+        run:`,
+		) ?? '';
 	const access = registeredCrates();
 	access.newActionsSettingsReader = () => testActionsSettings(() => ({ name: 'available' }), 'example/tool');
 	const plan = await checkedCargo(access, snapshot);

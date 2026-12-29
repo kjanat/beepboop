@@ -43,7 +43,7 @@ configuration file model and the schemas of the API contract.
   - *Do not use* `release group`, `group`, `channel`
 - **stream name** The key of a stream in `streams`, an identifier such as `main`.
   - *Code* `StreamName`, `streamNameSchema`, `defaultStreamName`, `parseStreamName`
-  (`stream-name.ts`)
+    (`stream-name.ts`)
   - *Do not use* plain `string`
 - **operation** A named workflow of a stream: a reserved operation or a configured operation.
   - *Code* `Operation`, `operationName`, `parseOperation` (`release-operation.ts`)
@@ -88,7 +88,7 @@ configuration file model and the schemas of the API contract.
 - **start from** The places besides the dashboard and the CLI that may start a release. Only
   `action` is configurable.
   - *Code* `startFrom` key, `ReleaseStart`, `releaseStarts`, `configurableStarts`
-  (`release-start.ts`)
+    (`release-start.ts`)
   - *Do not use* `start` (deprecated alias)
 - **start origin** Where a release started: `action`, `dashboard` or `cli`.
   - *Code* `StartOrigin`, `startOriginSchema`, `startOriginLabels`
@@ -111,7 +111,7 @@ configuration file model and the schemas of the API contract.
   - *Code* `RefPolicy`, `refPolicyValue` (`refs.ts`), `binding.refs`
 - **tag prefix** The text before the version in a version tag, such as `v` or `cli-v`.
   - *Code* `tagPrefixPattern`, `validTagPrefix` (`catalog.ts`), `tagPrefix(source)`
-  (`version-tags.ts`)
+    (`version-tags.ts`)
 - **version source** Where a package reads its current version: tags with a prefix, or a file with
   an optional key.
   - *Code* `VersionSource`, `versionSourceSchema`, `parseVersionSource` (`version-tags.ts`)
@@ -136,7 +136,7 @@ configuration file model and the schemas of the API contract.
   - *Do not use* bare SHA string
 - **deprecated key** A configuration key that loads under its new name and warns with both names.
   - *Code* `DeprecatedKey`, `deprecatedKeys` (`configuration/names.ts`), `previousReleaseStageName`,
-  `previousOperationNames`, `legacyStreamKeyOfStreamKey` (`configuration/legacy-names.ts`)
+    `previousOperationNames`, `legacyStreamKeyOfStreamKey` (`configuration/legacy-names.ts`)
 
 ### Versions
 
@@ -176,7 +176,7 @@ configuration file model and the schemas of the API contract.
 - **downstream manifest** A Homebrew formula or cask, a Scoop manifest or an AUR package. A
   repository manifest sits in a tap or bucket repository.
   - *Code* `DownstreamManifest`, `RepositoryDownstreamManifest`, `downstreamManifestKey`,
-  `downstreamManifestFile`
+    `downstreamManifestFile`
   - *Do not use* `channel`
 - **manifest destination** WinGet.
   - *Code* `manifestDestinationIds`, `winget`
@@ -195,9 +195,9 @@ configuration file model and the schemas of the API contract.
 - **execution state group** A named list of execution states, such as the settled or the retired
   states.
   - *Code* `settledStates`, `retiredStates`, `runningStates`, `activeStates`, `unfinishedStates`,
-  `undispatchedStates`, `inFlightStates`, `stoppedStates`, `statesAfterDispatch`,
-  `statesAfterApproval`, `statesWaitingForDispatch`, `statesNeedingAttention`
-  (`packages/domain/src/execution-state-groups.ts`)
+    `undispatchedStates`, `inFlightStates`, `stoppedStates`, `statesAfterDispatch`,
+    `statesAfterApproval`, `statesWaitingForDispatch`, `statesNeedingAttention`
+    (`packages/domain/src/execution-state-groups.ts`)
   - *Do not use* inline state lists
 - **actor** Who did something: an administrator, a workflow run, a system component, setup, a merge,
   a notification or an action start.
@@ -254,11 +254,11 @@ configuration file model and the schemas of the API contract.
   - *Code* `Inventory`, `Snapshot` (`inventory.ts`)
 - **setup branch** `automation/setup` for a first setup PR, `automation/setup-update` after that.
   - *Code* `SetupBranch`, `initialSetupBranch`, `updateBranch`, `isSetupBranch`
-  (`setup-branches.ts`)
+    (`setup-branches.ts`)
   - *Do not use* `automation/onboarding` (deprecated alias)
 - **setup choices** The answers that a setup preview takes.
   - *Code* `setupChoicesSchema`, `setupChoicesReadableCodec`, `setupChoicesInputCodec`
-  (`setup-choices-and-requests.ts`)
+    (`setup-choices-and-requests.ts`)
 - **setup plan** The result of a setup preview: file edits, blockers, notes and the release plan.
   - *Code* `SetupPlan`, `setupPlan` (`setup-plan.ts`)
 
@@ -280,11 +280,11 @@ configuration file model and the schemas of the API contract.
   - *Code* `TokenPurpose`, `tokenPurposes`, `publishActionsPurpose` (`workflow-token-purposes.ts`)
 - **notification kind** What a notification destination posts to.
   - *Code* `NotificationKind`, `notificationKinds`, `notificationKindLabels`
-  (`notification-kinds.ts`)
+    (`notification-kinds.ts`)
 - **watched package** A registry package whose new versions notify destinations, written
   `registry:name`.
   - *Code* `WatchedPackageReference`, `parseWatchedPackage`, `watchedRegistries`
-  (`watched-registries.ts`)
+    (`watched-registries.ts`)
 
 ## Release
 
@@ -310,11 +310,11 @@ gate evaluation.
 - **execution trigger** What created an execution: a plan, a release, an observed run, a backfill, a
   schedule, a release set, a subscription, or a stored key in no known shape (`legacy`).
   - *Code* `ExecutionTrigger`, `executionTriggerKey`, `parseExecutionTrigger`
-  (`domain/execution/trigger.ts`)
+    (`domain/execution/trigger.ts`)
   - *Do not use* `eventId`
 - **transition** A function that returns a new execution in another state.
   - *Code* `inState`, `dispatchingSince`, `cancelledBy`, `supersededBy`, `redispatched`,
-  `deferredForRateLimit` (`domain/execution/execution.ts`, `transitions.ts`)
+    `deferredForRateLimit` (`domain/execution/execution.ts`, `transitions.ts`)
   - *Do not use* mutating an execution
 - **supersede** Cancel an older undispatched execution for a newer one of the same stream.
   - *Code* `supersededBy`, `concurrency: supersede-pending`
@@ -325,18 +325,18 @@ gate evaluation.
 - **recovery action** `retry`, `reconcile`, `redispatch`, `redispatch-anyway` or `redispatch-retag`
   for a failed or cancelled execution. The dashboard labels `reconcile` **Sync with GitHub**.
   - *Code* `RecoveryAction`, `recoveryActions` (`packages/domain/src/recovery-actions.ts`),
-  `recoveryActionLabels` (`packages/contract/src/views.ts`), request field `recovery`
+    `recoveryActionLabels` (`packages/contract/src/views.ts`), request field `recovery`
   - *Do not use* `action` for the request field
 - **approval mode** How a publish request treats gates: `immediate`, `queue` or `force`.
   - *Code* `ApprovalMode`, `approvalModes`, `approvalModeOfPublishRequest`
-  (`domain/execution/approval-mode.ts`)
+    (`domain/execution/approval-mode.ts`)
   - *Do not use* `force` and `queue` booleans
 - **publish** Let an execution that awaits approval continue to its publications.
   - *Code* `admittedToPublish`, audit action `execution.publish`, `beepboop executions publish`
   - *Do not use* `approve`, `promote`
 - **publish kind** Whether a paced publication is a `new` package or an `update`.
   - *Code* `PublishKind`, `publishKinds` (`packages/publication/src/domain/publish-kinds.ts`),
-  `execution.publishKind`
+    `execution.publishKind`
   - *Do not use* `reservation` (deprecated alias)
 - **run title** The title of the GitHub workflow run of an execution.
   - *Code* `runTitle`, `expectedRunTitle`, `titleInput`
@@ -347,7 +347,7 @@ gate evaluation.
 
 - **release plan** The version, packages and file edits of one release of a stream.
   - *Code* `ReleasePlan` (`_tag: 'Release'`), `planRelease`, `planReleaseFiles`
-  (`domain/planning/managers.ts`)
+    (`domain/planning/managers.ts`)
   - *Do not use* `adoption`
 - **preparation** The work that puts a release plan on the default branch: `Managed` by Beepboop or
   `Delegated` to a workflow.
@@ -355,7 +355,7 @@ gate evaluation.
   - *Do not use* `plan`, `prepared`, `managed` fields
 - **preparation result** The version PR or the direct commit that a preparation produced.
   - *Code* `PreparationResult` (`kind: pull-request` or `commit`), `preparationResultFields`
-  (`kind: via-version-pr` or `via-direct-commit`)
+    (`kind: via-version-pr` or `via-direct-commit`)
 - **preparation route** What a preparation goes through: a `workflow`, the `manifests` or version
   `files`.
   - *Code* `PreparationRoute` (`domain/capability.ts`)
@@ -372,10 +372,10 @@ gate evaluation.
 - **release set** Several groups of packages of one stream that release at one source commit, each
   group with its own version.
   - *Code* `ReleaseSetPlan` (`_tag: 'ReleaseSet'`), `planReleaseSet` (`domain/planning/plan.ts`),
-  `compileReleaseSet` (`domain/release-set.ts`)
+    `compileReleaseSet` (`domain/release-set.ts`)
 - **planned group** A group of packages in a release set that shares one version.
   - *Code* `PlannedGroup`, `plannedGroup` (`packages/domain/src/release-set-request.ts`),
-  `execution.releaseSet.group`
+    `execution.releaseSet.group`
   - *Do not use* `release group` for a stream
 - **planned operation** One operation of a release set, for one group or one package.
   - *Code* `PlannedOperation`, `plannedOperation`, `ReleaseSetMember` (`domain/release-set.ts`)
@@ -410,7 +410,7 @@ gate evaluation.
 - **release set Workflow** The Cloudflare Workflow that drives a release set. Its deployed class
   name is `ReleaseWorkflow`.
   - *Owning context* Application layer (`ReleaseSetWorkflow`,
-  `src/server/durable/release-set-workflow.ts`)
+    `src/server/durable/release-set-workflow.ts`)
 - **run** A GitHub workflow run, with a run ID and run attempts.
   - *Owning context* GitHub (`workflow-runs.ts`, `run-state.ts`), Domain (`RunAttempt`)
 - **execution** Beepboop's record of one operation of one stream at one source commit.
@@ -488,7 +488,7 @@ records publications in the ledger.
   - *Do not use* `reservation` (deprecated alias)
 - **publish budget** The burst and interval that a registry allows per publish kind.
   - *Code* `publishBudgets`, `reserveSlot`, `deferSlot`, `PublishPacing`, `PublishBudgetClient`
-  (`publish-pace.ts`)
+    (`publish-pace.ts`)
 - **paced manager** A manager whose publications go through a publish budget. Only `cargo` is paced.
   - *Code* `PacedManager`, `paced`
 - **publish slot reservation** A budget slot that a paced publication holds under its ID.
@@ -496,7 +496,7 @@ records publications in the ledger.
 - **verification** A registry lookup that confirms the name, version, digest and dist tag of a
   publication.
   - *Code* `verifyPublication`, `verifyRegistry`, `VerificationOutcome`, `CheckOutcome`
-  (`registries/`)
+    (`registries/`)
 - **registry adapter** The code that looks up and verifies publications of one manager.
   - *Code* `Manager`, `ManagerRegistry`, `managerRegistry` (`registries/registry.ts`, `builtins.ts`)
 - **manifest check** A lookup of the latest version in a downstream manifest.
@@ -509,7 +509,7 @@ records publications in the ledger.
 - **WinGet submission** A pull request to `microsoft/winget-pkgs`: pending, open, merged, closed or
   failed.
   - *Code* `WinGetSubmission`, `winGetSubmissionStates`, `winGetSubmissionSchema`
-  (`packages/domain/src/winget-submission.ts`), `parseSubmission` (`winget/submission.ts`)
+    (`packages/domain/src/winget-submission.ts`), `parseSubmission` (`winget/submission.ts`)
 - **trusted publisher** A registry setting that lets a workflow publish without a stored token.
   - *Code* `TrustedPublisherCheck`, `trustedPublisher` (`setup/crates.ts`)
 
@@ -566,7 +566,7 @@ that the contract and the configuration share.
   `.github/beepboop.json`.
   - *Code* `setupChoicesSchema`, `setupChoicesReadableCodec`, `setupChoicesInputCodec`
   - *Do not use* `versioning`, `approval`, `start`, `bump`, `required`, `needs`, `triggers`
-  (deprecated aliases)
+    (deprecated aliases)
 - **inferred choices** The setup choices that setup derives from the repository.
   - *Code* `inferredChoices`, `inferredSetupFromRepository` (`draft.ts`)
 - **setup preview** A setup plan for given choices, with nothing written.
@@ -575,7 +575,7 @@ that the contract and the configuration share.
   - *Code* route `setupApply`
 - **setup plan** The file edits, blockers, notes and release plan text of a setup preview.
   - *Code* `SetupPlan` (`packages/domain/src/setup-plan.ts`), `releasePlanMarkdownLines`,
-  `actionReleaseOffer`
+    `actionReleaseOffer`
   - *Do not use* `adoption`, `actionRelease` (deprecated aliases)
 - **proposed configuration** The `.github/beepboop.json` that a setup PR writes.
   - *Code* `proposedConfiguration`
@@ -610,7 +610,7 @@ that the contract and the configuration share.
 - **legacy version landing** `pr` or `commit`, the earlier spelling of `versionLands`.
   `prepare.bump`, `--bump` and saved setup options accept it.
   - *Code* `LegacyVersionLanding`, `legacyVersionLandings`, `versionLandingOfLegacyBump`
-  (`packages/domain/src/setup-terms.ts`)
+    (`packages/domain/src/setup-terms.ts`)
   - *Do not use* `versionLandingRoute`
 - **publishing check** A check that a release workflow can publish: environments, secrets, variables
   and trusted publishers.
@@ -633,7 +633,7 @@ that the contract and the configuration share.
   - *Do not use* `admin channel`
 - **dashboard session** The cookies of a signed-in dashboard.
   - *Code* `DashboardSession`, `accessCookie`, `refreshCookie`, `flowCookie` (`http/dashboard.ts`,
-  `cookies.ts`)
+    `cookies.ts`)
 - **CLI session** A terminal that an administrator approved in the browser, with its bearer token.
   - *Code* `CliSession`, `CliSessionStore`, `cliToken`, `cliBearer` (`cli-sessions.ts`)
 - **login flow** The OAuth state and verifier of one sign-in.
@@ -647,14 +647,14 @@ that the contract and the configuration share.
   - *Code* `grantElevation`, `consumeElevation`, `elevationLifetime` (`elevation.ts`)
 - **ephemeral document** A short-lived login flow, security challenge, elevation or CLI approval.
   - *Code* `EphemeralDocument`, `EphemeralDocumentKind`, `ephemeralDocuments`,
-  `EphemeralDocumentStore`, D1 table `ephemeral_documents`
+    `EphemeralDocumentStore`, D1 table `ephemeral_documents`
   - *Do not use* session, `sessions` (table before migration 0035)
 - **run identity** The GitHub OIDC claims that identify the owner, repository, workflow ref,
   commit, run and attempt.
   - *Code* `RunIdentity`, `workflowIdentity`, `RunExpectation` (`actions-oidc.ts`)
 - **workflow token** A GitHub App token that Beepboop issues to a workflow run for one purpose.
   - *Code* `issueWorkflowToken`, `TokenRequest`, `tokenPermissions`, `IssuablePermission`
-  (`workflow-token.ts`)
+    (`workflow-token.ts`)
 
 ## Credentials
 
@@ -700,7 +700,7 @@ that the contract and the configuration share.
 - **secret delivery** A copy of a credential version to a repository or environment secret on
   GitHub.
   - *Code* `WorkflowSecretGrant`, `SecretGrant`, `SecretDelivery`, `SecretDeliveryStore`, `SecretWriter`,
-  `deliverCredentialSecrets`
+    `deliverCredentialSecrets`
 - **triage** The action that uses the `TYPESAFE_API_KEY` credential to triage issues and pull requests.
   - *Code* `actions/triage`, `writeTriage` (`client.ts`)
 
@@ -735,7 +735,7 @@ raw file reads.
   - *Do not use* run for an execution
 - **run status, run conclusion** The GitHub status and conclusion of a workflow run.
   - *Code* `GitHubRunStatus`, `GitHubRunConclusion` (`run-values.ts`), `classifyRun`
-  (`run-state.ts`)
+    (`run-state.ts`)
 - **GitHub release** A GitHub release with a tag, notes and assets.
   - *Code* `GitHubRelease`, `releaseSchema`, `release-resources.ts`, `releaseNotes`
   - *Do not use* release for the operation
@@ -743,7 +743,7 @@ raw file reads.
   - *Code* `GitRef`, `GitRefNamespace`, `readGitRef` (`git-ref-resources.ts`)
 - **webhook event** A GitHub event that the App receives and Beepboop handles.
   - *Code* `RepositoryWebhookEvent`, `InstallationWebhookEvent`, `githubReleaseEvent`,
-  `githubWorkflowRunEvent` (`webhooks.ts`)
+    `githubWorkflowRunEvent` (`webhooks.ts`)
 - **inbox event** A handled webhook event queued for a repository.
   - *Code* `InboxEvent`, `inboxEvent`, `repositoryInboxEvent`
 - **GitHub App** The Beepboop App with its key, installations and installation tokens.
@@ -755,7 +755,7 @@ raw file reads.
   - *Code* `GitHubAccount`, `coAuthorTrailer` (`co-author.ts`)
 - **repository reference** A GitHub repository URL parsed into its owner and name.
   - *Code* `RepositoryReference`, `repositoryReference`, `repositoryName`
-  (`repository-reference.ts`)
+    (`repository-reference.ts`)
 - **tag signer** The key that signs annotated tags.
   - *Code* `TagSigner`, `Signer`, `bindingSigner` (`signing.ts`)
 
@@ -850,7 +850,7 @@ rewrites stored names when they load.
 - **stored-name codec** A codec that reads a stored document with earlier names under the current
   names.
   - *Code* `codecs/release-stage-name.ts`, `codecs/dist-tag.ts`, `codecs/pypi-purl.ts`,
-  `durable/publish-kind.ts`
+    `durable/publish-kind.ts`
 - **migration** A numbered D1 SQL file.
   - *Code* `packages/persistence/migrations/*.sql`
 
@@ -863,7 +863,7 @@ scheduled sweep.
 - **coordinator** The Durable Object of one repository that owns its executions, ledgers and release
   sets.
   - *Code* `AutomationCoordinator` (`src/server/durable/automation-coordinator.ts`),
-  `CoordinatorClient`
+    `CoordinatorClient`
 - **automation service** The application service that the handlers and the coordinator call.
   - *Code* `Automation`, `AutomationService` (`src/automation/service.ts`)
 - **dispatcher** The service that dispatches ready executions to their workflows.
@@ -886,7 +886,7 @@ scheduled sweep.
   - *Code* `Inbox`, `InboxRouter` (`inbox.ts`), `InboxQueue`
 - **release set Workflow** The Cloudflare Workflow that drives one release set.
   - *Code* `ReleaseSetWorkflow` (`src/server/durable/release-set-workflow.ts`),
-  `ReleaseSetWorkflowLauncher`, `driveRelease`
+    `ReleaseSetWorkflowLauncher`, `driveRelease`
   - *Do not use* `ReleaseWorkflow` outside the wrangler class name
 - **setup proposal maintenance** The service that opens and refreshes setup PRs after discovery.
   - *Code* `setup-proposal-maintenance.ts`, `setup-proposal-pull-requests.ts`

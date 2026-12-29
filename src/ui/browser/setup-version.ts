@@ -151,7 +151,10 @@ function versionFile(row: HTMLElement, initial: VersionFileRule | undefined) {
 		initial && 'template' in initial ? initial.template : '{version}',
 	);
 	template.control.maxLength = 1000;
-	const templateHelp = hint(options, 'Use {version} for the full release version, or {major}, {minor}, and {patch} for its numeric components.');
+	const templateHelp = hint(
+		options,
+		'Use {version} for the full release version, or {major}, {minor}, and {patch} for its numeric components.',
+	);
 	function refresh() {
 		const changelog = format.value === 'keep-a-changelog';
 		for (

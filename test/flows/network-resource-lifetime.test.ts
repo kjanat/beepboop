@@ -369,7 +369,12 @@ test('only explicitly read-only GraphQL queries opt into POST retries', async ()
 			: Response.json({ data: { repository: {} } });
 	expect(
 		await virtualTime(
-			githubGraphql(transport, '', GraphQL.query('Viewer', { document: 'query Viewer { viewer { login } }', result: Schema.Unknown }), {}),
+			githubGraphql(
+				transport,
+				'',
+				GraphQL.query('Viewer', { document: 'query Viewer { viewer { login } }', result: Schema.Unknown }),
+				{},
+			),
 		),
 	)
 		.toEqual({ repository: {} });

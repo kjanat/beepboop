@@ -357,35 +357,53 @@ test('a trace directory that is not a complete trace is refused', () =>
 			writeFileSync(join(temp, name, 'x.trace'), text);
 			return join(temp, name);
 		};
-		const valid = directory('valid', `\
+		const valid = directory(
+			'valid',
+			`\
 ## world 1
 AutomationCoordinator:1 put "k" 1
-`);
+`,
+		);
 		const empty = directory('empty', '## world 1\n');
 		const incomplete = 'x.trace is not a complete storage trace';
 		const invalid = (line: number, text: string) => `x.trace:${line} is not a storage trace line: ${text}`;
 		const cases: [string, string][] = [
 			['garbage\n', incomplete],
 			['', incomplete],
-			[`\
+			[
+				`\
 ## world 1
-AutomationCoordinator:1 put "k" 1`, incomplete],
-			[`\
+AutomationCoordinator:1 put "k" 1`,
+				incomplete,
+			],
+			[
+				`\
 ## world 1
 AutomationCoordinator:1 put "k"
-`, invalid(2, 'AutomationCoordinator:1 put "k"')],
-			[`\
+`,
+				invalid(2, 'AutomationCoordinator:1 put "k"'),
+			],
+			[
+				`\
 ## world 1
 AutomationCoordinator:1 jump "k"
-`, invalid(2, 'AutomationCoordinator:1 jump "k"')],
-			[`\
+`,
+				invalid(2, 'AutomationCoordinator:1 jump "k"'),
+			],
+			[
+				`\
 ## world 1
 ReleaseWorkflow:x sleep "k"
-`, invalid(2, 'ReleaseWorkflow:x sleep "k"')],
-			[`\
+`,
+				invalid(2, 'ReleaseWorkflow:x sleep "k"'),
+			],
+			[
+				`\
 ## world 1
 ReleaseWorkflow:x do "k"1
-`, invalid(2, 'ReleaseWorkflow:x do "k"1')],
+`,
+				invalid(2, 'ReleaseWorkflow:x do "k"1'),
+			],
 			['## world one\n', invalid(1, '## world one')],
 		];
 

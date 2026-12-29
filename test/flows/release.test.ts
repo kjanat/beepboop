@@ -429,14 +429,20 @@ describe('release cancellation and recovery', () => {
 		});
 		const split = { ...child, id: executionIdOf('release-ref'), publications: [ref] };
 		const notesOnly: Execution = { ...child, publications: [notes] };
-		for (const [attempt, evidence] of [
-			[duplicate, [child]],
-			[inAnyState(duplicate, 'cancelled'), [notesOnly, split]],
-		] as const) {
+		for (
+			const [attempt, evidence] of [
+				[duplicate, [child]],
+				[inAnyState(duplicate, 'cancelled'), [notesOnly, split]],
+			] as const
+		) {
 			const rows = [finished, ...evidence, attempt, duplicateChild];
 			const release = defined(overview(overviewData(rows)).releases[0]);
 			const { commit, attention, cancellable } = release;
-			expect({ commit, attention, cancellable }).toEqual({ commit: finished.sourceSha, attention: false, cancellable: false });
+			expect({ commit, attention, cancellable }).toEqual({
+				commit: finished.sourceSha,
+				attention: false,
+				cancellable: false,
+			});
 			expect(releaseStatus(release).label).toBe(`✓ ${widgetVersion}`);
 			await using page = await runsPage(rows);
 			expect(page.all('.execution-history article').map(run => run.id)).toEqual([attempt.id, duplicateChild.id]);
@@ -495,7 +501,13 @@ describe('release cancellation and recovery', () => {
 		};
 		for (const rows of [
 			[finished, duplicate, duplicateChild],
-			[finished, { ...child, publications: [notes] }, { ...split, sourceSha: 'c'.repeat(40) }, duplicate, duplicateChild],
+			[
+				finished,
+				{ ...child, publications: [notes] },
+				{ ...split, sourceSha: 'c'.repeat(40) },
+				duplicate,
+				duplicateChild,
+			],
 			[finished, child, duplicate, differentRef],
 			[finished, { ...child, publications: [notes] }, duplicate, duplicateChild],
 			[finished, { ...child, publications: [{ ...notes, version: 'v1.0.0' }, ref] }, duplicate, duplicateChild],

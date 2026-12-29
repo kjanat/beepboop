@@ -75,12 +75,14 @@ test('an npm manifest without a version gets one line and keeps the rest of its 
 		Effect.runPromise(
 			editVersion({ source: fileSource('package.json', 'version'), before, version: '2.0.0', packages: [] }),
 		);
-	expect(await edit(`\
+	expect(
+		await edit(`\
 {
 \t"name": "a",
 \t"files": ["a", "b"]
 }
-`)).toBe(
+`),
+	).toBe(
 		`\
 {
 \t"name": "a",
@@ -89,11 +91,13 @@ test('an npm manifest without a version gets one line and keeps the rest of its 
 }
 `,
 	);
-	expect(await edit(`\
+	expect(
+		await edit(`\
 {\r
   "files": ["a", "b"]\r
 }\r
-`)).toBe(
+`),
+	).toBe(
 		`\
 {\r
   "files": ["a", "b"],\r
