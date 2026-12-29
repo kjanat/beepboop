@@ -64,7 +64,7 @@ eachWorld(created => {
 	world = created;
 });
 
-// --- Releasing widget 1.1.0 through the API and the fake GitHub -------------
+// Releasing widget 1.1.0 through the API and the fake GitHub
 
 async function client(): Promise<Api> {
 	return bearer(world, await world.cliSession());
@@ -154,7 +154,7 @@ async function repositoryRecord(id: number): Promise<RepositoryRecord> {
 	return defined(await Effect.runPromise(new Store(world.db).repositories.get(id)));
 }
 
-// --- Sample runs for tests that only look at how runs are shown -------------
+// Sample runs for tests that only look at how runs are shown
 
 const outcomes = {
 	published: ['pending', true],
@@ -210,7 +210,7 @@ function automaticRelease(run: Execution): Execution {
 	return { ...run, configuration };
 }
 
-// --- What Beepboop shows ----------------------------------------------------
+// What Beepboop shows
 
 const ids = (runs: readonly Execution[]) => runs.map(run => String(run.id));
 const summary = (...runs: Execution[]) => defined(releaseSummaries(runs)[0]);
@@ -267,7 +267,7 @@ function runsPage(readable: Execution[], options = {}) {
 
 const releaseBadge = '.release-pipeline > header .badge';
 
-// --- Tests ------------------------------------------------------------------
+// Tests
 
 describe('releasing through a version PR', () => {
 	const approval = ({ id }: Execution, sourceSha: string) => ({ id, sourceSha });
