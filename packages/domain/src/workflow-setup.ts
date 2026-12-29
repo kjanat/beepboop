@@ -13,6 +13,7 @@ import type { Encoded } from '@/kernel/schema/structs.ts';
 import {
 	mapped,
 	matchesPattern,
+	mutableArray,
 	mutableRecord,
 	mutableStruct,
 	refined,
@@ -30,12 +31,27 @@ export const workflowRefSchema = refined(
 	'Invalid workflow ref',
 );
 
+export const commandsInput = Schema.Union([Schema.String, mutableArray(Schema.String)]).annotate({
+	description: 'Bash commands of the generated step: one script, or a list that runs in order.',
+});
+const commands = mapped(
+	commandsInput,
+	Schema.String,
+	value => typeof value === 'string' ? value : value.join('\n'),
+	value => value,
+);
+/** Writes commands back as a list when the configuration file has a list. */
+export function commandsAsWritten(value: string, written: typeof commandsInput.Type | undefined) {
+	if (!Array.isArray(written)) return value;
+	return written.join('\n') === value ? written : value.split('\n');
+}
+
 const workflow = strictStruct(
 	mutableStruct({
 		file: Schema.String.check(matchesPattern(workflowFilePattern)),
 		job: Schema.optional(Schema.String),
 		existingTriggers: existingTriggersSchema.pipe(Schema.withDecodingDefault(Effect.succeed(defaultExistingTriggers))),
-		commands: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
+		commands: commands.pipe(Schema.withDecodingDefault(Effect.succeed(''))),
 		/** Map publication identities to existing step IDs, for accurate outcome reporting. */
 		publicationSteps: mutableRecord(Schema.String, Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 		/** Environment variable name to stored credential alias, for the setup commands step. */

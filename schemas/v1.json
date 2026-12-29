@@ -809,7 +809,18 @@
 													"type": "string"
 												},
 												"commands": {
-													"type": "string"
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														}
+													],
+													"description": "Bash commands of the generated step: one script, or a list that runs in order."
 												},
 												"publicationSteps": {
 													"type": "object",
@@ -1509,7 +1520,18 @@
 													"type": "string"
 												},
 												"commands": {
-													"type": "string"
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														}
+													],
+													"description": "Bash commands of the generated step: one script, or a list that runs in order."
 												},
 												"publicationSteps": {
 													"type": "object",
@@ -2177,7 +2199,18 @@
 													"type": "string"
 												},
 												"commands": {
-													"type": "string"
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														}
+													],
+													"description": "Bash commands of the generated step: one script, or a list that runs in order."
 												},
 												"publicationSteps": {
 													"type": "object",
@@ -3005,7 +3038,18 @@
 													"type": "string"
 												},
 												"commands": {
-													"type": "string"
+													"anyOf": [
+														{
+															"type": "string"
+														},
+														{
+															"type": "array",
+															"items": {
+																"type": "string"
+															}
+														}
+													],
+													"description": "Bash commands of the generated step: one script, or a list that runs in order."
 												},
 												"publicationSteps": {
 													"type": "object",

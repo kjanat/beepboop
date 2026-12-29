@@ -111,3 +111,43 @@ test('setup writes the chosen settings under their readable names over a file wi
 		expect(main).not.toContain(earlier);
 	}
 });
+
+test.each([
+	['npm test\nnpm publish', ['npm test', 'npm publish']],
+	['npm test\nnpm publish --access public', ['npm test', 'npm publish --access public']],
+])('setup writes the commands %j back as a list when the file lists them', async (commands, written) => {
+	const snapshot = widgetSnapshot({
+		managers: ['npm', 'workflow'],
+		streams: {
+			main: {
+				packages: ['pkg:npm/widget'],
+				release: {
+					workflow: {
+						file: 'publish.yml',
+						publications: ['pkg:npm/widget'],
+						setup: { existingTriggers: 'replace-with-dispatch', commands: ['npm test', 'npm publish'] },
+					},
+				},
+			},
+		},
+	});
+	const plan = await Effect.runPromise(previewSetup(
+		snapshot,
+		discover(snapshot),
+		{
+			streams: [{
+				name: streamName('main'),
+				packages: ['pkg:npm/widget'],
+				mustPublish: ['pkg:npm/widget'],
+				versionScope: 'one-for-stream',
+				release: { file: 'publish.yml', existingTriggers: 'replace-with-dispatch', commands, publicationSteps: {} },
+			}],
+		},
+		{ head: null, resolveAction: testActionMajor },
+		await resolvedRepositoryConfiguration(snapshot),
+	));
+	const edit = plan.edits.find(entry => entry.path === configurationPath);
+	expect(JSON.parse(edit?.after ?? '{}')).toMatchObject({
+		streams: { main: { release: { workflow: { setup: { commands: written } } } } },
+	});
+});
