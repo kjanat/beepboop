@@ -1,4 +1,4 @@
-import { beforeEach, expect, spyOn, test } from 'bun:test';
+import { beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PromptEngine } from '@kjanat/dreamcli';
@@ -2182,6 +2182,87 @@ test('--dry-run plans and previews without a prompt or a release', async () => {
 	expect(requests.filter(request => request.path === '/api/releases/plan')).toHaveLength(2);
 	expect(prepareCalls()).toHaveLength(0);
 	expect(await Effect.runPromise(client.call(routes.executionsList, {}))).toEqual([]);
+});
+
+async function moduleOnNewPath(
+	latest: Record<string, string>,
+	{ npm = '2.1.0', prefix, tags = [] }: { npm?: string; prefix?: string; tags?: string[] } = {},
+) {
+	world.network.serve('proxy.golang.org', request => {
+		const module = new URL(request.url).pathname.replace('/github.com/octo/widget/', '').replace('/@latest', '');
+		return latest[module] ? Response.json({ Version: latest[module] }) : new Response(null, { status: 404 });
+	});
+	const repository = widget(world.github);
+	const configuration = widgetStreams();
+	const { release } = editableConfiguration().streams.main;
+	configuration.streams.main = withMain(configuration, {
+		packages: ['pkg:npm/widget', 'pkg:golang/github.com/octo/widget/wasm/v3'],
+		companionModules: ['pkg:golang/github.com/octo/widget/cli/v3'],
+		startFrom: [{ via: 'cli' }],
+		release: {
+			...release,
+			workflow: { ...release.workflow, ...(prefix ? { refs: { phase: 'version', prefix } } : {}) },
+		},
+	});
+	world.npm.publish('widget', npm);
+	for (const tag of tags) repository.refs.set(`tags/${tag}`, world.github.head(repository));
+	world.github.push(repository, {
+		'.github/beepboop.json': JSON.stringify({ ...configuration, managers: ['npm', 'go', 'workflow'] }),
+		'package.json': npmManifest('widget', npm),
+		'wasm/go.mod': 'module github.com/octo/widget/wasm/v3\n',
+		'cli/go.mod': 'module github.com/octo/widget/cli/v3\n',
+	}, 'Move the Go modules to /v3');
+	await Effect.runPromise(client.call(routes.repositoriesDiscover, { repository: repository.name }));
+	return repository;
+}
+
+describe('release preview of Go modules', () => {
+	async function previewed(
+		latest: Record<string, string>,
+		{ bump = 'major', ...setup }: { bump?: string } & Parameters<typeof moduleOnNewPath>[1] = {},
+	) {
+		const repository = await moduleOnNewPath(latest, setup);
+		const release = await run(['release', bump, '-R', repository.name, '--dry-run']);
+		expect([release.exitCode, release.stderr.join('')]).toEqual([0, '']);
+		return release.stdout.join('').split('\n').filter(row => row.includes('Go module proxy'))
+			.map(row => row.trim().split(/ {2,}/));
+	}
+
+	const wasm = 'github.com/octo/widget/wasm/v3';
+	const cli = 'github.com/octo/widget/cli/v3';
+
+	test('a module on a new major path shows the version it had on the path before', async () => {
+		expect(await previewed({ 'wasm/v2': 'v2.1.0' })).toEqual([[wasm, 'Go module proxy', '2.1.0', '3.0.0']]);
+	});
+
+	test('a module with a release on its own path shows the version of its tag', async () => {
+		expect(
+			await previewed(
+				{ 'wasm/v2': 'v2.1.0', 'wasm/v3': 'v3.0.0' },
+				{ npm: '3.0.0', tags: ['wasm/v2.1.0', 'wasm/v3.0.0'], bump: 'patch' },
+			),
+		).toEqual([[wasm, 'Go module proxy', '3.0.0', '3.0.1']]);
+	});
+
+	test('a module that was never released shows no version', async () => {
+		expect(await previewed({}, { bump: '3.0.0' })).toEqual([[wasm, 'Go module proxy', 'none', '3.0.0']]);
+	});
+
+	test('a companion module is listed when the release pushes a version tag', async () => {
+		expect(await previewed({ 'wasm/v2': 'v2.1.0', 'cli/v2': 'v2.0.4' }, { prefix: 'widget-v' })).toEqual([
+			[wasm, 'Go module proxy', '2.1.0', '3.0.0'],
+			[cli, 'Go module proxy', '2.0.4', '3.0.0'],
+		]);
+	});
+});
+
+test('inspect names the earlier module of a Go module that has no release on its new path', async () => {
+	const repository = await moduleOnNewPath({ 'wasm/v2': 'v2.1.0' });
+	const inspected = await run(['repositories', 'inspect', repository.name]);
+	expect(inspected.exitCode).toBe(0);
+	const output = inspected.stdout.join('');
+	expect(output).toMatch(/github\.com\/octo\/widget\/wasm\/v3 +Go module proxy +2\.1\.0 +none +\S+ missing/);
+	expect(output).toContain('Earlier module of github.com/octo/widget/wasm/v3: github.com/octo/widget/wasm/v2 2.1.0');
 });
 
 test('an already raised version with the cli start publishes once after one confirmation', async () => {

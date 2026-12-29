@@ -4,6 +4,7 @@ import { discover } from '@/discovery/domain/discover.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { beepboopActor } from '@/domain/audit.ts';
+import { releasedVersion } from '@/domain/continued-version.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { activeStates } from '@/domain/execution-state-groups.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
@@ -54,13 +55,7 @@ import {
 	releaseExecutionsThatMayHoldTheVersionCommit,
 } from '@/release/domain/planning/push-release-start-rules.ts';
 import { conflictMessage, streamModuleTagPrefixes, tagConflicts } from '@/release/domain/refs.ts';
-import {
-	fitsModulePath,
-	manifestProblems,
-	releasedVersion,
-	releasePaths,
-	unreleasedManifestVersion,
-} from '@/release/domain/version.ts';
+import { fitsModulePath, manifestProblems, releasePaths, unreleasedManifestVersion } from '@/release/domain/version.ts';
 
 export interface SetupMergeCommit {
 	readonly sha: string;

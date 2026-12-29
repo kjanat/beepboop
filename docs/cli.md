@@ -67,8 +67,8 @@ the CLI picks it. With several streams the CLI shows which packages each one
 ships. Pass `--stream NAME` to choose. Without a version argument the CLI asks
 for a patch, minor or major bump or an explicit version.
 
-The release preview shows package versions, the source commit on the default
-branch and a unified diff with one line of context. Use `--verbose` or
+The release preview shows package versions, companion Go modules that get a tag,
+the source commit on the default branch and a unified diff with one line of context. Use `--verbose` or
 `--dry-run` for three lines of context. Setup and lower-level plan previews
 list changed paths by default. Use `--verbose` to see their diffs.
 Local commits and uncommitted files stay out. After you confirm, the CLI

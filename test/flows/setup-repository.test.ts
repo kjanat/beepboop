@@ -1074,6 +1074,21 @@ jobs:
 	});
 }
 
+test.each([
+	['released on the path before', 'v2.1.0', ['pkg:golang/github.com/octo/tool/v3']],
+	['never released', undefined, []],
+])('setup of a Go module on /v3 that was %s', async (_, earlier, mustPublish) => {
+	world.network.serve('proxy.golang.org', request =>
+		earlier && new URL(request.url).pathname.includes('/tool/v2/')
+			? Response.json({ Version: earlier })
+			: new Response(null, { status: 404 }));
+	const repository = world.github.create('octo/tool', { 'go.mod': 'module github.com/octo/tool/v3\n' });
+	const api = bearer(world, await world.cliSession());
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	const { choices } = await previewSetup(api, repository.name);
+	expect(choices.streams.map(stream => stream.mustPublish)).toEqual([mustPublish]);
+});
+
 test('an edit that ticks a target without a build recipe leaves the reason in the pull request', async () => {
 	const repository = world.github.create('octo/mixed', {
 		'Cargo.toml': `\

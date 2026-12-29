@@ -5,13 +5,13 @@ import { notificationPackageUrl } from '@/cli/package-reference.ts';
 import type { Look } from '@/cli/render/look.ts';
 import { changes, line, lookOf, notice, registryOf, section, table } from '@/cli/render/look.ts';
 import { emit } from '@/cli/render/output.ts';
+import { currentVersion, repositoryPackages } from '@/cli/render/packages.ts';
 import { executionLookState, inventoryState } from '@/cli/render/states.ts';
 import type { CredentialsView, ExecutionState, ExecutionView, PlanReview } from '@/contract/views.ts';
-import { managerNames } from '@/domain/catalog.ts';
+import { earlierModule } from '@/domain/continued-version.ts';
 import type { RegistryGrantTarget, WorkflowGrantTarget } from '@/domain/credential-grants.ts';
 import type { CredentialPolicy } from '@/domain/credential-policy.ts';
 import { credentialExpired } from '@/domain/credential-policy.ts';
-import { registryStateNames } from '@/domain/destinations.ts';
 import type { NotificationsView } from '@/domain/notification-request-and-view-schemas.ts';
 import { startsFrom } from '@/domain/release-start.ts';
 import { stopNotice } from '@/domain/release-stop.ts';
@@ -19,7 +19,7 @@ import type { RepositoryView } from '@/domain/repository-release-view.ts';
 import { defaultVersionLanding } from '@/domain/setup-terms.ts';
 import { streamEntries, streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { looseStruct, mutableArray, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
+import { looseStruct, mutableRecord, safeDecode } from '@/kernel/schema/structs.ts';
 
 function executionState(look: Look, state: ExecutionState): string {
 	const kind = executionLookState(state);
@@ -54,16 +54,7 @@ export function repositoryTable(out: Out, repositories: readonly RepositoryView[
 		})), 'No repositories are enrolled.');
 }
 
-const shownPackage = looseStruct({
-	name: Schema.String,
-	manager: Schema.Literals(managerNames),
-	version: Schema.optional(Schema.String),
-	manifest: Schema.String,
-	publicationStatus: Schema.optional(Schema.Literals(registryStateNames)),
-	published: Schema.optional(Schema.String),
-});
 const shownRepository = looseStruct({
-	inventory: Schema.optional(looseStruct({ packages: mutableArray(shownPackage) })),
 	configuration: Schema.optional(looseStruct({ streams: mutableRecord(streamNameSchema, streamSchema) })),
 });
 
@@ -98,7 +89,7 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 				if (summary) line(out, summary);
 			}
 		} else line(out, look.note('No release streams are configured.'));
-		const packages = detail.success ? detail.data.inventory?.packages ?? [] : [];
+		const packages = repositoryPackages(repository);
 		if (packages.length) {
 			section(out, 'Packages');
 			table(
@@ -108,12 +99,16 @@ export function repositoryView(out: Out, repository: RepositoryView) {
 					return {
 						package: look.pkg(pkg.name),
 						registry: registryOf(pkg.manager),
-						version: look.version(pkg.version ?? 'unknown'),
+						version: look.version(currentVersion(pkg)),
 						published: pkg.published ? look.version(pkg.published) : look.note('none'),
 						status: `${look.mark(state)} ${look.state(state, pkg.publicationStatus ?? 'unchecked')}`,
 					};
 				}),
 			);
+			for (const pkg of packages) {
+				const earlier = earlierModule(pkg);
+				if (earlier) line(out, look.note(`Earlier module of ${pkg.name}: ${earlier.name} ${earlier.version}`));
+			}
 		}
 		for (const problem of repository.diagnostics) notice(out, 'failed', problem);
 		for (const warning of repositoryWarnings(repository)) notice(out, 'attention', warning);

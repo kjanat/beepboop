@@ -3,10 +3,14 @@ import { Effect, Schema } from 'effect';
 import type { Look } from '@/cli/render/look.ts';
 import { changes, line, notice, publication, registryOf, section, table } from '@/cli/render/look.ts';
 import { failure } from '@/cli/render/output.ts';
+import type { ShownPackage } from '@/cli/render/packages.ts';
+import { currentVersion, repositoryPackages, shownVersion } from '@/cli/render/packages.ts';
 import type { ResponseOf, routes } from '@/contract/routes.ts';
+import { matchesPackage } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { shaSchema } from '@/domain/parsing/schema-result.ts';
 import { storedReleaseStarts } from '@/domain/release-start.ts';
+import type { RepositoryView } from '@/domain/repository-release-view.ts';
 import type { AutoMergeMethod, VersionPrMerge } from '@/domain/setup-terms.ts';
 import {
 	publishWhenSchema,
@@ -23,6 +27,7 @@ import { looseStruct, mutableArray, mutableStruct, schemaIssues } from '@/kernel
 export const streamSchema = looseStruct({
 	versionScope: versionScopeSchema,
 	packages: Schema.optional(mutableArray(Schema.String)),
+	companionModules: Schema.optional(mutableArray(Schema.String)),
 	packageTags: Schema.optional(mutableArray(Schema.String)),
 	startFrom: Schema.optional(storedReleaseStarts),
 	versionSource: Schema.optional(mutableStruct({ kind: Schema.Literal('tags') })),
@@ -35,7 +40,10 @@ export const streamSchema = looseStruct({
 	}),
 	release: looseStruct({
 		publishWhen: publishWhenSchema,
-		workflow: Schema.optional(mutableStruct({ file: Schema.String })),
+		workflow: Schema.optional(mutableStruct({
+			file: Schema.String,
+			refs: Schema.optional(looseStruct({ phase: Schema.optional(Schema.String) })),
+		})),
 	}),
 });
 export const summarySchema = looseStruct({
@@ -44,7 +52,7 @@ export const summarySchema = looseStruct({
 	planId: Schema.String.check(Schema.isMinLength(1)),
 	packages: Schema.optional(
 		mutableArray(
-			mutableStruct({ name: Schema.String, manager: Schema.String, version: Schema.optional(Schema.String) }),
+			mutableStruct({ name: Schema.String, manager: Schema.String, ...shownVersion }),
 		),
 	),
 	blockers: Schema.optional(mutableArray(Schema.String)),
@@ -85,7 +93,7 @@ export function versionPrMergeOf(
 }
 
 interface ReleasePreview {
-	repository: { name: string; defaultBranch: string };
+	repository: RepositoryView;
 	stream: StreamName;
 	config: Decoded<typeof streamSchema>;
 	summary: Decoded<typeof summarySchema>;
@@ -98,10 +106,21 @@ interface ReleasePreview {
 	merging: VersionPrMerge | undefined;
 }
 
+/** The Go modules outside the stream that its release tags on the same commit. */
+function taggedCompanions(repository: RepositoryView, stream: ReleasePreview['config']): ShownPackage[] {
+	if (stream.release.workflow?.refs?.phase !== 'version') return [];
+	return repositoryPackages(repository).filter(pkg =>
+		pkg.manager === 'go'
+		&& stream.companionModules?.some(reference => matchesPackage(reference, pkg))
+		&& !stream.packages?.some(reference => matchesPackage(reference, pkg))
+	);
+}
+
 export function printPreview(out: Out, look: Look, preview: ReleasePreview): void {
 	const { repository, stream: selected, config: stream, summary, plan, release } = preview;
 	const { started, pending, direct, committing, merging } = preview;
 	const { publishWhen } = stream.release;
+	const packages = summary.packages?.length ? [...summary.packages, ...taggedCompanions(repository, stream)] : [];
 	line(
 		out,
 		out.color.bold(
@@ -114,14 +133,14 @@ export function printPreview(out: Out, look: Look, preview: ReleasePreview): voi
 		const version = committing ? `Commit to ${repository.defaultBranch}` : 'Open a version PR';
 		line(out, `${version}  →  ${publication[publishWhen]}`);
 	}
-	if (summary.packages?.length || stream.packages?.length) section(out, 'Packages');
-	if (summary.packages?.length) {
+	if (packages.length || stream.packages?.length) section(out, 'Packages');
+	if (packages.length) {
 		table(
 			out,
-			summary.packages.map(pkg => ({
+			packages.map(pkg => ({
 				package: look.pkg(pkg.name),
 				registry: registryOf(pkg.manager),
-				current: pkg.version ?? 'unknown',
+				current: currentVersion(pkg),
 				release: look.version(summary.version),
 			})),
 		);
