@@ -95,7 +95,7 @@ import type { InboxEntry, InboxOutcome } from '@/release/adapters/do/keys.ts';
 import { delegatedPreparation, deriveExecution } from '@/release/domain/execution/execution.ts';
 import type { AutomationEvent, Execution } from '@/release/domain/execution/types.ts';
 import { freezeEdits } from '@/release/domain/freeze-edits.ts';
-import { planRelease } from '@/release/domain/planning/managers.ts';
+import { releasePlannerAtRevision } from '@/release/domain/planning/release-request.ts';
 import { PushReleaseStarts } from '@/release/services/push-release-starts.ts';
 import type { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 import type { RetirementBucket } from '@/server/scheduled/preparation-artifacts.ts';
@@ -254,23 +254,23 @@ export class AutomationService {
 				|| execution.preparation
 				|| !execution.version
 				|| !versionsInFiles(repository.inventory)
-				|| stream?.prepare.strategy === 'workflow'
+				|| !stream
+				|| stream.prepare.strategy === 'workflow'
 			) return execution;
 			const snapshot = yield* repositorySnapshot(
 				this.gateway,
 				repository.name,
 				repository.id,
 				execution.sourceSha,
-				stream?.versionFiles,
+				stream.versionFiles,
 			);
-			const plan = yield* planRelease(
-				snapshot,
+			const plan = yield* releasePlannerAtRevision(
+				stream,
 				repository.inventory,
 				execution.version,
-				stream?.packages,
+				stream.packages,
 				undefined,
-				stream?.versionFiles,
-			);
+			)(snapshot);
 			return delegatedPreparation(execution, {
 				...plan,
 				edits: yield* freezeEdits(plan.edits, plan.largeFiles, this.artifacts(repository.id, execution.id).put),

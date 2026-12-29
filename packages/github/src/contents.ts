@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import type { GitRepository } from '@kjanat/effect-octokit/refs';
 import { listRefs, publicFileAtCommit, resolve } from '@kjanat/effect-octokit/refs';
 import { Effect, Option, Schema } from 'effect';
+import { GraphQL } from 'effect/graphql';
 import { digestText, inlineFileLimit, maxLargeFileBytes, maxVersionFileBytes } from '@/domain/compact-edit.ts';
 import type { LoadedPreset } from '@/domain/configuration/presets.ts';
 import type { Snapshot, VersionBlob } from '@/domain/inventory.ts';
@@ -43,6 +44,7 @@ export interface SnapshotSource {
 	sha: string;
 	entries: readonly TreeEntry[];
 	read(path: string): Effect.Effect<string | null, DomainError>;
+	search?: Snapshot['search'];
 	tags(prefixes: readonly string[]): Effect.Effect<string[], DomainError>;
 }
 
@@ -223,6 +225,80 @@ export function revisionFiles(
 	});
 }
 
+const searchedFiles = 5000;
+const searchedBytes = 32 * inlineFileLimit;
+const batchFiles = 100;
+
+function repositoryTexts(oids: readonly string[]) {
+	return GraphQL.query('RepositoryTexts', {
+		document: `query RepositoryTexts($owner: String!, $name: String!) {
+			repository(owner: $owner, name: $name) {
+				${oids.map((oid, index) => `b${index}: object(oid: "${oid}") { ... on Blob { text } }`).join(' ')}
+			}
+		}`,
+		variables: { owner: Schema.String, name: Schema.String },
+		result: Schema.Struct({
+			repository: Schema.Record(
+				Schema.String,
+				Schema.NullOr(Schema.Struct({ text: Schema.optional(Schema.NullOr(Schema.String)) })),
+			),
+		}),
+	});
+}
+
+/** Search many files of one commit, a batch of blobs per request, and keep only the files that match. */
+function textSearch(
+	graphql: GitHubRequests['graphql'],
+	name: string,
+	token: string,
+	entries: readonly TreeEntry[],
+	read: SnapshotSource['read'],
+): NonNullable<Snapshot['search']> {
+	const [owner = '', repository = ''] = name.split('/');
+	return Effect.fn('repository.search')(function*(accepts, matches) {
+		const files = entries.flatMap(({ path, type, mode, sha, size = 0 }) =>
+			type === 'blob' && mode !== '120000' && sha && size <= inlineFileLimit && accepts(path)
+				? [{ path, sha, size }]
+				: []
+		);
+		if (files.length > searchedFiles || files.reduce((total, file) => total + file.size, 0) > searchedBytes) {
+			return yield* precondition(
+				`${name} has more files than Beepboop can search: ${files.length} files, at most ${searchedFiles} files and ${
+					searchedBytes / inlineFileLimit
+				} MiB`,
+			);
+		}
+		const batches: (typeof files)[] = [];
+		let room = 0;
+		for (const file of files) {
+			const batch = batches.at(-1);
+			if (!batch || batch.length === batchFiles || file.size > room) {
+				batches.push([file]);
+				room = inlineFileLimit - file.size;
+			} else {
+				batch.push(file);
+				room -= file.size;
+			}
+		}
+		const found = yield* Effect.forEach(batches, batch =>
+			Effect.gen(function*() {
+				const { repository: blobs } = yield* graphql(token, repositoryTexts(batch.map(file => file.sha)), {
+					owner,
+					name: repository,
+				});
+				return yield* Effect.forEach(batch, ({ path, sha }, index) => {
+					const text = blobs[`b${index}`]?.text;
+					// GitHub returns no text for a binary file.
+					if (typeof text !== 'string' || !matches(text)) return Effect.succeed([]);
+					return digestText(text) === sha
+						? Effect.succeed([[path, text] as const])
+						: read(path).pipe(Effect.map(exact => exact === null ? [] : [[path, exact] as const]));
+				});
+			}), { concurrency: ioConcurrency });
+		return Object.fromEntries(found.flat(2));
+	});
+}
+
 function matchingTags(
 	github: Pick<GitHubRequests, 'endpoint'>,
 	name: string,
@@ -250,7 +326,9 @@ function matchingTags(
 }
 
 export function snapshotSource(
-	github: Pick<GitHubRequests, 'endpoint' | 'gitRemote' | 'rawBlob' | 'scanBlob'>,
+	github:
+		& Pick<GitHubRequests, 'endpoint' | 'gitRemote' | 'rawBlob' | 'scanBlob'>
+		& Partial<Pick<GitHubRequests, 'graphql'>>,
 	repository: { name: string; id?: number; revision?: string | undefined },
 	token: string,
 ): Effect.Effect<SnapshotSource, DomainError> {
@@ -286,11 +364,15 @@ export function snapshotSource(
 		if (tree.truncated) {
 			return yield* precondition('Repository tree truncated; discovery requires complete input');
 		}
+		const reader = commitReader(github, name, commitSha, token, tree.tree, hidden ? undefined : remote);
 		const source: SnapshotSource = {
 			repository: { id: id ?? repositoryId, name, defaultBranch },
 			sha: commitSha,
 			entries: tree.tree,
-			...commitReader(github, name, commitSha, token, tree.tree, hidden ? undefined : remote),
+			...reader,
+			...(github.graphql
+				? { search: textSearch(github.graphql.bind(github), name, token, tree.tree, reader.read) }
+				: {}),
 			tags: prefixes => {
 				const fallback = () => matchingTags(github, name, prefixes, token);
 				if (!remote || !prefixes.length) return fallback();

@@ -19,6 +19,7 @@ import { fileEdits } from '@/release/domain/planning/editors.ts';
 import type { LockfilePreparation } from '@/release/domain/planning/lockfiles.ts';
 import { planLocks } from '@/release/domain/planning/lockfiles.ts';
 import { planReleaseFiles, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
+import { withModuleMoves } from '@/release/domain/planning/module-moves.ts';
 import { resolvePackageVersion } from '@/release/domain/version.ts';
 
 export type PlannedOperation = Decoded<typeof plannedOperation> & { version: string };
@@ -146,7 +147,7 @@ export function planReleaseSet(
 			inventory.packages.filter(p => [...selected].some(reference => matchesPackage(reference, p))),
 		);
 		if (ordering.kind === 'cycle') return yield* precondition(ordering.message);
-		return {
+		const planned: ReleaseSetPlan = {
 			_tag: 'ReleaseSet',
 			lockfiles,
 			...(yield* snapshotBudget(snapshot.files, edits, snapshot.versionBlobs)),
@@ -159,5 +160,10 @@ export function planReleaseSet(
 			...(lockfilePreparation ? { lockfilePreparation } : {}),
 			requiresPreparation: !!lockfilePreparation,
 		};
+		return yield* withModuleMoves(
+			snapshot,
+			[...groups.values()].map(group => ({ packages: groupPackages.get(group.id) ?? [], version: group.version })),
+			planned,
+		);
 	});
 }

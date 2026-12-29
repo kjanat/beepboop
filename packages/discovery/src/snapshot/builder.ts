@@ -422,6 +422,7 @@ export function buildSnapshot(
 			...(versionBlobs.size ? { versionBlobs } : {}),
 			...(unreadLockfiles.length ? { unreadLockfiles } : {}),
 			...(readLockfiles ? { readLockfiles } : {}),
+			...(source.search ? { search: source.search } : {}),
 			sha: source.sha,
 			files,
 			...(sources.length ? { goSources } : {}),

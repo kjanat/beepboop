@@ -550,6 +550,15 @@ ${message}`;
 				});
 			}
 			const repository = this.repository(`${stringField(variables, 'owner')}/${stringField(variables, 'name')}`);
+			if (stringField(body, 'operationName') === 'RepositoryTexts') {
+				const texts = [...stringField(body, 'query').matchAll(/(b\d+): object\(oid: "([0-9a-f]{40})"\)/g)].map(
+					([, alias = '', oid = '']) => {
+						const bytes = repository.blobs.get(oid);
+						return [alias, { text: !bytes || bytes.includes(0) ? null : Buffer.from(bytes).toString() }] as const;
+					},
+				);
+				return json({ data: { repository: Object.fromEntries(texts) } });
+			}
 			if (stringField(body, 'operationName') === 'TagRefs') {
 				const tags = [...repository.refs].filter(([ref]) => ref.startsWith('tags/'));
 				const start = typeof variables.after === 'string' ? Number(variables.after) : 0;

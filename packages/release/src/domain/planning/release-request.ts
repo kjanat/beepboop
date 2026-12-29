@@ -1,5 +1,6 @@
 import { Effect, Result } from 'effect';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
+import { taggedCompanions } from '@/domain/companion-modules.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, publishablePackages } from '@/domain/package-identity.ts';
 import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
@@ -15,8 +16,9 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import type { Execution, ReleasePlan, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease, selectedReleasePackages } from '@/release/domain/planning/managers.ts';
+import { withModuleMoves } from '@/release/domain/planning/module-moves.ts';
 import { releaseCommit } from '@/release/domain/refs.ts';
-import { resolvePackageVersion } from '@/release/domain/version.ts';
+import { matchingModulePaths, resolvePackageVersion } from '@/release/domain/version.ts';
 
 export function selectedPackagesForReleaseStream(
 	stream: Stream,
@@ -178,12 +180,26 @@ export function releasePlannerAtRevision(
 ): (revision: Snapshot) => Effect.Effect<ReleasePlan, DomainError> {
 	const delegated = stream.prepare.strategy === 'workflow';
 	const manifests = versionsInFiles(inventory) && (releaseTagPrefix === undefined || stream.packages?.length !== 0);
+	const packages = publishablePackages(inventory.packages, selected);
+	if (delegated) {
+		return revision =>
+			delegatedPlan(revision, inventory, stream, target, selected).pipe(
+				Effect.tap(({ version }) => matchingModulePaths(packages, version)),
+			);
+	}
 	return revision =>
-		!delegated && manifests
+		(manifests
 			? planRelease(revision, inventory, target, selected, undefined, stream.versionFiles)
-			: !delegated && stream.versionFiles?.length
+			: stream.versionFiles?.length
 			? planVersionFiles(revision, target, stream.versionFiles)
-			: delegatedPlan(revision, inventory, stream, target, selected);
+			: delegatedPlan(revision, inventory, stream, target, selected)).pipe(
+				Effect.flatMap(plan =>
+					withModuleMoves(revision, [{
+						packages: [...packages, ...taggedCompanions(inventory.packages, stream)],
+						version: plan.version,
+					}], plan)
+				),
+			);
 }
 
 export function releasePlanNeedsEdits(plan: ReleasePlan): boolean {

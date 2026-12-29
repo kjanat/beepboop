@@ -37,6 +37,11 @@ export interface Snapshot {
 	unreadLockfiles?: string[];
 	/** Read only locks selected by planning within the remaining discovery budget. */
 	readLockfiles?: (paths: readonly string[]) => Effect.Effect<Record<string, string>, DomainError>;
+	/** Read the files at the accepted paths and return the ones whose text matches. */
+	search?: (
+		accepts: (path: string) => boolean,
+		matches: (text: string) => boolean,
+	) => Effect.Effect<Record<string, string>, DomainError>;
 	goSources?: Record<string, string>;
 	paths: string[];
 	links?: string[];

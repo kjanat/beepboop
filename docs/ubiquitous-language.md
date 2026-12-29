@@ -120,6 +120,9 @@ configuration file model and the schemas of the API contract.
 - **companion module** A Go module whose version tag a stream pushes on its release commit beside
   its own tag.
   - *Code* `companionModules`, `companionModulesSentence`
+- **module move** The change of a Go module path to a later major version, such as `/v2` to `/v3`,
+  in the edits of the release that needs it.
+  - *Code* `ModuleMove`, `moduleMove`, `withModuleMoves`
 - **package tag** A tag for one package of a release, such as `svg-data-v1.2.3`, pushed once the
   package published.
   - *Code* `packageTags`, `packageTagsSentence`

@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { splitModulePath } from '@/discovery/domain/managers/go.ts';
+import { fitsModulePath, moduleMove } from '@/discovery/domain/managers/go-module-move.ts';
 import { operations } from '@/domain/configuration/schema.ts';
 import { continuedVersion, releasedVersion } from '@/domain/continued-version.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
@@ -15,17 +15,23 @@ import { workflowPath } from '@/domain/workflow-path.ts';
 import { distinct } from '@/kernel/collections/distinct.ts';
 import type { Stream } from '@/release/domain/execution/types.ts';
 
-/** Go refuses a version whose major is not the one in the module path. */
-export function fitsModulePath(pkg: Package, version: string): boolean {
-	const major = Number(version.split('.')[0]);
-	return pkg.manager !== 'go' || splitModulePath(pkg.name)?.majors.includes(major) !== false;
-}
-
-function matchingModulePaths(packages: Package[], version: string): Effect.Effect<string, DomainError> {
-	const mismatch = packages.find(pkg => !fitsModulePath(pkg, version));
+function modulePathMismatch(packages: readonly Package[], version: string, accepts: (pkg: Package) => boolean) {
+	const mismatch = packages.find(pkg => !fitsModulePath(pkg, version) && !accepts(pkg));
 	return mismatch
 		? precondition(`${version} does not match the major version in the module path ${mismatch.name}`)
 		: Effect.succeed(version);
+}
+
+export function matchingModulePaths(packages: readonly Package[], version: string): Effect.Effect<string, DomainError> {
+	return modulePathMismatch(packages, version, () => false);
+}
+
+/** Refuses a version that a Go module cannot have, not even after a move to a later major. */
+export function reachableModulePaths(
+	packages: readonly Package[],
+	version: string,
+): Effect.Effect<string, DomainError> {
+	return modulePathMismatch(packages, version, pkg => moduleMove(pkg, version) !== undefined);
 }
 
 function unique(values: (string | undefined)[]): string[] {
@@ -59,7 +65,7 @@ export function resolvePackageVersion(
 		const version = 'version' in request
 			? request.version
 			: yield* nextVersion(yield* sharedBumpBase(packages), request);
-		yield* matchingModulePaths(packages, version);
+		yield* reachableModulePaths(packages, version);
 		const answered = packages.filter(pkg => pkg.publicationStatus !== 'failed');
 		const completing = answered.length < packages.length || answered.some(pkg => releasedVersion(pkg) !== version);
 		if (packages.every(pkg => pkg.publicationStatus === 'published' && pkg.published === version)) {
@@ -76,7 +82,7 @@ export function resolvePackageVersion(
 export function bumpedVersion(packages: Package[], request: VersionRequest): Effect.Effect<string | undefined> {
 	return sharedBumpBase(packages).pipe(
 		Effect.flatMap(base => nextVersion(base, request)),
-		Effect.flatMap(version => matchingModulePaths(packages, version)),
+		Effect.flatMap(version => reachableModulePaths(packages, version)),
 		Effect.orElseSucceed(() => undefined),
 	);
 }
@@ -95,7 +101,7 @@ export function recommendedVersion(packages: Package[]): Effect.Effect<string | 
 		manifests.length === 1 && manifest !== undefined
 		&& released.every(version => compareVersions(manifest, version) > 0)
 	) {
-		return matchingModulePaths(packages, manifest).pipe(Effect.catch(() => bumped));
+		return reachableModulePaths(packages, manifest).pipe(Effect.catch(() => bumped));
 	}
 	return bumped;
 }

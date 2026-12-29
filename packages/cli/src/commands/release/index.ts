@@ -22,7 +22,7 @@ import { packageLabel } from '@/domain/package-label.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startsReleases } from '@/domain/repository-release-view.ts';
 import { semverPattern } from '@/domain/semver.ts';
-import { autoMergeMethods } from '@/domain/setup-terms.ts';
+import { autoMergeMethods, defaultVersionLanding } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
@@ -125,7 +125,6 @@ function releaseRepository(
 				failure(release?.summary ?? `Stream ${selected} cannot release`, 'STREAM_CANNOT_RELEASE'),
 			);
 		}
-		const direct = release.kind === 'releases';
 		let version = options.version;
 		if (!version) {
 			const required = failure(
@@ -176,11 +175,13 @@ function releaseRepository(
 		if (summary.blockers?.length) return yield* Effect.fail(failure(summary.blockers.join('\n'), 'BLOCKED_PLAN'));
 		const started = plan.starts;
 		const preparing = release.kind === 'prepares' ? release : undefined;
-		const committing = preparing?.lands === 'via-direct-commit';
+		const lands = preparing?.lands ?? stream.prepare.versionLands ?? defaultVersionLanding;
+		const committing = lands === 'via-direct-commit';
 		const pending = plan.edits.length > 0 || plan.requiresPreparation === true;
-		const publishes = direct || !pending;
+		const direct = release.kind === 'releases' && !pending;
+		const publishes = !pending;
 		const merging = yield* versionPrMergeOf(options, stream.prepare.versionPrMerge);
-		const opensPr = pending && preparing?.lands === 'via-version-pr' && preparing.through !== 'workflow';
+		const opensPr = pending && lands === 'via-version-pr' && preparing?.through !== 'workflow';
 		if (merging && !opensPr) {
 			return yield* Effect.fail(failure(
 				`${summary.version} of ${selected} opens no version PR to merge`,
