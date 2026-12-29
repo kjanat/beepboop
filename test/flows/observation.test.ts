@@ -1569,6 +1569,19 @@ test('an observed run records only the publications its binding lists', async ()
 	expect(execution?.state).toBe('succeeded');
 });
 
+test('a successful branch run that released nothing is not recorded', async () => {
+	const repository = await observedPair(['pkg:npm/a']);
+	world.github.push(
+		repository,
+		{ 'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0', private: true }) },
+		'Stop publishing a',
+	);
+	const push = { event: 'workflow_dispatch', branch: 'master', attempt: 1 };
+	expect(await complete(repository, { ...push, id: 9301, conclusion: 'success' })).toEqual([]);
+	const recorded = await complete(repository, { ...push, id: 9302, conclusion: 'failure' });
+	expect(recorded.map(run => [run.runId, run.state])).toEqual([[9302, 'failed']]);
+});
+
 async function branchRetries() {
 	const repository = await observedPair(['pkg:npm/a', 'pkg:npm/b']);
 	const dispatch = { event: 'workflow_dispatch', branch: 'master', attempt: 1 };

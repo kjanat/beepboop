@@ -48,7 +48,7 @@ import {
 	releaseSummaries,
 } from '@/release/domain/summaries.ts';
 import { loaders } from '@/server/loaders.ts';
-import { executionCard, pipeline } from '@/server/views/executions.ts';
+import { dashboard, executionCard, pipeline } from '@/server/views/executions.ts';
 import { overview } from '@/server/views/overview.ts';
 import { releaseStatus } from '@/server/views/tone.ts';
 import { packageDestinations } from '@/ui/destinations.ts';
@@ -1500,6 +1500,37 @@ describe('What needs my attention?', () => {
 		}
 	});
 
+	test('a branch run that released nothing is not listed', async () => {
+		const { finished, repository } = await finishedRelease('pending', true);
+		const record = defined(await Effect.runPromise(new Store(world.db).repositories.get(repository.id)));
+		const pkg = defined(finished.publications[0]);
+		const skipped = runFrom({
+			...finished,
+			operation: operationOf('publish'),
+			trigger: parseExecutionTrigger('observed:1'),
+			refNamespace: 'heads',
+			version: undefined,
+			workflowSha: undefined,
+			helperShas: undefined,
+			publications: [],
+			reason: `The workflow run reported no outcome for ${pkg.id}.`,
+			github: { kind: 'succeeded', status: 'completed', conclusion: 'success', completed: true },
+		})('skipped', 1, { state: 'blocked' });
+		const listed = (run: Execution) => {
+			const { releases, waiting, history } = dashboard([run], [record], []);
+			return [releases, waiting, history].map(runs => runs.length);
+		};
+		expect(listed(skipped)).toEqual([0, 0, 0]);
+		const registered = { ...skipped, workflowSha: finished.sourceSha };
+		expect(listed(registered)).toEqual([1, 1, 0]);
+		expect(listed({ ...skipped, refNamespace: 'tags' })).toEqual([1, 1, 0]);
+		await using home = await renderPage('Overview', { data: overviewData([skipped, registered], [record]) }, '/');
+		expect(home.words('.metric strong')[0]).toBe('1');
+		expect(home.words('.attention-title')).toEqual([
+			`octo/widget / ${finished.stream}: publish run The workflow run reported no outcome for ${pkg.id}.`,
+		]);
+	});
+
 	test('retry evidence belongs to a specific release set and package version', async () => {
 		const { finished } = await finishedRelease('pending', true);
 		const pkg = defined(finished.publications[0]);
@@ -1824,13 +1855,25 @@ describe('Following a release', () => {
 		const ready = run('ready', 1, {});
 		const stopped = { ...ready, releaseCancelledBy: operator };
 		expect(label(ready)).toBe('Publishing');
+		const releaseStage = (...runs: Execution[]) => pipeline(defined(releaseSummaries(runs)[0]), Date.now())?.stages[0];
+		expect(releaseStage(ready)).toMatchObject({ operation: 'release', note: '0 of 1 published', tone: 'active' });
+		const stages = () => pipeline(defined(releaseSummaries([ready])[0]), Date.now())?.stages.slice(1);
+		expect(stages()).toMatchObject([{ note: 'waiting for GitHub', tone: 'active' }]);
+		expect(overview(overviewData([ready])).active).toBe(1);
+		stream.workflows.crates = { ...binding, needs: ['publish'], publications: ['pkg:npm/widget'] };
+		expect(stages()).toMatchObject([
+			{ operation: 'publish', note: 'waiting for GitHub' },
+			{ operation: 'crates', note: 'waiting to start', tone: 'waiting' },
+		]);
+		expect(overview(overviewData([ready])).active).toBe(1);
+		delete stream.workflows.crates;
 		expect(label(stopped)).toBe('Cancelled');
 		expect([ready, stopped].filter(r => canCancelRelease([r])).map(r => r.id)).toEqual([ready.id]);
 		for (
-			const [state, status] of [
-				['succeeded', '✓ 1.1.0'],
-				['cancelled', 'Needs attention'],
-				['failed', 'Needs attention'],
+			const [state, status, tone] of [
+				['succeeded', '✓ 1.1.0', 'ok'],
+				['cancelled', 'Needs attention', 'warn'],
+				['failed', 'Needs attention', 'warn'],
 			] as const
 		) {
 			const observed = run(state, 2, {
@@ -1840,9 +1883,10 @@ describe('Following a release', () => {
 				publications: finished.publications.map(p => ({ ...p, outcome: state })),
 			});
 			expect(label(ready, observed), state).toBe(status);
+			expect(releaseStage(ready, observed)?.tone, state).toBe(tone);
 		}
 		stream.workflows = {};
-		expect(label(ready)).toBe('succeeded');
+		expect(label(ready)).toBe('Not published');
 	});
 
 	test('the timeline starts at the first workflow used and keeps its downstream dependencies visible', async () => {

@@ -254,6 +254,13 @@ function requiredPublications(execution: Execution): Publication[] {
 	const required = requiredExecutionPublicationIds(execution);
 	return execution.publications.filter((p) => p.required || required.some(id => matchesPublication(id, p)));
 }
+/** A branch run that GitHub finished while every publishing job skipped itself: none registered or left a receipt. */
+export function releasedNothing(execution: Execution, runSucceeded = execution.github?.kind === 'succeeded'): boolean {
+	return runSucceeded && execution.trigger.kind === 'observed' && execution.refNamespace !== 'tags'
+		&& execution.version === undefined && !execution.publications.length
+		&& execution.workflowSha === undefined && execution.helperShas === undefined
+		&& unreported(execution).length > 0;
+}
 export type CompletionState = 'blocked' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain';
 export function completion(execution: Execution, runSucceeded: boolean): CompletionState {
 	if (!runSucceeded) {

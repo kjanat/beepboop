@@ -95,6 +95,9 @@ function releaseState(release: ReleaseSummary): Status {
 		case 'prepared':
 			return { tone: 'waiting', label: 'Prepared', detail: 'No release execution yet' };
 		case 'execution':
+			if (progress.state === 'succeeded' && release.verified < release.publications.length) {
+				return { tone: 'warn', label: 'Not published' };
+			}
 			return { tone: executionTone[progress.state], label: executionStateLabel(latest) };
 	}
 }

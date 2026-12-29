@@ -41,6 +41,7 @@ import {
 	createExecution,
 	deriveExecution,
 	inState,
+	releasedNothing,
 	withPublications,
 } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
@@ -305,7 +306,9 @@ export class RunObservation extends Context.Service<RunObservation, {
 								...(typeof release?.html_url === 'string' ? { url: release.html_url } : {}),
 							});
 						}
-						yield* settle(withPublications(execution, [...execution.publications, ...publications]));
+						const reported = withPublications(execution, [...execution.publications, ...publications]);
+						if (!existing && releasedNothing(reported, run.conclusion === 'success')) continue;
+						yield* settle(reported);
 					}
 				}
 				return observedExecutions;

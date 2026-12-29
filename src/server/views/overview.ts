@@ -18,7 +18,8 @@ export function overview(data: ViewOf<'overview'>, now = Date.now()) {
 	return {
 		unconnected: connected === 0,
 		setup: connected - ready,
-		active: runs.filter(run => activeStates.includes(run.state)).length,
+		active: runs.filter(run => activeStates.includes(run.state)).length
+			+ releases.flatMap(release => release.awaited.filter(publisher => publisher.onGitHub)).length,
 		unreadable: errors.length,
 		attention: errors.length + waiting.length,
 		waiting: waiting.sort(newestActiveFirst),

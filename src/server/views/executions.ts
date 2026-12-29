@@ -18,7 +18,7 @@ import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope } from '@/release/domain/cancellation.ts';
-import { runFailedNote } from '@/release/domain/execution/execution.ts';
+import { releasedNothing, runFailedNote } from '@/release/domain/execution/execution.ts';
 import { orderAttempts } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
@@ -73,7 +73,7 @@ function dormantDuplicate(run: Execution, completed: readonly Execution[]): bool
 }
 
 export function dashboard(
-	executions: readonly Execution[],
+	recorded: readonly Execution[],
 	repositories: readonly RepositoryRecord[],
 	completions: readonly CompletedRelease[],
 	{ failureCutoff = -Infinity, replacements = [] }: {
@@ -81,6 +81,7 @@ export function dashboard(
 		replacements?: readonly Execution[];
 	} = {},
 ) {
+	const executions = recorded.filter(run => !releasedNothing(run));
 	const archived = new Set<Execution>();
 	const published = new Set<Execution>();
 	const visible = new Set(executions.map(run => run.id));
@@ -303,6 +304,16 @@ export function executionCard(run: Execution, now: number, historical = false) {
 
 const urgency: readonly Tone[] = ['error', 'warn', 'active', 'waiting', 'ok', 'neutral'];
 
+/** The release run creates the tags. The release itself is done when its publications are. */
+function unpublished(execution: Execution, release: ReleaseSummary) {
+	return execution.operation === releaseOperation && execution.state === 'succeeded'
+		&& release.verified < release.publications.length;
+}
+
+function stageTone(execution: Execution, release: ReleaseSummary): Tone {
+	return unpublished(execution, release) ? releaseStatus(release).tone : runTone(execution);
+}
+
 /** One release as a row of stages, like a workflow run and its jobs. */
 export function pipeline(release: ReleaseSummary, now: number) {
 	if (release.version === undefined) return undefined;
@@ -322,14 +333,25 @@ export function pipeline(release: ReleaseSummary, now: number) {
 			),
 		);
 		const done = live.filter(group => group.at(-1)?.state === 'succeeded').length;
-		const note = [execution ? progress(execution, now) : 'not run'];
+		const awaited = release.awaited.find(publisher => publisher.operation === operation);
+		const note = [
+			execution
+				? unpublished(execution, release)
+					? `${release.verified} of ${release.publications.length} published`
+					: progress(execution, now)
+				: awaited?.onGitHub
+				? 'waiting for GitHub'
+				: awaited
+				? 'waiting to start'
+				: 'not run',
+		];
 		if (execution?.state === 'succeeded' && execution.reason === runFailedNote) note.push('workflow run failed');
 		if (targets.length > 1) note.push(`${done} of ${targets.length} packages succeeded`);
 		if (attempts > 1) note.push(`attempt ${attempts}`);
 		return {
 			operation,
 			execution,
-			tone: execution ? runTone(execution) : 'neutral' as const,
+			tone: execution ? stageTone(execution, release) : awaited?.onGitHub ? 'active' : awaited ? 'waiting' : 'neutral',
 			note: note.join(', '),
 			runHref: execution?.runId
 				? githubHref(execution.repository, 'actions', 'runs', String(execution.runId))
