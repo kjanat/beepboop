@@ -36,7 +36,8 @@ export class Reconciler extends Context.Service<Reconciler, {
 
 			const hasAdvanceWork = Effect.fnUntraced(function*(execution: Execution) {
 				if (
-					(execution.state !== 'pending' && !settledStates.includes(execution.state)) || unresolved(execution)
+					(execution.state !== 'pending' && !settledStates.includes(execution.state))
+					|| unresolved(execution, yield* Clock.currentTimeMillis)
 					|| publishedAfterFailure(execution)
 				) return true;
 				if (yield* ledger.owesReceipts(execution)) return true;
@@ -90,7 +91,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 						if (!onlyExecution) yield* planner.clearReconcileHold;
 						const active = all.filter(e => !settledStates.includes(e.state));
 						const busy = new Set(active.filter(e => runningStates.includes(e.state)).map(e => e.stream));
-						if (active.some(e => !e.releaseSet?.workflowId) || all.some(unresolved)) {
+						if (active.some(e => !e.releaseSet?.workflowId) || all.some(execution => unresolved(execution, started))) {
 							yield* planner.requestReconcile(started + reconcileInterval);
 						}
 						yield* history.set(new ReleaseHistory(journal.executions));

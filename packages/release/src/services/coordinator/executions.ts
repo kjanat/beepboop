@@ -16,8 +16,9 @@ import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import type { ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { releaseCancelled, releaseScope, versionScope } from '@/release/domain/cancellation.ts';
-import { deriveExecution } from '@/release/domain/execution/execution.ts';
+import { deriveExecution, missingOnRegistry } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { awaitedPublications } from '@/release/domain/execution-facts.ts';
 import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { ReconcileHistory } from '@/release/services/coordinator/reconcile-history.ts';
@@ -228,6 +229,12 @@ export class Executions extends Context.Service<Executions, {
 				}
 				const now = yield* Clock.currentTimeMillis;
 				execution.updatedAt = now;
+				const changed = previous?.state !== execution.state;
+				if (changed) execution.awaited = awaitedPublications(execution);
+				if (!execution.awaited?.length) delete execution.awaited;
+				if (missingOnRegistry(execution).length) {
+					execution.awaitingSince = (changed ? undefined : previous?.awaitingSince) ?? now;
+				} else delete execution.awaitingSince;
 				const extra = [...writes];
 				const resumed: Committed[] = [];
 				const lifted: ExecutionCommitted[] = [];

@@ -1,6 +1,6 @@
 import { Array as Arr } from 'effect';
 import type { ManagerName } from '@/domain/catalog.ts';
-import { managerSpec } from '@/domain/catalog.ts';
+import { destinationLabels, managerSpec } from '@/domain/catalog.ts';
 import { operations } from '@/domain/configuration/schema.ts';
 import {
 	activeStates,
@@ -20,8 +20,10 @@ import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
 import {
-	hasPublishingOutcome,
+	endedAt,
 	isBranchRun,
+	isRoutinePush,
+	missingOnRegistry,
 	requiredExecutionPublicationIds,
 } from '@/release/domain/execution/execution.ts';
 import { listOrder, orderAttempts } from '@/release/domain/execution/order.ts';
@@ -88,6 +90,61 @@ export function attemptTarget(run: Execution) {
 	return JSON.stringify([scope, run.operation, run.package?.id, run.releaseStopScope]);
 }
 
+/** npm runs its own checks on a new version before it shows it. That usually takes a few minutes. */
+const registryLimit = 30 * 60_000;
+/** The time that another workflow gets to build and publish a finished release. */
+const publisherLimit = 2 * 60 * 60_000;
+
+function inventoryHas(inventory: Inventory | undefined, id: string, version: string | undefined) {
+	return version !== undefined
+		&& Boolean(
+			inventory?.packages.some(pkg =>
+				matchesPackage(id, pkg) && pkg.publicationStatus === 'published' && pkg.published === version
+			),
+		);
+}
+
+/** Runs of a release whose packages are missing for longer than their limit, each with the reason to show. */
+export function overduePublications(
+	executions: readonly Execution[],
+	repositories: readonly RepositoryRecord[],
+	now: number,
+): Map<string, string> {
+	const reasons = new Map<string, string>();
+	for (const runs of Object.values(Arr.groupBy(executions.filter(run => run.version), releaseKey))) {
+		for (const run of runs) {
+			const finished = run.state === 'verifying';
+			const limit = finished ? registryLimit : publisherLimit;
+			if (run.awaitingSince === undefined || run.cancelledBy || now - run.awaitingSince < limit) continue;
+			const others = runs.filter(other => other !== run);
+			// A workflow that is still busy with this release can publish what is missing.
+			if (!finished && others.some(other => other.state === 'running')) continue;
+			const inventory = repositories.find(record => record.id === run.repositoryId)?.inventory;
+			const required = [...requiredPublications(run), ...requiredExecutionPublicationIds(run)];
+			const missing = missingOnRegistry(run).filter(publication =>
+				(publication.required || required.some(id => matchesPublication(id, publication)))
+				&& !inventoryHas(inventory, publication.id, publication.version)
+				&& !others.some(other =>
+					other.publications.some(report =>
+						matchesPublication(publication.id, report) && report.version === publication.version
+						&& (!finished || report.outcome === 'succeeded')
+					)
+				)
+			);
+			if (missing.length) reasons.set(run.id, missing.map(missingReason).join(' '));
+		}
+	}
+	return reasons;
+}
+
+function missingReason({ manager, name, version, outcome }: Publication) {
+	const primary = managerSpec(manager).destinations?.primary;
+	const registry = primary ? destinationLabels[primary] : manager;
+	return outcome === 'uncertain'
+		? `Beepboop could not check whether ${name} ${version} is on ${registry}.`
+		: `${name} ${version} is not on ${registry}.`;
+}
+
 const awaitedOutcomes: readonly string[] = ['waiting', 'pending', 'rate-limited'];
 
 /** Workflows that still have to report a publication of this release. */
@@ -119,7 +176,8 @@ function published(run: Execution, inventory?: Inventory) {
 		const primary = managerSpec(manager).destinations?.primary;
 		return primary && primary !== 'github-release';
 	};
-	if (run.publications.some(p => p.outcome === 'succeeded' && !p.id.startsWith('refs:') && registry(p.manager))) {
+	const reports = [...run.publications, ...run.awaited ?? []];
+	if (reports.some(p => p.outcome === 'succeeded' && !p.id.startsWith('refs:') && registry(p.manager))) {
 		return true;
 	}
 	if (!inventory) return false;
@@ -167,7 +225,7 @@ function completedLater(run: Execution, completed: readonly CompletedRelease[]) 
 	const previous = safeDecode(semVer, run.version);
 	return completed.some(({ repositoryId, stream, group, completedAt, version }) => {
 		if (
-			repositoryId !== run.repositoryId || stream !== run.stream || group !== undefined || completedAt <= run.updatedAt
+			repositoryId !== run.repositoryId || stream !== run.stream || group !== undefined || completedAt <= endedAt(run)
 		) return false;
 		const next = safeDecode(semVer, version);
 		if (!next.success) return false;
@@ -239,6 +297,7 @@ export function releaseAttention(
 	completed: readonly CompletedRelease[] = [],
 	repositories: readonly RepositoryRecord[] = [],
 	visible?: ReadonlySet<string>,
+	overdue: ReadonlyMap<string, string> = new Map(),
 ) {
 	const current = new Set(executions);
 	// A retry replaces a failed attempt immediately. An unresolved outcome
@@ -271,7 +330,9 @@ export function releaseAttention(
 	const sameWorkflow = (run: Execution) => JSON.stringify([run.repositoryId, run.stream, run.operation]);
 	for (const runs of Object.values(Arr.groupBy(branchRuns, sameWorkflow))) {
 		orderAttempts(runs);
-		const newest = runs.findLastIndex(hasPublishingOutcome);
+		const newest = runs.findLastIndex(run =>
+			!isRoutinePush(run) && run.state !== 'cancelled' && !inFlightStates.includes(run.state)
+		);
 		for (const run of runs.slice(0, Math.max(newest, 0))) {
 			if (statesNeedingAttention.includes(run.state) && !stopped(run) && !observedTargets(run)) current.delete(run);
 		}
@@ -280,7 +341,11 @@ export function releaseAttention(
 	const needing = new Set<string>();
 	const warningScopes = new Set<string>();
 	for (const run of current) {
-		if (!stopped(run) && (statesNeedingAttention.includes(run.state) || needsApproval(run))) needing.add(run.id);
+		if (stopped(run) || isRoutinePush(run)) continue;
+		if (
+			statesNeedingAttention.includes(run.state) || needsApproval(run)
+			|| (overdue.has(run.id) && !completedLater(run, completed))
+		) needing.add(run.id);
 	}
 	// A stop can span several display groups. Warn once and link to a retryable member.
 	for (const [scope, runs] of Object.entries(Arr.groupBy(executions, releaseScope))) {
@@ -296,7 +361,7 @@ export function releaseAttention(
 		warningScopes.add(scope);
 		needing.add((pending ?? retry).id);
 	}
-	return { needing, current, warningScopes };
+	return { needing, current, overdue, warningScopes };
 }
 
 export function releaseSummaries(
@@ -327,14 +392,16 @@ export function releaseSummaries(
 				)
 				.map(publication => ({ execution, publication }))
 		);
+		for (const execution of attempts) {
+			for (const publication of execution.awaited ?? []) {
+				if (publication.outcome === 'succeeded') reported.push({ execution, publication });
+			}
+		}
 		const publications = requiredPublications(latest).map(id => {
 			const expected = targets.get(selectorKey(id)) ?? version;
 			const reports = reported.filter(entry => matchesPublication(id, entry.publication));
 			const verified = reports.some(entry => entry.publication.outcome === 'succeeded')
-				|| (expected
-					&& inventory?.packages.some(pkg =>
-						matchesPackage(id, pkg) && pkg.publicationStatus === 'published' && pkg.published === expected
-					));
+				|| inventoryHas(inventory, id, expected);
 			const outcome: Publication['outcome'] | 'waiting' = verified
 				? 'succeeded'
 				: reports.at(-1)?.publication.outcome ?? (cancelled ? 'skipped' : 'waiting');
@@ -394,7 +461,7 @@ export type ReleaseSetState = 'succeeded' | 'attention' | 'cancelled' | 'awaitin
 export function releaseSetSummaries(
 	runs: readonly Execution[],
 	repositories: readonly RepositoryRecord[] = [],
-	{ current, warningScopes } = releaseAttention(runs, [], repositories),
+	{ current, overdue, warningScopes } = releaseAttention(runs, [], repositories),
 	visible?: ReadonlySet<string>,
 ) {
 	const members = runs.filter(run => current.has(run) && run.releaseSet?.workflowId);
@@ -409,7 +476,9 @@ export function releaseSetSummaries(
 		const active = executions.some(run => unfinishedStates.includes(run.state));
 		const cancelledAfterPublication = cancelled && warningScopes.has(releaseScope(first));
 		const attention = (error && !first.releaseCancelledBy) || cancelledAfterPublication
-			|| executions.some(run => run.stopProgress || (!stopped(run) && statesNeedingAttention.includes(run.state)));
+			|| executions.some(run =>
+				run.stopProgress || (!stopped(run) && (statesNeedingAttention.includes(run.state) || overdue.has(run.id)))
+			);
 		const state: ReleaseSetState = attention
 			? 'attention'
 			: complete === total

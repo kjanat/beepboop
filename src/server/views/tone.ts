@@ -8,6 +8,7 @@ import { readiness } from '@/domain/repository.ts';
 import type { WinGetSubmissionState } from '@/domain/winget-submission.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import type { DeliveryState, NotificationDelivery } from '@/notifications/notification.ts';
+import { missingOnRegistry } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetState, ReleaseSummary } from '@/release/domain/summaries.ts';
 import { checksPolicy, executionStateLabel, releaseProgress } from '@/release/domain/summaries.ts';
@@ -17,6 +18,13 @@ export const cancelledPublicationNotice =
 
 export function runTone(execution: Execution): Tone {
 	return execution.cancelledBy ? 'neutral' : executionTone[execution.state];
+}
+
+/** A listed run that is finished or still being checked is there for a package that did not arrive. */
+export function attentionStatus(execution: Execution): Status {
+	return missingOnRegistry(execution).length
+		? { tone: 'warn', label: 'not published' }
+		: { tone: runTone(execution), label: executionStateLabel(execution) };
 }
 
 export const submissionTone = {

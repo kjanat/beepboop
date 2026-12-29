@@ -8,6 +8,8 @@ import type { Publication } from '@/publication/domain/publication.ts';
 import { verifiedPublication } from '@/publication/registries/verification.ts';
 import { verifyPublication } from '@/publication/registries/verify.ts';
 import {
+	endedAt,
+	missingOnRegistry,
 	publishedAfterFailure,
 	recheckable,
 	rechecked,
@@ -21,14 +23,20 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
-export function unresolved(execution: Execution): boolean {
+/** Beepboop stops asking the registries after a day. A discovery still finds a package that appears later. */
+const longestWait = 86_400_000;
+
+export function unresolved(execution: Execution, now: number): boolean {
+	const awaited = execution.state === 'succeeded' && missingOnRegistry(execution).length > 0;
+	if (awaited) return now - endedAt(execution) <= longestWait;
 	return (execution.state === 'succeeded' || Boolean(execution.releaseCancelledBy) || recoverable(execution))
 		&& execution.publications.some(recheckable);
 }
 
 export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 	readonly recheck: (execution: Execution) => Effect.Effect<boolean, DomainError>;
-	readonly probe: (execution: Execution) => Effect.Effect<Execution, DomainError>;
+	/** Asks the registries. When a successful run reported nothing, a package that is not there yet counts as pending. */
+	readonly probe: (execution: Execution, runSucceeded: boolean) => Effect.Effect<Execution, DomainError>;
 	readonly packagePublished: (
 		manager: ManagerName,
 		name: string,
@@ -50,20 +58,24 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 
 			return PublicationRecheck.of({
 				recheck: Effect.fnUntraced(function*(execution: Execution) {
-					if (unresolved(execution)) {
+					if (unresolved(execution, yield* Clock.currentTimeMillis)) {
 						const context = gateway.verification(execution.repository, execution.repositoryId);
-						const publications = yield* Effect.forEach(
-							execution.publications,
-							publication =>
-								recheckable(publication)
-									? verifyPublication(publication, automation.dependencies.transport, context).pipe(
-										Effect.map(outcome => verifiedPublication(publication, outcome)),
-									)
-									: Effect.succeed(publication),
-							{ concurrency: 'unbounded' },
-						);
-						if (publications.some((publication, i) => publication.outcome !== execution.publications[i]?.outcome)) {
-							const checked = { ...execution, publications };
+						const check = (prior: readonly Publication[]) =>
+							Effect.forEach(
+								prior,
+								publication =>
+									recheckable(publication)
+										? verifyPublication(publication, automation.dependencies.transport, context).pipe(
+											Effect.map(outcome => verifiedPublication(publication, outcome)),
+										)
+										: Effect.succeed(publication),
+								{ concurrency: 'unbounded' },
+							);
+						const publications = yield* check(execution.publications);
+						const awaited = yield* check(execution.awaited ?? []);
+						const prior = [...execution.publications, ...execution.awaited ?? []];
+						if ([...publications, ...awaited].some(({ outcome }, i) => outcome !== prior[i]?.outcome)) {
+							const checked = { ...execution, publications, ...(awaited.length ? { awaited } : {}) };
 							if (execution.releaseCancelledBy) {
 								// Record evidence without scheduling continuations or waking a stopped Workflow.
 								yield* executions.commit([{
@@ -83,7 +95,7 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 					}
 					return false;
 				}),
-				probe: Effect.fnUntraced(function*(execution: Execution) {
+				probe: Effect.fnUntraced(function*(execution: Execution, runSucceeded: boolean) {
 					const verified = withPublications(
 						execution,
 						yield* Effect.forEach(
@@ -96,13 +108,18 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 									: Effect.succeed(publication),
 						),
 					);
+					const reportedNothing = runSucceeded && !verified.publications.length;
 					const discovered = yield* Effect.forEach(
 						unreported(verified),
 						(reference): Effect.Effect<Publication[], DomainError> => {
 							const probe = referenceProbe(reference, verified.version);
 							if (!probe || !canVerifyPublication(probe.manager)) return Effect.succeed([]);
 							return verify(probe, verified.repository, verified.repositoryId).pipe(
-								Effect.map(checked => checked._tag === 'Published' ? [verifiedPublication(probe, checked)] : []),
+								Effect.map(checked =>
+									checked._tag === 'Published' || (reportedNothing && checked._tag === 'Pending')
+										? [verifiedPublication(probe, checked)]
+										: []
+								),
 							);
 						},
 					);

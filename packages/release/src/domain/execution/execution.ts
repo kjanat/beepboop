@@ -2,7 +2,7 @@ import { Clock, Effect } from 'effect';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover, startApprover } from '@/domain/execution-approvers.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
-import { inFlightStates, retiredStates } from '@/domain/execution-state-groups.ts';
+import { retiredStates } from '@/domain/execution-state-groups.ts';
 import type { DiscoveredWorkflow, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import {
 	matchesPackage,
@@ -258,19 +258,9 @@ function requiredPublications(execution: Execution): Publication[] {
 export function isBranchRun(run: Execution): boolean {
 	return run.trigger.kind === 'observed' && run.refNamespace !== 'tags' && run.version === undefined;
 }
-/** Whether a branch run published or failed to. A busy or cancelled one, or one with nothing to publish, did neither. */
-export function hasPublishingOutcome(run: Execution): boolean {
-	return isBranchRun(run) && !run.publishersSkipped && run.state !== 'cancelled' && !inFlightStates.includes(run.state);
-}
-/**
- * A successful branch run that left no trace: no job registered or reported.
- * Either nothing had to be released or a package is missing. Only its jobs on
- * GitHub tell which, see `publishersSkipped`.
- */
-export function unexplainedBranchRun(execution: Execution, runSucceeded: boolean): boolean {
-	return runSucceeded && isBranchRun(execution) && !execution.publications.length
-		&& execution.workflowSha === undefined && execution.helperShas === undefined
-		&& unreported(execution).length > 0;
+/** A green branch run without a failed package. Its commit is not being released, so nothing can be missing. */
+export function isRoutinePush(run: Execution): boolean {
+	return isBranchRun(run) && run.github?.kind === 'succeeded' && (run.state === 'blocked' || run.state === 'uncertain');
 }
 export type CompletionState = 'blocked' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain';
 export function completion(execution: Execution, runSucceeded: boolean): CompletionState {
@@ -429,6 +419,20 @@ export function rechecked(execution: Execution): Execution {
 export function recheckable(publication: Publication): boolean {
 	return managerSpec(publication.manager).verifiable
 		&& ['pending', 'uncertain'].includes(publication.outcome);
+}
+/** The packages of a finished run that its registries do not show yet. */
+export function missingOnRegistry(execution: Execution): Publication[] {
+	if (execution.releaseCancelledBy) return [];
+	const expected = execution.state === 'verifying'
+		? execution.publications
+		: execution.state === 'succeeded'
+		? execution.awaited ?? []
+		: [];
+	return expected.filter(recheckable);
+}
+/** When a run got its outcome. The checks of a registry do not count, because each one updates the run. */
+export function endedAt(run: Pick<Execution, 'state' | 'updatedAt' | 'awaitingSince'>): number {
+	return retiredStates.includes(run.state) ? run.updatedAt : run.awaitingSince ?? run.updatedAt;
 }
 export function verifiableCancellation(publication: Publication): boolean {
 	return publication.outcome === 'cancelled' && managerSpec(publication.manager).verifiable;

@@ -19,6 +19,7 @@ export function overview(data: ViewOf<'overview'>, now = Date.now()) {
 	const weekAgo = now - 7 * 86_400_000;
 	const { releases, waiting } = dashboard(runs, repos, data.completed, {
 		failureCutoff: weekAgo,
+		now,
 		replacements: data.executions.replacements,
 	});
 	const connected = repos.length + invalid.length;
@@ -26,8 +27,10 @@ export function overview(data: ViewOf<'overview'>, now = Date.now()) {
 	return {
 		unconnected: connected === 0,
 		setup: connected - ready,
-		active: runs.filter(run => activeStates.includes(run.state)).length
-			+ releases.flatMap(release => release.awaited.filter(publisher => publisher.onGitHub)).length,
+		active: runs.filter(run => activeStates.includes(run.state) && !waiting.some(({ id }) => id === run.id)).length
+			+ releases.filter(release => !release.attention).flatMap(release =>
+				release.awaited.filter(publisher => publisher.onGitHub)
+			).length,
 		unreadable: errors.length,
 		attention: errors.length + waiting.length,
 		waiting: waiting.sort(releasesFirst),

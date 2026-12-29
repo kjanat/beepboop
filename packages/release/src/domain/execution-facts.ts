@@ -1,4 +1,5 @@
 import { Result } from 'effect';
+import { canVerifyPublication } from '@/domain/catalog.ts';
 import { retiredStates, settledStates } from '@/domain/execution-state-groups.ts';
 import { matchesPublication, parseIdentityUpgradingLegacyTypes, selectorKey } from '@/domain/package-identity.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
@@ -7,11 +8,13 @@ import { rerunnable, stoppedByGates } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
+import type { Publication } from '@/publication/domain/publication.ts';
 import {
 	currentWorkflowRedispatchable,
 	requiredExecutionPublicationIds,
 } from '@/release/domain/execution/execution.ts';
 import type { Execution, ReleaseReference } from '@/release/domain/execution/types.ts';
+import { referenceProbe } from '@/release/domain/reference-probe.ts';
 
 type TaggedExecution = Pick<Execution, 'release' | 'publications' | 'version' | 'workflow' | 'operation'>;
 
@@ -30,6 +33,25 @@ export function requiredPublications(
 	execution: Pick<Execution, 'releaseSet' | 'configuration' | 'stream'>,
 ): readonly string[] {
 	return execution.releaseSet?.mustPublish ?? execution.configuration.streams[execution.stream]?.mustPublish ?? [];
+}
+
+/** The packages of a finished release that no workflow started by Beepboop reports. It asks their registries instead. */
+export function awaitedPublications(release: Execution): Publication[] {
+	const stream = release.configuration.streams[release.stream];
+	if (!stream || release.operation !== releaseOperation || release.state !== 'succeeded') return [];
+	const dispatched = Object.values(stream.workflows).flatMap(binding =>
+		binding.mode === 'observe' ? [] : binding.publications ?? []
+	).map(reference => selectorKey(reference));
+	const ownPackage = stream.versionScope === 'per-package' && !release.releaseSet;
+	return requiredPublications(release).flatMap(reference => {
+		const key = selectorKey(reference);
+		if (dispatched.includes(key) || (ownPackage && (!release.package || selectorKey(release.package.id) !== key))) {
+			return [];
+		}
+		if (release.publications.some(publication => matchesPublication(reference, publication))) return [];
+		const probe = referenceProbe(reference, release.version);
+		return probe && canVerifyPublication(probe.manager) ? [probe] : [];
+	});
 }
 
 function publicationReferenceKey(reference: string): string {
