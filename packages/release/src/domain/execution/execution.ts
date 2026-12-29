@@ -2,7 +2,7 @@ import { Clock, Effect } from 'effect';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover, startApprover } from '@/domain/execution-approvers.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
-import { retiredStates } from '@/domain/execution-state-groups.ts';
+import { inFlightStates, retiredStates } from '@/domain/execution-state-groups.ts';
 import type { DiscoveredWorkflow, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import {
 	matchesPackage,
@@ -254,14 +254,21 @@ function requiredPublications(execution: Execution): Publication[] {
 	const required = requiredExecutionPublicationIds(execution);
 	return execution.publications.filter((p) => p.required || required.some(id => matchesPublication(id, p)));
 }
+/** A run that GitHub started on a branch. It releases no version of its own. */
+export function isBranchRun(run: Execution): boolean {
+	return run.trigger.kind === 'observed' && run.refNamespace !== 'tags' && run.version === undefined;
+}
+/** Whether a branch run published or failed to. A busy or cancelled one, or one with nothing to publish, did neither. */
+export function hasPublishingOutcome(run: Execution): boolean {
+	return isBranchRun(run) && !run.publishersSkipped && run.state !== 'cancelled' && !inFlightStates.includes(run.state);
+}
 /**
  * A successful branch run that left no trace: no job registered or reported.
  * Either nothing had to be released or a package is missing. Only its jobs on
  * GitHub tell which, see `publishersSkipped`.
  */
 export function unexplainedBranchRun(execution: Execution, runSucceeded: boolean): boolean {
-	return runSucceeded && execution.trigger.kind === 'observed' && execution.refNamespace !== 'tags'
-		&& execution.version === undefined && !execution.publications.length
+	return runSucceeded && isBranchRun(execution) && !execution.publications.length
 		&& execution.workflowSha === undefined && execution.helperShas === undefined
 		&& unreported(execution).length > 0;
 }

@@ -12,7 +12,8 @@ const reportingRoles: readonly ActionRole[] = ['begin', 'publish', 'report'];
 
 /**
  * Whether GitHub skipped every job that can publish for this operation. A green
- * run proves nothing: only skipped jobs do. A job named after another operation
+ * run proves nothing: only skipped jobs do. False when a publishing job did run,
+ * undefined when the jobs do not tell. A job named after another operation
  * of the same workflow publishes for that one. An unreadable workflow, a job with a
  * computed name or no recognized publisher is no proof.
  */
@@ -24,7 +25,7 @@ export function publishersSkipped(
 		workflows: Readonly<Record<string, Pick<WorkflowBinding, 'file'>>>;
 	},
 	run: readonly ObservedJob[],
-): boolean {
+): boolean | undefined {
 	const releaseId = selectorKey(`github-release:${snapshot.repository.name}`);
 	const githubRelease = publications.some(id => selectorKey(id) === releaseId);
 	const source = snapshot.files[workflowPath(file)];
@@ -42,9 +43,13 @@ export function publishersSkipped(
 	const publishing = publishes(models.find(model => model.file === file), [])?.filter(job =>
 		job.id === operation || workflows[job.id]?.file !== file
 	);
-	return !!names && !!publishing?.length && publishing.every(job => {
+	if (!names || !publishing?.length) return undefined;
+	const skipped = publishing.flatMap(job => {
 		const display = names.get(job.id)?.display;
 		const jobs = display === undefined ? [] : runJobsNamed(run, display);
-		return jobs.length > 0 && jobs.every(entry => entry.status === 'completed' && entry.conclusion === 'skipped');
+		return jobs.length
+			? jobs.map(entry => entry.status === 'completed' && entry.conclusion === 'skipped')
+			: [undefined];
 	});
+	return skipped.includes(false) ? false : skipped.includes(undefined) ? undefined : true;
 }

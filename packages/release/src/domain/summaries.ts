@@ -19,7 +19,11 @@ import { semVer } from '@/domain/version.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope, releaseSetPreparationId } from '@/release/domain/cancellation.ts';
-import { requiredExecutionPublicationIds } from '@/release/domain/execution/execution.ts';
+import {
+	hasPublishingOutcome,
+	isBranchRun,
+	requiredExecutionPublicationIds,
+} from '@/release/domain/execution/execution.ts';
 import { listOrder, orderAttempts } from '@/release/domain/execution/order.ts';
 import { githubRunLabel } from '@/release/domain/execution/run-labels.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -89,7 +93,7 @@ const awaitedOutcomes: readonly string[] = ['waiting', 'pending', 'rate-limited'
 /** Workflows that still have to report a publication of this release. */
 function awaitedPublishers(runs: Execution[], latest: Execution, publications: { id: string; outcome: string }[]) {
 	const stream = latest.configuration.streams[latest.stream];
-	if (!stream || latest.state !== 'succeeded' || latest.releaseCancelledBy) return [];
+	if (!stream || statesNeedingAttention.includes(latest.state) || latest.releaseCancelledBy) return [];
 	if (!runs.some(run => run.operation === releaseOperation && run.state === 'succeeded')) return [];
 	if (publications.some(p => p.outcome === 'failed' || p.outcome === 'uncertain')) return [];
 	const waiting = new Set(publications.filter(p => awaitedOutcomes.includes(p.outcome)).map(p => selectorKey(p.id)));
@@ -259,6 +263,17 @@ export function releaseAttention(
 				verified ??= [];
 				verified.push(...run.publications.filter(p => p.outcome === 'succeeded'));
 			}
+		}
+	}
+
+	// A failed branch run names no version that a retry could replace. The next run of its workflow does.
+	const branchRuns = releases.filter(isBranchRun);
+	const sameWorkflow = (run: Execution) => JSON.stringify([run.repositoryId, run.stream, run.operation]);
+	for (const runs of Object.values(Arr.groupBy(branchRuns, sameWorkflow))) {
+		orderAttempts(runs);
+		const newest = runs.findLastIndex(hasPublishingOutcome);
+		for (const run of runs.slice(0, Math.max(newest, 0))) {
+			if (statesNeedingAttention.includes(run.state) && !stopped(run) && !observedTargets(run)) current.delete(run);
 		}
 	}
 

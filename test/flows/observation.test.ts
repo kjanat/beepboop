@@ -4,6 +4,7 @@ import { defined } from '@root/test/support/defined.ts';
 import { executionIdOf, operationOf } from '@root/test/support/execution-ids.ts';
 import type { Repository, Run } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
+import { loggedErrors } from '@root/test/support/process.ts';
 import { editableConfiguration, runWorkflow } from '@root/test/support/repositories.ts';
 import { applyChoices, applySetup, discoverSetup, previewSetup } from '@root/test/support/setup.ts';
 import { streamName } from '@root/test/support/streams.ts';
@@ -376,6 +377,7 @@ async function complete(
 		branch: string;
 		conclusion: string;
 		path?: string;
+		headSha?: string;
 	},
 ): Promise<Execution[]> {
 	const path = run.path ?? '.github/workflows/release.yml';
@@ -391,7 +393,7 @@ async function complete(
 			jobs: run.jobs,
 			path,
 			event: run.event,
-			headSha: world.github.head(repository),
+			headSha: run.headSha ?? world.github.head(repository),
 			headBranch: run.branch,
 			status: 'completed',
 			conclusion: run.conclusion,
@@ -1578,50 +1580,37 @@ describe('a push finished green, but Beepboop got no publication from it', () =>
 		world.github.push(repository, { 'packages/a/package.json': manifest }, 'Stop publishing a');
 		return repository;
 	}
+	const publishJob = (conclusion: string) => [{ name: 'publish', status: 'completed', conclusion }];
+	type RunChanges = Partial<Parameters<typeof complete>[1]>;
+	const greenRun = { event: 'workflow_dispatch', branch: 'master', attempt: 1, conclusion: 'success' };
 	/** GitHub finishes a run. Returns the runs that Beepboop then lists under "Needs your attention". */
-	async function finishRun(repository: Repository, id: number, publishJob?: 'success' | 'skipped', path?: string) {
-		const executions = await complete(repository, {
-			id,
-			path,
-			event: 'workflow_dispatch',
-			branch: 'master',
-			attempt: 1,
-			conclusion: 'success',
-			jobs: publishJob && [{ name: 'publish', status: 'completed', conclusion: publishJob }],
-		});
+	async function finishRun(repository: Repository, id: number, changes: RunChanges = {}) {
+		const executions = await complete(repository, { ...greenRun, id, ...changes });
 		return dashboard(executions, [], []).waiting.map(run => run.runId);
 	}
+	const runOf = (repository: Repository, id: number) => defined(repository.runs.find(run => run.id === id));
 
-	test('the publish job was skipped: nothing to release, so nothing is listed', async () => {
-		const repository = await pushedRepository();
-		expect(await finishRun(repository, 1, 'skipped')).toEqual([]);
+	const situations: { situation: string; jobs: Run['jobs']; listed: number[] }[] = [
+		{ situation: 'the publish job was skipped: nothing to release', jobs: publishJob('skipped'), listed: [] },
+		{ situation: 'the publish job ran: the package is missing', jobs: publishJob('success'), listed: [1] },
+		{ situation: 'GitHub shows no jobs: Beepboop cannot tell', jobs: undefined, listed: [1] },
+	];
+	test.each(situations)('$situation, listed = $listed', async ({ jobs, listed }) => {
+		expect(await finishRun(await pushedRepository(), 1, { jobs })).toEqual(listed);
 	});
 
-	test('the publish job ran: the package is missing, so the run is listed', async () => {
-		const repository = await pushedRepository();
-		expect(await finishRun(repository, 1, 'success')).toEqual([1]);
-	});
-
-	test('GitHub shows no jobs: Beepboop cannot tell, so the run is listed', async () => {
+	test('a listed run leaves the list once GitHub shows that its publish job was skipped', async () => {
 		const repository = await pushedRepository();
 		expect(await finishRun(repository, 1)).toEqual([1]);
-	});
-
-	test('a run that was listed before leaves the list once its publish job turns out to be skipped', async () => {
-		const repository = await pushedRepository();
-		expect(await finishRun(repository, 1)).toEqual([1]);
-		defined(repository.runs.find(run => run.id === 1)).jobs = [
-			{ name: 'publish', status: 'completed', conclusion: 'skipped' },
-		];
-		expect(await finishRun(repository, 2, 'skipped')).toEqual([]);
+		expect(await finishRun(repository, 2, { jobs: publishJob('skipped') })).toEqual([1]);
+		runOf(repository, 1).jobs = publishJob('skipped');
+		expect(await finishRun(repository, 3, { jobs: publishJob('skipped') })).toEqual([]);
 	});
 
 	test('the same, when the workflow file got a new name in between', async () => {
 		const repository = await pushedRepository();
 		expect(await finishRun(repository, 1)).toEqual([1]);
-		defined(repository.runs.find(run => run.id === 1)).jobs = [
-			{ name: 'publish', status: 'completed', conclusion: 'skipped' },
-		];
+		runOf(repository, 1).jobs = publishJob('skipped');
 		const workflowFile = defined(world.github.file(repository, '.github/workflows/release.yml'));
 		const configuration = defined(world.github.file(repository, '.github/beepboop.json'));
 		world.github.push(repository, {
@@ -1630,7 +1619,58 @@ describe('a push finished green, but Beepboop got no publication from it', () =>
 		}, 'Rename the release workflow');
 		const api = bearer(world, await world.cliSession());
 		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
-		expect(await finishRun(repository, 2, 'skipped', '.github/workflows/ship.yml')).toEqual([]);
+		const path = '.github/workflows/ship.yml';
+		expect(await finishRun(repository, 2, { path, jobs: publishJob('skipped') })).toEqual([]);
+	});
+
+	test('a failed run leaves the list when its second attempt has nothing to release', async () => {
+		const repository = await pushedRepository();
+		expect(await finishRun(repository, 1, { conclusion: 'failure', jobs: publishJob('failure') })).toEqual([1]);
+		runOf(repository, 1).jobs = publishJob('skipped');
+		expect(await finishRun(repository, 1, { attempt: 2 })).toEqual([]);
+	});
+
+	test('a run is not lost when GitHub refuses to show its jobs for a while', async () => {
+		const repository = await pushedRepository();
+		const log = loggedErrors();
+		world.network.serve('api.github.com', request =>
+			new URL(request.url).pathname.endsWith('/jobs')
+				? Response.json({ message: 'Resource not accessible by integration' }, { status: 403 })
+				: world.github.handle(request));
+		await complete(repository, { ...greenRun, id: 1, jobs: publishJob('success') });
+		expect(log.events()).toContainEqual(expect.objectContaining({
+			event: 'skipped-publishers.failed',
+			repository: repository.name,
+			runId: 1,
+			error: expect.stringContaining('HTTP 403'),
+		}));
+		world.network.serve('api.github.com', request => world.github.handle(request));
+		await world.wait(60_000);
+		expect(await finishRun(repository, 2, { jobs: publishJob('skipped') })).toEqual([1]);
+	});
+
+	test('an operation that was configured after the commit does not explain a job of that commit', async () => {
+		const repository = await pushedRepository();
+		const { sha: headSha } = world.github.push(repository, {
+			'.github/workflows/release.yml': `\
+on: { workflow_dispatch: {} }
+jobs:
+  publish: { runs-on: ubuntu-latest, steps: [{ run: npm publish }] }
+  crate: { runs-on: ubuntu-latest, steps: [{ run: cargo publish }] }
+`,
+		}, 'Publish a crate too');
+		const configuration = JSON.parse(defined(world.github.file(repository, '.github/beepboop.json')));
+		const { workflows } = configuration.streams.pair;
+		workflows.publish = { ...workflows['observe-release'], publications: ['pkg:npm/b'] };
+		world.github.push(repository, { '.github/beepboop.json': JSON.stringify(configuration) }, 'Watch publish');
+		const api = bearer(world, await world.cliSession());
+		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+		const jobs = [...publishJob('success'), { name: 'crate', status: 'completed', conclusion: 'skipped' }];
+		const executions = await complete(repository, { ...greenRun, id: 1, headSha, jobs });
+		expect(executions.find(run => run.operation === 'observe-release')).toMatchObject({
+			state: 'blocked',
+			publishersSkipped: false,
+		});
 	});
 
 	test('a publish job that ran counts, also when an operation of another workflow has the same name', () => {

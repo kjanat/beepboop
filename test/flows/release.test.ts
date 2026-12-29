@@ -2064,6 +2064,70 @@ describe('what needs my attention', () => {
 		});
 	});
 
+	describe('pushes to a branch that did not release a version', () => {
+		/** Runs of the release workflow on `master`. `runId` is the order in which GitHub started them. */
+		function pushes() {
+			const { finished } = sample('published');
+			const push = runFrom({
+				...finished,
+				operation: operationOf('publish'),
+				refNamespace: 'heads',
+				version: undefined,
+				publications: [],
+			}, Date.now());
+			return {
+				finished,
+				push: (id: string, runId: number, changes: ExecutionChanges) =>
+					push(id, runId, { trigger: parseExecutionTrigger(`observed:${runId}`), ...changes }),
+			};
+		}
+
+		test('only the newest failure of a workflow needs attention', () => {
+			const { push } = pushes();
+			const runs = [
+				push('first', 1, { state: 'failed' }),
+				push('second', 2, { state: 'blocked' }),
+				push('third', 3, { state: 'failed' }),
+			];
+			expect(ids(overview(overviewData(runs)).waiting)).toEqual(['third']);
+		});
+
+		test('the failures are settled once a newer run published the package', () => {
+			const { finished, push } = pushes();
+			const runs = [
+				push('first', 1, { state: 'blocked' }),
+				push('published', 2, { state: 'succeeded', publications: finished.publications }),
+			];
+			expect(ids(overview(overviewData(runs)).waiting)).toEqual([]);
+		});
+
+		test.each<[string, ExecutionChanges]>([
+			['is busy', { state: 'running' }],
+			['was cancelled', { state: 'cancelled' }],
+			['had nothing to publish', { state: 'blocked', publishersSkipped: true }],
+		])('a failure still needs attention when a newer run %s', (_, newer) => {
+			const { push } = pushes();
+			const runs = [push('failure', 1, { state: 'failed' }), push('newer', 2, newer)];
+			expect(ids(overview(overviewData(runs)).waiting)).toContain('failure');
+		});
+
+		test('a failure of another workflow still needs attention', () => {
+			const { push } = pushes();
+			const runs = [
+				push('docs', 1, { state: 'failed', operation: operationOf('docs') }),
+				push('publish', 2, { state: 'failed' }),
+			];
+			expect(ids(overview(overviewData(runs)).waiting).sort()).toEqual(['docs', 'publish']);
+		});
+
+		test('a release that needs attention comes before newer pushes', () => {
+			const { finished, push } = pushes();
+			const release = runFrom({ ...finished, publications: [] }, Date.now())('release', 1, { state: 'failed' });
+			const runs = [push('push', 2, { state: 'failed' }), release];
+			expect(ids(overview(overviewData(runs)).waiting)).toEqual(['release', 'push']);
+		});
+	});
+
 	describe('the outcome of a package in a release set is unknown', () => {
 		const set = (workflowId: string) => releaseGroup(workflowId, 'widget', [npmWidget.id], 1);
 
@@ -2595,6 +2659,15 @@ describe('following a release', () => {
 		])('Overview counts one active release while it waits for $publishers', ({ publishers }) => {
 			const { release } = releaseWorkflowDone(...publishers);
 			expect(overview(overviewData([release])).active).toBe(1);
+		});
+
+		test('a publisher still waits for GitHub while npm checks the package of another one', () => {
+			const { release, publisherRun } = releaseWorkflowDone('publish', 'crates');
+			const { stream, configuration } = release;
+			defined(defined(configuration.streams[stream]).workflows.crates).needs = ['release'];
+			const verifying = { ...inAnyState(publisherRun('succeeded'), 'verifying'), publications: [] };
+			expect(steps(release, verifying).at(-1)).toEqual(['crates', 'waiting for GitHub', 'active']);
+			expect(overview(overviewData([release, verifying])).active).toBe(2);
 		});
 
 		test('the release can be cancelled once', () => {

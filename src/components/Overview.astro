@@ -85,14 +85,16 @@ function attentionLabel(execution: (typeof waiting)[number]) {
 										 class="attention-reason"
 									 >{shownReason(execution.reason)}</small>
 								 )}
+								 {(execution.cancelledBy || execution.releaseCancelledBy) && (
+									 <small
+										 class="attention-reason"
+									 >{cancelledPublicationNotice}</small>
+								 )}
 							 </span>
 							 <Badge
 								 tone={runTone(execution)}
 								 label={executionStateLabel(execution)}
 							 />
-							 {(execution.cancelledBy || execution.releaseCancelledBy) && (
-								 <small>{cancelledPublicationNotice}</small>
-							 )}
 							 <Arrow
 								 href={executionHref(execution.id)}
 								 label={attentionLabel(execution)}
