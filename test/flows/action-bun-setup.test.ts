@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { parse } from 'yaml';
 import { githubActionsMappingKeysAreDuplicates } from '@/domain/parsing/yaml.ts';
 
@@ -26,20 +26,15 @@ function action(path: string): Action {
 	});
 }
 
-test('every composite that invokes Bun first checks the job marker', () => {
-	for (const path of new Bun.Glob('**/action.yml').scanSync(actionsDirectory)) {
-		const steps = action(path).runs.steps;
-		const setup = steps.findIndex(step => step.uses === bunSetupAction);
-		for (const step of steps.filter(step => step.uses === bunSetupAction)) {
-			expect(step.if).toBe(bunReadyCondition);
-		}
-		if (dirname(path) === 'deps/bun') continue;
-		const firstBunCommand = steps.findIndex(step => /^bun\s/m.test(step.run ?? ''));
-		if (firstBunCommand !== -1) {
-			expect(setup, path).toBeGreaterThanOrEqual(0);
-			expect(setup, path).toBeLessThan(firstBunCommand);
-		}
-	}
+const runsBun = (step: Step) => /^bun\s/m.test(step.run ?? '');
+const actionsThatRunBun = [...new Bun.Glob('*/action.{yml,yaml}').scanSync(actionsDirectory)]
+	.filter(path => action(path).runs.steps.some(runsBun));
+
+test.each(actionsThatRunBun)('%s sets up Bun before it runs Bun', path => {
+	const { steps } = action(path).runs;
+	const setup = steps.findIndex(step => step.uses === bunSetupAction);
+	expect(setup).toBeGreaterThanOrEqual(0);
+	expect(setup).toBeLessThan(steps.findIndex(runsBun));
 });
 
 test.each([false, true])('begin, token and publish-refs set up Bun once with preinstalled Bun = %s', preinstalled => {

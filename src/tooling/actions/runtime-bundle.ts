@@ -6,6 +6,7 @@ import { attemptPromise } from '@/tooling/runtime.ts';
 
 const root = resolve(import.meta.dir, '../../..');
 export const entrypoints = [
+	'changelog-notes',
 	'client',
 	'generate-homebrew',
 	'generate-scoop',

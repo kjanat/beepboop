@@ -53,6 +53,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@beepboopbot/contract": "workspace:*",
+        "@beepboopbot/discovery": "workspace:*",
         "@beepboopbot/domain": "workspace:*",
         "@beepboopbot/github": "workspace:*",
         "@beepboopbot/host": "workspace:*",
@@ -60,6 +61,11 @@
         "@beepboopbot/publication": "workspace:*",
         "csv-parse": "^7.0.3",
         "effect": "^4.1.2",
+        "remark": "15.0.1",
+        "remark-gfm": "4.0.1",
+      },
+      "devDependencies": {
+        "@types/mdast": "4.0.4",
       },
     },
     "packages/auth": {
