@@ -40,6 +40,7 @@ const observedDestinations = [
 	'jsr',
 	'crates-io',
 	'pypi',
+	'nuget',
 	'oci',
 	'oci-artifact',
 	'github-release',
@@ -136,6 +137,7 @@ const patterns: readonly Pattern[] = [
 		),
 		action: re2(/^pypa\/gh-action-pypi-publish@/),
 	},
+	{ destination: 'nuget', command: /\bnuget(?:\.exe)?\s+push\b(?![^\n;&|]*nuget\.pkg\.github\.com)/i },
 	{
 		destination: 'oci',
 		command: re2(

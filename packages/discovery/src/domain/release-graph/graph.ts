@@ -127,7 +127,7 @@ export interface ReleaseGraph {
 	unresolved: string[];
 }
 
-const registryLikeOption = re2(/^(?:npm|jsr|pypi|crates-io|mirror|oci|docker|aur|winget)$/);
+const registryLikeOption = re2(/^(?:npm|jsr|pypi|nuget|crates-io|mirror|oci|docker|aur|winget)$/);
 const entryEvents = ['push', 'release', 'workflow_dispatch', 'schedule', 'workflow_run', 'repository_dispatch'];
 const downstreamDestinations: readonly ObservedDestination[] = ['aur', 'homebrew', 'scoop', 'winget', 'zed-extensions'];
 const optionalDestinations: readonly ObservedDestination[] = [...downstreamDestinations, 'docs', 'oci-artifact'];
@@ -740,6 +740,18 @@ function targetsOf(
 						choose(found.filter(entry => sourceKey(entry) === operation)).map(identify),
 					]),
 				),
+			});
+			continue;
+		}
+		if (destination === 'nuget') {
+			const packages = managed('nuget');
+			targets.push({
+				...base,
+				selection: packages.length < 2 ? 'cited' : 'all',
+				names: packages.map(pkg => pkg.name),
+				packages: packages.map(packageId),
+				variants: [],
+				optionalVariants: [],
 			});
 			continue;
 		}

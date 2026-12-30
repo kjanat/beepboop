@@ -2,13 +2,15 @@ import { describe, expect, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { approveRelease, only } from '@root/test/support/releases.ts';
-import { passChecks, widget } from '@root/test/support/repositories.ts';
+import { passChecks, runWorkflow, widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Result } from 'effect';
 import { metadataDiagnostics } from '@/discovery/domain/analysis/package-metadata.ts';
+import { discover as discoverRepository } from '@/discovery/domain/discover.ts';
 import { discoveryRegistry } from '@/discovery/domain/managers/builtins.ts';
 import { nugetDiscoverer } from '@/discovery/domain/managers/nuget.ts';
+import { inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
 import { fileSource, versionSourceText } from '@/domain/version-tags.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { resolvePublished, verifyPublication } from '@/publication/registries/verify.ts';
@@ -376,6 +378,23 @@ test('a reference that is switched off does not count', () => {
 		dependencies(`<ItemGroup>${reference(off)}</ItemGroup>`),
 		dependencies(`<ItemGroup ${off}>${reference()}</ItemGroup>`),
 	]).toEqual([['Core'], [], []]);
+});
+
+test.each([
+	['dotnet', 'dotnet nuget push "dist/*.nupkg" --source https://api.nuget.org/v3/index.json', ['pkg:nuget/Acme']],
+	['nuget.exe', 'nuget.exe push dist/Acme.1.0.0.nupkg -Source nuget.org', ['pkg:nuget/Acme']],
+	[
+		'GitHub Packages',
+		'dotnet nuget push dist/Acme.1.0.0.nupkg --source https://nuget.pkg.github.com/octo/index.json',
+		[],
+	],
+])('setup recognises a workflow that pushes to nuget.org: %s', (_, command, packages) => {
+	const snapshot = repository({
+		'src/Acme.csproj': project('<PackageId>Acme</PackageId><Version>1.0.0</Version>'),
+		'.github/workflows/release.yml': runWorkflow('{ push: { branches: [master] } }', command),
+	});
+	const { streams } = inferReleaseGraph(snapshot, discoverRepository(snapshot));
+	expect(streams.flatMap(stream => stream.targets).flatMap(target => target.packages)).toEqual(packages);
 });
 
 describe('a new version', () => {
