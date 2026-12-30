@@ -16,10 +16,13 @@
 		"@beepboopbot/publication": "workspace:*",
 		"csv-parse": "^7.0.3",
 		"effect": "^4.1.2",
+		"rehype-raw": "7.0.0",
 		"remark": "15.0.1",
-		"remark-gfm": "4.0.1"
+		"remark-gfm": "4.0.1",
+		"remark-rehype": "11.1.2"
 	},
 	"devDependencies": {
+		"@types/hast": "3.0.5",
 		"@types/mdast": "4.0.4"
 	}
 }

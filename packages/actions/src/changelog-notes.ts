@@ -1,9 +1,12 @@
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
-import type { Nodes, Paragraph } from 'mdast';
+import type { Nodes as PageNodes } from 'hast';
+import type { Nodes, Paragraph, Root } from 'mdast';
+import rehypeRaw from 'rehype-raw';
 import { remark } from 'remark';
 import remarkGfm from 'remark-gfm';
+import remarkRehype from 'remark-rehype';
 import type { Environment } from '@/actions/protocol.ts';
 import { attempt, fail, required } from '@/actions/protocol.ts';
 import { releaseHeadings } from '@/discovery/domain/editing/keep-a-changelog.ts';
@@ -14,26 +17,22 @@ import { re2 } from '@/kernel/text/re2.ts';
 
 const markdown = remark().use(remarkGfm).freeze();
 const versionInTag = re2(/(?:^|[^0-9.])([0-9]+\.[0-9]+\.[0-9]+(?:[-+].*)?)$/);
-const preformattedTag = re2(/^<(pre|textarea)[\s>]/i);
+const page = remark().use(remarkRehype, { allowDangerousHtml: true }).use(rehypeRaw).freeze();
 const alertMarker = re2(/^\[![A-Za-z]+\]$/);
-
-const offsets = ({ position }: Nodes) => ({ start: position?.start.offset ?? 0, end: position?.end.offset ?? 0 });
-
-const descendants = (node: Nodes): Nodes[] =>
-	'children' in node ? node.children.flatMap(child => [child, ...descendants(child)]) : [];
 
 type Part = { start: number; end: number };
 
-/** The parts of a section whose line endings show on the page: line breaks and preformatted HTML. */
-function writtenLines(nodes: Nodes[], end: number): Part[] {
-	return nodes.flatMap((node, index) => {
-		if (node.type === 'break') return [offsets(node)];
-		const tag = node.type === 'html' ? preformattedTag.exec(node.value)?.[1] : undefined;
-		if (tag === undefined) return [];
-		const closingTag = re2(new RegExp(`</${tag}\\s*>`, 'i'));
-		const closing = nodes.slice(index).find(other => other.type === 'html' && closingTag.test(other.value));
-		return [{ start: offsets(node).start, end: closing ? offsets(closing).end : end }];
-	});
+const offsets = ({ position }: Nodes | PageNodes): Part => ({
+	start: position?.start.offset ?? 0,
+	end: position?.end?.offset ?? 0,
+});
+
+/** The parts of the source whose line endings show on the page: line breaks and preformatted HTML. */
+function writtenLines(node: PageNodes, preformatted = false): Part[] {
+	const tag = node.type === 'element' ? node.tagName : undefined;
+	if (tag === 'br' || preformatted && node.type === 'text') return [offsets(node)];
+	const inside = preformatted || tag === 'pre' || tag === 'textarea';
+	return 'children' in node ? node.children.flatMap(child => writtenLines(child, inside)) : [];
 }
 
 function paragraphs(node: Nodes, quotes = 0): { paragraph: Paragraph; quotes: number }[] {
@@ -59,11 +58,13 @@ function section(source: string, name: string): string {
 	const heading = headings[index];
 	if (!heading) return '';
 	const end = headings[index + 1]?.start ?? source.length;
-	const inSection = (node: Nodes) => offsets(node).start >= heading.end && offsets(node).start < end;
-	const written = writtenLines(descendants(tree).filter(inSection), end);
+	const content: Root = {
+		type: 'root',
+		children: tree.children.filter(node => offsets(node).start >= heading.end && offsets(node).start < end),
+	};
+	const written = writtenLines(page.runSync(content, source));
 	let notes = '', copied = heading.end;
-	for (const { paragraph, quotes } of paragraphs(tree)) {
-		if (!inSection(paragraph)) continue;
+	for (const { paragraph, quotes } of paragraphs(content)) {
 		const { start, end: next } = offsets(paragraph);
 		notes += source.slice(copied, start) + onOneLine(source, paragraph, quotes, written);
 		copied = next;
