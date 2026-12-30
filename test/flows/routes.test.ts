@@ -73,6 +73,7 @@ const legacy = [
 	'POST /api/workflow/triage',
 	'POST /api/workflow/promote-refs',
 	'POST /api/workflow/refs-plan',
+	'POST /api/workflow/refs-complete',
 	'POST /api/workflow/publish-release',
 	'POST /api/workflow/release',
 ] as const;
@@ -181,10 +182,15 @@ test('the old hook update path answers like the new one and warns that it is dep
 test('every deprecated path logs route.deprecated with its replacement', async () => {
 	const token = await world.cliSession();
 	const deprecated = routeIds.flatMap(id => {
-		const { method, path, deprecatedPath } = routes[id];
+		const { method, path, deprecatedPath, replacedBy } = routes[id];
+		if (replacedBy) return [{ method, path, replacement: replacedBy }];
 		return deprecatedPath ? [{ method, path: deprecatedPath, replacement: path }] : [];
 	});
-	expect(deprecated.map(entry => entry.path)).toEqual(['/api/releases/update-references', '/api/workflow/release']);
+	expect(deprecated.map(entry => entry.path)).toEqual([
+		'/api/releases/update-references',
+		'/api/workflow/refs-complete',
+		'/api/workflow/release',
+	]);
 	for (const { method, path, replacement } of deprecated) {
 		const logs = loggedErrors();
 		const response = await world.handle(

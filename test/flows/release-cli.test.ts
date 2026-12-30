@@ -9,7 +9,7 @@ import { defined } from '@root/test/support/defined.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { ownerId, ownerLogin } from '@root/test/support/github.ts';
-import { bearer } from '@root/test/support/http.ts';
+import { bearer, reply } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { releasesOf } from '@root/test/support/releases.ts';
 import {
@@ -2087,16 +2087,32 @@ test.each([
 	if (distribution) {
 		const branch = defined(correctionPR).head.ref;
 		repository.refs.delete(`heads/${branch}`);
-		const downstreamApi = bearer(world, await world.runToken(mirrorIdentity));
+		const token = await world.runToken(mirrorIdentity);
+		const downstreamApi = bearer(world, token);
 		const before = defined(world.github.file(repository, path, corrected));
-		const planRefs = () => downstreamApi('/api/workflow/refs-plan', {
+		const request = {
 			executionId: mirrorId,
 			files: [{ path, before, after: before + '\nDistribution\n' }],
-		});
+		};
+		const done = { repository: repository.name, executionId: mirrorId, version: '1.0.1', changes: [] };
+		expect((await downstreamApi('/api/workflow/refs-plan', request)).body).toEqual(done);
+		expect((await downstreamApi('/api/workflow/refs-complete', { executionId: mirrorId })).body).toEqual(done);
+		const planRefs = async () =>
+			reply(
+				await world.handle(new Request(origin + '/api/workflow/refs-plan', {
+					method: 'POST',
+					headers: {
+						Authorization: `Bearer ${token}`,
+						'Content-Type': 'application/json',
+						Prefer: 'return=representation',
+					},
+					body: JSON.stringify(request),
+				})),
+			);
 		const plan = await planRefs();
 		const { changes, distribution: evidence } = decodeSync(refPlanSchema, plan.body);
 		const proof = defined(evidence), change = defined(changes[0]), ref = `heads/${branch}`;
-		expect(proof).toMatchObject({ sourceSha: corrected, branch });
+		expect(proof).toMatchObject({ sourceSha: corrected, branch, expected: null });
 		const oid = await Effect.runPromise(tagObjectId(defined(change.object)));
 		expect(repository.refs.get(`tags/${change.name}`)).toBe(oid);
 		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);

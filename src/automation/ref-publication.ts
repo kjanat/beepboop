@@ -16,7 +16,8 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { domainError, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
-import type { RefPlan, RefState } from '@/domain/refs.ts';
+import { matchesRef } from '@/domain/ref-pattern.ts';
+import type { RefChange, RefPlan, RefState } from '@/domain/refs.ts';
 import { tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -477,6 +478,91 @@ export class RefPublication extends Context.Service<RefPublication, {
 				);
 				if (!(yield* registriesUnpublished(execution, version, packages, [execution]))) return yield* blocked;
 			});
+			const recordPublished = Effect.fnUntraced(function*(
+				execution: Execution,
+				plan: RefPlan,
+				oid: string | null | undefined,
+			) {
+				const confirmed: Execution = {
+					...execution,
+					refPlan: plan,
+					tagMoves: undefined,
+					...(oid ? { confirmedTagOid: oid } : {}),
+				};
+				yield* executions.put(withPublications(
+					confirmed,
+					yield* mergePublications(confirmed.publications, [{
+						id: `refs:${confirmed.operation}`,
+						manager: 'workflow',
+						name: confirmed.repository,
+						version: plan.version,
+						outcome: 'succeeded',
+						required: true,
+					}]),
+				));
+			});
+
+			// Old Actions post a receipt after their Git step. It can contradict the plan, never supply missing evidence.
+			const confirmLanded = Effect.fnUntraced(function*(
+				execution: Execution,
+				plan: RefPlan,
+				required: readonly RefChange[],
+				refs: RefState[],
+				versionTag: RefState | undefined,
+				receipt: RefState | undefined,
+			) {
+				const versionPhase = execution.workflow?.refs?.phase === 'version';
+				if (
+					plan.changes.length !== required.length || (!versionPhase && !versionTag)
+					|| (plan.versionTag && (plan.versionTag.name !== versionTag?.name
+						|| plan.versionTag.oid !== versionTag.oid || plan.versionTag.commit !== versionTag.commit))
+				) return yield* precondition('Frozen refs differ from the approved release');
+				let primary: RefState | undefined;
+				for (const [index, target] of required.entries()) {
+					const change = plan.changes[index];
+					if (
+						!change || change.name !== target.name || change.commit !== target.commit
+						|| change.annotated !== target.annotated || (target.signed && !change.signed)
+					) return yield* precondition(`Tag ${target.name} differs from the authorized ref plan`);
+					const isPrimary = versionPhase && index === 0;
+					const confirmed = isPrimary ? execution.confirmedTagOid : undefined;
+					const oid = !change.annotated
+						? change.commit
+						: change.object
+						? yield* tagObjectId(change.object)
+						: (!change.replaces && change.expected) || confirmed;
+					const current = refs.find(ref => ref.name === change.name);
+					if (
+						!oid || current?.oid !== oid || current.commit !== change.commit
+						|| (confirmed && confirmed !== oid) || change.annotated !== (oid !== change.commit)
+					) return yield* precondition(`Tag ${change.name} differs from the frozen plan or lacks a pinned object`);
+					if (change.annotated) {
+						yield* automation.gateway.verifyTag(
+							execution.repository,
+							execution.repositoryId,
+							oid,
+							change.name,
+							change.commit,
+							change.signed,
+						);
+					}
+					if (isPrimary) primary = current;
+				}
+				if (
+					receipt
+					&& (receipt.name !== primary?.name || receipt.commit !== primary.commit || receipt.oid !== primary.oid)
+				) {
+					return yield* precondition('Version tag receipt differs from the authorized ref plan');
+				}
+				if (plan.distribution) {
+					const problem = yield* distributionProblem(execution, plan, refs);
+					if (problem) return yield* precondition(problem);
+				}
+				if (!execution.publications.some(p => p.id === `refs:${execution.operation}` && p.outcome === 'succeeded')) {
+					yield* recordPublished(execution, plan, primary?.oid);
+				}
+				return plan;
+			});
 			const publishRefs = Effect.fnUntraced(function*(id: string, identity: RunIdentity, request: RefsRequest) {
 				const { execution, workflow } = yield* binder.bind(id, identity, {
 					_tag: 'SameRunAndName',
@@ -486,7 +572,10 @@ export class RefPublication extends Context.Service<RefPublication, {
 				const version = execution.version;
 				if (!policy || !version) return yield* precondition('No configured ref operation');
 				if (policy.promotionJob) return yield* precondition('Use the registered promotion workflow');
-				if (identity.workflowRef !== workflowRef(execution.repository, workflow.file, identity.ref)) {
+				if (
+					identity.workflowRef !== workflowRef(execution.repository, workflow.file, identity.ref)
+					|| !matchesRef(workflow.ref, identity.ref)
+				) {
 					return yield* precondition('Ref operation workflow mismatch');
 				}
 				const release = yield* completedRelease(execution);
@@ -510,6 +599,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					return yield* precondition('Changelog correction is outside the approved release ancestry');
 				}
 				const files = yield* Effect.gen(function*() {
+					if (request._tag === 'ConfirmRefs') return [];
 					if (request._tag === 'PlanRefs') return request.files;
 
 					if (!policy.distribution) return yield* precondition('Unexpected distribution artifact');
@@ -602,6 +692,22 @@ export class RefPublication extends Context.Service<RefPublication, {
 					token: read,
 					required: policy.immutable,
 				});
+				if (request._tag === 'ConfirmRefs') {
+					if (
+						!plan || execution.tagMoves || plan.repository !== execution.repository
+						|| plan.executionId !== id || plan.version !== version || !!policy.distribution !== !!plan.distribution
+					) return yield* precondition('Missing matching frozen ref plan');
+					const required = yield* planRefs(
+						policy,
+						version,
+						plan.distribution?.commit ?? targets.values().next().value ?? release.sourceSha,
+						refs,
+						prefixes,
+						[],
+						(path, sha) => gateway.file(execution.repository, path, sha, read),
+					);
+					return yield* confirmLanded(execution, plan, required, refs, versionTag, request.versionTag);
+				}
 				if (plan && policy.phase === 'aliases') {
 					// Newer versions can disqualify a pending promotion. Never refresh the stored leases.
 					yield* planRefs(
@@ -746,23 +852,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 				const oid = policy.phase === 'version' && primary
 					? !primary.annotated ? primary.commit : primary.object ? yield* tagObjectId(primary.object) : primary.expected
 					: undefined;
-				const confirmed: Execution = {
-					...execution,
-					refPlan: plan,
-					tagMoves: undefined,
-					...(oid ? { confirmedTagOid: oid } : {}),
-				};
-				yield* executions.put(withPublications(
-					confirmed,
-					yield* mergePublications(confirmed.publications, [{
-						id: `refs:${confirmed.operation}`,
-						manager: 'workflow',
-						name: confirmed.repository,
-						version,
-						outcome: 'succeeded',
-						required: true,
-					}]),
-				));
+				yield* recordPublished(execution, plan, oid);
 				return plan;
 			});
 

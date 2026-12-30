@@ -473,6 +473,13 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			{ executionId: id },
 		);
 	}
+	confirmRefs(id: ExecutionId, identity: RunIdentity, versionTag?: RefState): Promise<RefPlan> {
+		return this.serial(
+			RefPublication.use(publication => publication.refs(id, identity, { _tag: 'ConfirmRefs', versionTag })),
+			'coordinator.confirmRefs',
+			{ executionId: id },
+		);
+	}
 	publishRelease(id: ExecutionId, identity: RunIdentity): Promise<Execution> {
 		return this.serial(
 			GitHubReleases.use(releases => releases.publish(id, identity)),

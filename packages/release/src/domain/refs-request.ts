@@ -1,9 +1,11 @@
 import { Effect } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import type { RefState } from '@/domain/refs.ts';
 import type { DistributionArtifact, DistributionFile } from '@/release/domain/distribution-files.ts';
 
 export type RefsRequest =
+	| { readonly _tag: 'ConfirmRefs'; readonly versionTag: RefState | undefined }
 	| { readonly _tag: 'PlanRefs'; readonly files: readonly DistributionFile[] }
 	| { readonly _tag: 'PlanFromArtifact'; readonly artifact: DistributionArtifact };
 

@@ -411,6 +411,48 @@ test('a rejected ancestry update keeps every tag absent and retry reuses the sig
 	expect(signer.calls).toHaveLength(3);
 });
 
+test('pinned Actions confirm a distribution without resubmitting files and cannot repair missing ancestry', async () => {
+	const { coordinator, releaseExecution: { execution: { id }, identity }, repository, source, signer } =
+		await fixture();
+	const plan = await coordinator.refs(id, identity, files);
+	const token = await world.runToken({ repository, runId: identity.runId, sha: source, file: 'publish.yml' });
+	const confirm = () => bearer(world, token)('/api/workflow/refs-complete', { executionId: id });
+	expect((await confirm()).body).toEqual(plan);
+	repository.refs.set('heads/master', source);
+	expect((await confirm()).status).toBe(422);
+	expect(world.github.head(repository)).toBe(source);
+	repository.refs.set('heads/master', defined(plan.distribution).ancestryCommit);
+	defined(repository.commits.get(defined(plan.distribution).commit)).verified = false;
+	expect((await confirm()).status).toBe(422);
+	expect(signer.calls).toHaveLength(3);
+});
+
+test('pinned Actions need no public key to confirm already verified distribution tags', async () => {
+	const { coordinator, releaseExecution: { execution: { id }, identity }, repository, source, signer } =
+		await fixture();
+	const plan = await coordinator.refs(id, identity, files);
+	const execution = defined(await coordinator.execution(id));
+	const { publicKey: _publicKey, ...rest } = plan;
+	const preserved = {
+		...rest,
+		changes: plan.changes.map(({ object: _object, ...change }) => ({
+			...change,
+			expected: defined(repository.refs.get(`tags/${change.name}`)),
+		})),
+	};
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	await storage.put(`execution:${id}`, { ...execution, refPlan: preserved });
+	const api = bearer(
+		world,
+		await world.runToken({ repository, runId: identity.runId, sha: source, file: 'publish.yml' }),
+	);
+	const done = { repository: repository.name, executionId: id, version: plan.version, changes: [] };
+	expect((await api('/api/workflow/refs-plan', { executionId: id, files })).body).toEqual(done);
+	expect((await api('/api/workflow/refs-complete', { executionId: id })).body).toEqual(done);
+	expect((await coordinator.execution(id))?.refPlan).toEqual(preserved);
+	expect(signer.calls).toHaveLength(3);
+});
+
 test('a frozen distribution rechecks immutable releases before retrying a pending write', async () => {
 	const { coordinator, releaseExecution: { execution: { id }, identity }, repository, source, settings, signer } =
 		await fixture();
@@ -624,6 +666,17 @@ test('aliases inherit the completed release distribution without changing source
 		['v1.2', plan.distribution.commit],
 	]);
 	expect((await coordinator.execution(aliases.execution.id))?.sourceSha).toBe(source);
+	const { versionTag: _versionTag, ...legacyPlan } = aliasPlan;
+	const storage = world.coordinators.instance(String(repository.id)).storage;
+	await storage.put(`execution:${aliases.execution.id}`, {
+		...defined(await coordinator.execution(aliases.execution.id)),
+		refPlan: legacyPlan,
+	});
+	const confirm = () => bearer(world, token)('/api/workflow/refs-complete', { executionId: aliases.execution.id });
+	expect((await confirm()).body).toEqual(legacyPlan);
+	repository.refs.delete('tags/v1.2');
+	expect((await confirm()).status).toBe(422);
+	expect(repository.refs.has('tags/v1.2')).toBe(false);
 	const workflow = defined(aliases.execution.workflow);
 	const corrected = { ...releaseExecution.execution, sourceSha: plan.distribution.ancestryCommit, refPlan: plan };
 	const refs = { ...defined(workflow.refs), phase: 'version' as const };

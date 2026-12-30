@@ -79,6 +79,7 @@ export interface Route<Q extends Contract = Contract, R extends Contract = Contr
 	method: Method;
 	path: `/api/${string}`;
 	deprecatedPath?: `/api/${string}`;
+	replacedBy?: `/api/${string}`;
 	auth: Auth;
 	idempotent: boolean;
 	request: Q;
@@ -764,6 +765,18 @@ export const routes = {
 				encoding: Schema.optional(Schema.Literal('base64')),
 				mode: Schema.optional(Schema.Literals(gitFileModes)),
 			}))),
+		}),
+		response: refPlanSchema,
+	}),
+	workflowRefsComplete: route({
+		method: 'POST',
+		path: '/api/workflow/refs-complete',
+		replacedBy: '/api/workflow/refs-plan',
+		auth: 'workflow',
+		idempotent: true,
+		request: strictStruct({
+			executionId: executionIdentifier,
+			versionTag: Schema.optional(strictStruct({ name: text, oid: sha, commit: sha })),
 		}),
 		response: refPlanSchema,
 	}),

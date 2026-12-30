@@ -20,6 +20,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
+import type { RefPlan } from '@/domain/refs.ts';
 import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
@@ -265,6 +266,18 @@ export const registerWhileParentRuns = Effect.fnUntraced(
 	},
 );
 
+// Pinned Actions interpret the response as pending Git work. Their decoder cannot represent
+// an absent branch lease and their verification step requires a public key. After the server
+// has verified the frozen plan, report no remaining work in these cases.
+function legacyRefResult(plan: RefPlan): RefPlan {
+	const { distribution, publicKey, repository, executionId, version } = plan;
+	if (
+		(distribution && distribution.expected !== distribution.sourceSha)
+		|| (!publicKey && (distribution || plan.changes.some(change => change.signed)))
+	) return { repository, executionId, version, changes: [] };
+	return plan;
+}
+
 export const workflowEndpoints = {
 	workflowToken: verifiedWorkflow(
 		routes.workflowToken,
@@ -400,13 +413,22 @@ export const workflowEndpoints = {
 	),
 	workflowRefsPlan: workflow(
 		routes.workflowRefsPlan,
-		(input, { identity, service }) =>
+		(input, { identity, service, request }) =>
 			service.coordinators.refs(
 				identity.repositoryId,
 				input.executionId,
 				identity,
 				input.files ?? [],
 				input.artifact,
+			).pipe(
+				Effect.map(plan => request.headers.get('Prefer') === 'return=representation' ? plan : legacyRefResult(plan)),
+			),
+	),
+	workflowRefsComplete: workflow(
+		routes.workflowRefsComplete,
+		(input, { identity, service }) =>
+			service.coordinators.confirmRefs(identity.repositoryId, input.executionId, identity, input.versionTag).pipe(
+				Effect.map(legacyRefResult),
 			),
 	),
 	workflowPublishRelease: workflow(

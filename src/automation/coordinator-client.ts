@@ -66,6 +66,7 @@ export interface CoordinatorRpc {
 		suppliedFiles?: DistributionFile[],
 		artifact?: DistributionArtifact,
 	): Promise<unknown>;
+	confirmRefs(id: ExecutionId, identity: RunIdentity, versionTag?: RefState): Promise<unknown>;
 	publishRelease(id: ExecutionId, identity: RunIdentity): Promise<unknown>;
 	releasePublished(tag: string): Promise<unknown>;
 	packagePublished(manager: ManagerName, name: string, version: string): Promise<unknown>;
@@ -187,6 +188,12 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		identity: RunIdentity,
 		suppliedFiles?: DistributionFile[],
 		artifact?: DistributionArtifact,
+	) => Effect.Effect<RefPlan, DomainError>;
+	readonly confirmRefs: (
+		repositoryId: number,
+		id: ExecutionId,
+		identity: RunIdentity,
+		versionTag?: RefState,
 	) => Effect.Effect<RefPlan, DomainError>;
 	readonly publishRelease: (
 		repositoryId: number,
@@ -395,6 +402,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(Schema.NullOr(refPlanSchema), identity.repositoryId, rpc => rpc.promote(identity, artifact)),
 			refs: (repositoryId, id, identity, suppliedFiles, artifact) =>
 				call(refPlanSchema, repositoryId, rpc => rpc.refs(id, identity, suppliedFiles, artifact)),
+			confirmRefs: (repositoryId, id, identity, versionTag) =>
+				call(refPlanSchema, repositoryId, rpc => rpc.confirmRefs(id, identity, versionTag)),
 			publishRelease: (repositoryId, id, identity) =>
 				call(executionSchema, repositoryId, rpc => rpc.publishRelease(id, identity)),
 			releasePublished: (repositoryId, tag) => send(repositoryId, rpc => rpc.releasePublished(tag)),

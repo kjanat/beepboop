@@ -84,9 +84,9 @@ export function dispatch(
 		const id = resolve(request.method, path);
 		if (!id) return yield* methodNotAllowed([...methods.keys()]);
 		const route = routes[id];
-		const deprecated = path === route.deprecatedPath;
-		if (deprecated) {
-			yield* Effect.logWarning('route.deprecated').pipe(Effect.annotateLogs({ path, replacement: route.path }));
+		const replacement = path === route.deprecatedPath ? route.path : route.replacedBy;
+		if (replacement) {
+			yield* Effect.logWarning('route.deprecated').pipe(Effect.annotateLogs({ path, replacement }));
 		}
 		const endpoint: Pick<Endpoint<never>, 'run'> = endpoints[id];
 		const startedAt = yield* Clock.currentTimeMillis;
@@ -97,7 +97,7 @@ export function dispatch(
 			: run);
 		return Response.json(
 			body,
-			deprecated ? { headers: { Deprecation: 'true', Link: `<${route.path}>; rel="successor-version"` } } : undefined,
+			replacement ? { headers: { Deprecation: 'true', Link: `<${replacement}>; rel="successor-version"` } } : undefined,
 		);
 	}));
 }

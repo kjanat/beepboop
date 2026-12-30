@@ -41,21 +41,31 @@ previous publication before retrying. An unchanged Actions tree needs no
 new release.
 
 Before upgrading consumers, confirm that `actions/publish-refs@v1` points
-to the new distribution. Older builds require a token and call the retired
-`refs-complete` endpoint. Drain active release jobs before deploying the
-Worker and resume them after the Actions update. For workflows pinned to
-a commit, select the new distribution commit explicitly. Setup keeps existing
+to the new distribution. Older builds still run their Git step and require
+their original token input. For workflows pinned to a commit, select the new
+distribution commit before removing that input. Setup keeps existing
 pins and checks the published `actions/publish-refs/action.yml` at each custom
 revision for artifact receipt inputs and an optional or absent token input.
 If the metadata is unavailable or still requires a token, setup blocks the
 proposal. Update the pin in the workflow or restore metadata access and preview
 again.
 
-Inspect any pending publication saved by the old runner before resuming.
-An unsigned annotated plan without stored object bytes, or an alias plan
-without a pinned version tag, cannot be replayed safely. Check the existing
-remote refs and registry state and obtain a fresh approval for an unpublished
-operation. Keep any published version tag intact.
+Pinned Actions can finish with the deprecated `POST /api/workflow/refs-complete`
+route. It requires the same workflow identity and run attempt, logs a warning
+and returns a `Deprecation` header. The Worker reads the remote refs and
+checks the frozen plan before recording confirmation. It never writes Git
+objects or refs during confirmation. Current Actions only call
+`POST /api/workflow/refs-plan`, which publishes and verifies the entire plan.
+They send `Prefer: return=representation` to receive the full evidence.
+When an old runner cannot represent a missing branch lease or verify a tag
+without a public key, both routes report no remaining Git work with an empty
+`changes` list after successful verification. The stored plan stays intact.
+
+For older in-flight plans, the Worker needs a stored object or pinned object ID
+for each annotated tag. It can verify a legacy alias against the completed
+version dependency. A runner receipt alone cannot establish the tag identity.
+If evidence is missing, inspect the remote refs and registry state and obtain
+fresh approval for an unpublished operation. Keep published versions intact.
 
 A promotion workflow and its policy must be present when the release is
 approved. A full registry retry on a historical tag uses the original workflow
