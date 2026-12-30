@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
-import { botId, ownerId } from '@root/test/support/github.ts';
+import { botId, FakeGitHub, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { npmManifest, publishWorkflow, runWorkflow } from '@root/test/support/repositories.ts';
 import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
@@ -203,16 +203,13 @@ async function fixture(
 		actorId: event === 'push' ? botId : ownerId,
 		ref: 'refs/tags/' + tag,
 	};
-	let writes = 0, immutable = true, rejectUpdate = false;
+	let writes = 0, immutable = true;
+	world.network.serve('github.com', request => {
+		if (FakeGitHub.pushes(request)) writes++;
+		return world.github.git(request);
+	});
 	world.network.serve('api.github.com', async request => {
 		const path = new URL(request.url).pathname;
-		if (
-			request.method === 'POST' && path.endsWith('/graphql')
-			&& (await request.clone().json() as { operationName: string }).operationName === 'UpdateRefs'
-		) {
-			writes++;
-			if (rejectUpdate) return Response.json({ errors: [{ message: 'Ref update rejected' }] });
-		}
 		const response = await world.github.handle(request);
 		if (response.ok && path.endsWith('/releases/tags/' + tag)) {
 			return Response.json({ ...await response.json() as object, immutable });
@@ -227,7 +224,8 @@ async function fixture(
 		job,
 		writes: () => writes,
 		setRejectUpdate: (value: boolean) => {
-			rejectUpdate = value;
+			if (value) repository.protectedBranches.add('tags/' + alias);
+			else repository.protectedBranches.delete('tags/' + alias);
 		},
 		setImmutable: (value: boolean) => {
 			immutable = value;
@@ -513,7 +511,7 @@ test('a later owner attempt reuses the signed alias after a failed run', async (
 	scenario.setRejectUpdate(true);
 	const first = await scenario.promote();
 	expect(first.status).toBe(422);
-	expect(JSON.stringify(first.body)).toContain('Ref update rejected');
+	expect(JSON.stringify(first.body)).toContain(`refs/tags/${alias} refused`);
 	expect(scenario.signatures).toHaveLength(1);
 	expect(scenario.repository.refs.has('tags/' + alias)).toBe(false);
 	const failed = defined(await scenario.finish('failure'));

@@ -14,11 +14,11 @@ import type { RefPlan } from '@/domain/refs.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import type { RevisionFiles } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
+import type { RefUpdate } from '@/github/push-refs.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { createdSchema, gitCommitSchema } from '@/github/resources.ts';
 import type { Signer } from '@/github/signing.ts';
 import { readEndpoint, restRepository } from '@/github/transport.ts';
-import type { RefUpdate } from '@/github/update-refs.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { distributionCommitSigner } from '@/release/distribution/validation.ts';
 import { planRefs } from '@/release/domain/refs.ts';
@@ -189,7 +189,7 @@ export const prepareActions = Effect.fn('prepareActions')(function*(
 	const oid = yield* sign(root.sha, previous ? [sha, previous] : [sha], `Publish Actions from ${sha}`);
 	const version = nextVersion(latest?.name, level);
 	const versions = yield* planRefs({ phase: 'version', prefix: 'v', signed: true, aliases: [] }, version, oid, tags);
-	// The version and its aliases land in the same mutation, so evaluate series membership with the pending version.
+	// The version and its aliases land in the same push, so evaluate series membership with the pending version.
 	const aliases = yield* planRefs(
 		{ phase: 'aliases', prefix: 'v', signed: false, aliases: ['major', 'minor'] },
 		version,
@@ -198,6 +198,6 @@ export const prepareActions = Effect.fn('prepareActions')(function*(
 	);
 	return {
 		plan: { repository, executionId: `publish-actions:${identity.runId}`, version, changes: [...versions, ...aliases] },
-		branch: { ref: 'refs/heads/actions', expected: previous, oid, force: false },
+		branch: { ref: 'refs/heads/actions', expected: previous, oid },
 	};
 });

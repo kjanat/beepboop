@@ -23,7 +23,7 @@ interface PackCause {
 	cause?: PackCause;
 }
 
-export function packFailure(error: unknown, token: string): DomainError {
+export function packFailure(error: unknown, token: string, operation = 'Git preparation'): DomainError {
 	const basic = btoa(`x-access-token:${token}`);
 	function redact(text: string) {
 		if (token) text = text.replaceAll(basic, '[redacted]').replaceAll(token, '[redacted]');
@@ -56,7 +56,7 @@ export function packFailure(error: unknown, token: string): DomainError {
 
 	const cause = describe(error);
 	const code = cause.code ?? 'validation';
-	const message = `Git preparation (${code}): ${reasons.join(': ')}`;
+	const message = `${operation} (${code}): ${reasons.join(': ')}`;
 	const blocked = ['validation', 'cas_conflict', 'push_rejected', 'bad_request', 'limit_exceeded'].includes(code);
 	return new DomainError({
 		problem: blocked

@@ -83,7 +83,6 @@ export const Keys = {
 						ref: Schema.String,
 						expected: Schema.NullOr(Schema.String),
 						oid: Schema.String,
-						force: Schema.Boolean,
 					}),
 				),
 			}),

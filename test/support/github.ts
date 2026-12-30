@@ -496,6 +496,9 @@ ${message}`;
 				const updates = (Array.isArray(input.refUpdates) ? input.refUpdates : []).map(object);
 				for (const update of updates) {
 					const ref = stringField(update, 'name').replace(/^refs\//, '');
+					if ([update.beforeOid, update.afterOid].some(oid => repository.tagObjects.has(String(oid)))) {
+						return json({ data: null, errors: [{ message: 'Invalid object type tag, expected commit' }] });
+					}
 					if ((repository.refs.get(ref) ?? '0'.repeat(40)) !== update.beforeOid) {
 						return json({ data: null, errors: [{ message: 'Reference changed concurrently' }] });
 					}
@@ -890,7 +893,53 @@ ${message}`;
 		if (request.method !== 'GET' || content === undefined) return new Response('404: Not Found', { status: 404 });
 		return new Response(new Uint8Array(content), { headers: { 'content-type': 'text/plain; charset=utf-8' } });
 	}
-	async lsRefs(request: Request): Promise<Response> {
+	static pushes(request: Request): boolean {
+		return request.method === 'POST' && new URL(request.url).pathname.endsWith('/git-receive-pack');
+	}
+	/** Git over HTTP: listing refs for a fetch, and an atomic push of refs whose objects GitHub already has. */
+	git(request: Request): Promise<Response> {
+		const url = new URL(request.url);
+		return url.searchParams.get('service') === 'git-receive-pack' || url.pathname.endsWith('/git-receive-pack')
+			? this.receivePack(request)
+			: this.lsRefs(request);
+	}
+	private async receivePack(request: Request): Promise<Response> {
+		const [, slug = ''] = /^\/([^/]+\/[^/]+)\.git\//.exec(new URL(request.url).pathname) ?? [];
+		const repository = this.repositories.get(slug);
+		const token = atob(request.headers.get('authorization')?.replace(/^Basic /, '') ?? '')
+			.replace(/^x-access-token:/, '');
+		const grant = this.grants.get(token);
+		if (!repository || !grant || grant.expiresAt <= Date.now() || grant.permissions.contents !== 'write') {
+			return new Response('Repository not found.', { status: 401 });
+		}
+		const line = (text: string) => (text.length + 4).toString(16).padStart(4, '0') + text;
+		const answer = (type: string, body: string) =>
+			new Response(body, { headers: { 'content-type': `application/x-git-receive-pack-${type}` } });
+		const zero = '0'.repeat(40);
+		if (request.method === 'GET') {
+			const capabilities = `${zero} capabilities^{}\0report-status atomic object-format=sha1\n`;
+			return answer('advertisement', `${line('# service=git-receive-pack\n')}0000${line(capabilities)}0000`);
+		}
+		const text = Buffer.from(await request.arrayBuffer()).toString('latin1');
+		const commands = [...text.matchAll(/([0-9a-f]{40}) ([0-9a-f]{40}) refs\/([^\0\n]+)/g)].map(
+			([, before = '', after = '', ref = '']) => ({ before, after, ref }),
+		);
+		const refused = commands.map(({ before, after, ref }) => {
+			if ((repository.refs.get(ref) ?? zero) !== before) return 'stale ref';
+			if (repository.protectedBranches.has(ref.replace(/^heads\//, ''))) return 'protected branch hook declined';
+			return repository.commits.has(after) || repository.tagObjects.has(after)
+				? undefined
+				: 'missing necessary objects';
+		});
+		const rejected = refused.some(Boolean);
+		if (!rejected) { for (const { after, ref } of commands) repository.refs.set(ref, after); }
+		const report = commands.map(({ ref }, index) =>
+			line(rejected ? `ng refs/${ref} ${refused[index] ?? 'atomic push failure'}\n` : `ok refs/${ref}\n`)
+		);
+		const body = `${line('unpack ok\n')}${report.join('')}0000`;
+		return answer('result', text.includes('side-band-64k') ? `${line('\x01' + body)}0000` : body);
+	}
+	private async lsRefs(request: Request): Promise<Response> {
 		const [, owner, name] =
 			/^\/([^/]+)\/([^/]+)\.git\/(?:info\/refs|git-upload-pack)$/.exec(new URL(request.url).pathname) ?? [];
 		const slug = `${owner}/${name}`;
