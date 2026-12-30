@@ -2,6 +2,7 @@ import { Context, DateTime, Effect, Layer } from 'effect';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
+import { githubReleaseId, tagRelease } from '@/automation/tag-release.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { WorkflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
@@ -27,7 +28,6 @@ import { streamEntries } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
-import { readReleaseByTag } from '@/github/release-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import type { RunJob } from '@/github/run-state.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
@@ -84,6 +84,24 @@ export class RunObservation extends Context.Service<RunObservation, {
 				if (run.repository.id !== repository.id || !observedEvents.includes(String(run.event))) return undefined;
 				return { repository, run, token };
 			});
+			// Observation skips a run that registered itself with begin.
+			const registeredRun = Effect.fnUntraced(function*(
+				repository: ReadyRepository,
+				run: GitHubWorkflowRun,
+				gate: { stream: StreamName; needed: string },
+			) {
+				const trigger = { kind: 'observed', runId: run.id } as const;
+				const { existing } = yield* resolveObservedExecution(
+					executions.stored,
+					repository.id,
+					gate.stream,
+					gate.needed,
+					trigger,
+				);
+				return existing?.workflowSha && existing.runAttempt === run.run_attempt && !existing.releaseCancelledBy
+					? existing
+					: undefined;
+			});
 			const openGates = Effect.fnUntraced(function*(
 				repository: ReadyRepository,
 				run: GitHubWorkflowRun,
@@ -122,9 +140,10 @@ export class RunObservation extends Context.Service<RunObservation, {
 				if (!ready.length) return waiting;
 				const observed = yield* parents;
 				for (const gate of ready) {
-					const parent = observed.find(execution =>
-						execution.stream === gate.stream && execution.operation === gate.needed && execution.state === 'running'
-					);
+					const parent =
+						observed.find(execution =>
+							execution.stream === gate.stream && execution.operation === gate.needed && execution.state === 'running'
+						) ?? (yield* registeredRun(repository, run, gate));
 					if (!parent) continue;
 					const next = yield* deriveExecution(parent, repository, {
 						stream: gate.stream,
@@ -303,18 +322,9 @@ export class RunObservation extends Context.Service<RunObservation, {
 								),
 							);
 						}
-						const releaseId = `github-release:${repository.name}`;
-						if (tagged && binding.publications?.some(id => selectorKey(id) === selectorKey(releaseId))) {
-							const release = yield* readReleaseByTag(gateway, repository.name, branch, token);
-							publications.push({
-								id: releaseId,
-								manager: 'github-release',
-								name: repository.name,
-								version: branch,
-								outcome: release && release.draft === false && release.assets.length ? 'succeeded' : 'failed',
-								required: true,
-								...(typeof release?.html_url === 'string' ? { url: release.html_url } : {}),
-							});
+						const releaseKey = selectorKey(githubReleaseId(repository.name));
+						if (tagged && binding.publications?.some(id => selectorKey(id) === releaseKey)) {
+							publications.push(yield* tagRelease(gateway, repository.name, branch, token));
 						}
 						const reported = withPublications(execution, [...execution.publications, ...publications]);
 						// An earlier attempt of this run can be listed already. Its replacement takes it off the list.
