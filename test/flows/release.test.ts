@@ -1981,8 +1981,9 @@ describe('what needs my attention', () => {
 
 		test('Overview lists none of them once the release is published', () => {
 			const { runs, ship } = publishedAfterAll();
-			const { waiting, releases } = overview(overviewData(runs));
+			const { active, waiting, releases } = overview(overviewData(runs));
 			expect(ids(waiting)).toEqual([]);
+			expect(active).toBe(0);
 			expect(releases).toMatchObject([{
 				commit: ship.sourceSha,
 				verified: 1,
@@ -2349,6 +2350,13 @@ describe('what needs my attention', () => {
 			const run = change(unapproved());
 			expect(needing([run])).toEqual([]);
 			expect(executionStateLabel(run)).toBe('waiting for checks');
+			expect(overview(overviewData([run]))).toMatchObject({ attention: 0, active: 1 });
+		});
+
+		test('an attempt that waits for you leaves the automatic one in progress', () => {
+			const attempt = runFrom(unapproved(), Date.now());
+			const runs = [attempt('by-hand', 1, {}), attempt('automatic', 2, { approvedBy: 'start' })];
+			expect(overview(overviewData(runs))).toMatchObject({ attention: 1, active: 1 });
 		});
 
 		test('while checks run, the page explains that it will start by itself', () => {

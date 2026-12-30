@@ -3,7 +3,7 @@ import { readiness } from '@/domain/repository.ts';
 import { isBranchRun } from '@/release/domain/execution/execution.ts';
 import { newestActiveFirst } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { isReleaseExecution } from '@/release/domain/summaries.ts';
+import { isReleaseExecution, publishesAutomatically } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { dashboard } from '@/server/views/executions.ts';
 
@@ -28,9 +28,10 @@ export function overview(data: ViewOf<'overview'>, now = Date.now()) {
 		unconnected: connected === 0,
 		setup: connected - ready,
 		active: runs.filter(run => activeStates.includes(run.state) && !waiting.some(({ id }) => id === run.id)).length
-			+ releases.filter(release => !release.attention).flatMap(release =>
-				release.awaited.filter(publisher => publisher.onGitHub)
-			).length,
+			+ releases.flatMap(release => [
+				...release.executions.filter(publishesAutomatically),
+				...(release.attention ? [] : release.awaited.filter(publisher => publisher.onGitHub)),
+			]).length,
 		unreadable: errors.length,
 		attention: errors.length + waiting.length,
 		waiting: waiting.sort(releasesFirst),
