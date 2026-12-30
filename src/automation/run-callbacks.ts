@@ -497,7 +497,7 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						);
 						const publication = { ...reported, identity };
 						if (publication.id.startsWith('refs:')) {
-							return yield* precondition('Ref results are recorded by the ref completion endpoint');
+							return yield* precondition('Ref results are recorded by the server after verification');
 						}
 						yield* validatePublicationIdentity(execution, publication);
 						if (publication.manager === 'github-release' && publication.name !== execution.repository) {

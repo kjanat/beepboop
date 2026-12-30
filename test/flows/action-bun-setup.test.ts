@@ -12,6 +12,7 @@ interface Step {
 }
 
 interface Action {
+	inputs?: Record<string, { required?: boolean; deprecationMessage?: string }>;
 	outputs?: unknown;
 	runs: { steps: Step[] };
 }
@@ -25,6 +26,14 @@ function action(path: string): Action {
 		uniqueKeys: githubActionsMappingKeysAreDuplicates,
 	});
 }
+
+test('publish-refs accepts legacy token inputs without passing them to a runner command', () => {
+	const publication = action('publish-refs/action.yml');
+	expect(publication.inputs?.token?.required).toBe(false);
+	expect(publication.inputs?.token?.deprecationMessage).toContain('Remove');
+	expect(JSON.stringify(publication.runs)).not.toContain('inputs.token');
+	expect(publication.runs.steps.flatMap(step => step.run ?? [])).toEqual(['bun "${SCRIPT}" refs-plan']);
+});
 
 test('every composite that invokes Bun first checks the job marker', () => {
 	for (const path of new Bun.Glob('**/action.yml').scanSync(actionsDirectory)) {

@@ -23,52 +23,23 @@ jobs:
     environment: { name: tag, deployment: false }
     concurrency: { group: publish-actions, cancel-in-progress: false }
     steps:
-      - name: Authenticate as Beepboop
-        id: bot
-        continue-on-error: true
-        uses: kjanat/beepboop/actions/token@v1
-        with:
-          purpose: publish-actions
-          permission-contents: write
-          permission-workflows: write
-      - name: Stop when superseded
-        if: steps.bot.outcome != 'success'
+      - uses: actions/checkout@v7
+        with: { ref: "${{ github.sha }}", fetch-depth: 0 }
+      - uses: kjanat/mise-action@v6
+      - run: runner i -f
+      - name: Build distribution
         env:
-          GH_TOKEN: ${{ github.token }}
-          PUBLISH_CODE: >-
-            .github bun.lock bunfig.toml mise.toml package.json tsconfig.json packages/actions packages/contract
-            packages/discovery packages/domain packages/github packages/host packages/kernel packages/publication
-            src/tooling/actions src/tooling/runtime.ts
-        run: |
-          head=$(gh api "repos/${GITHUB_REPOSITORY}/branches/${GITHUB_REF_NAME}" --jq .commit.sha)
-          changed=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...${head}" --paginate --jq '.files[].filename')
-          while IFS= read -r file; do
-            for path in ${PUBLISH_CODE}; do
-              if [[ "${file}" == "${path}" || "${file}" == "${path}/"* ]]; then
-                echo "Superseded: \`${file}\` changed at \`${head}\`." >> "${GITHUB_STEP_SUMMARY}"
-                exit 0
-              fi
-            done
-          done <<< "${changed}"
-          echo "::error::Authentication failed although the publish code at ${GITHUB_SHA} matches ${GITHUB_REF_NAME}"
-          exit 1
-      - name: Checkout source
-        if: steps.bot.outcome == 'success'
-        uses: actions/checkout@v7
-        with: { ref: "${{ github.sha }}", fetch-depth: 0, token: "${{ steps.bot.outputs.token }}" }
-      - if: steps.bot.outcome == 'success'
-        uses: kjanat/mise-action@v6
-      - if: steps.bot.outcome == 'success'
-        run: runner i -f
-      - name: Publish distribution commit
-        id: publish
-        if: steps.bot.outcome == 'success'
-        env:
-          "${{ insert }}": ${{ fromJSON(steps.bot.outputs.git-identity || '{}') }}
+          ACTIONS_ARCHIVE: ${{ runner.temp }}/actions.json
         run: bun src/tooling/actions/distribute.ts
-      - name: Tag Actions release
-        if: steps.bot.outcome == 'success'
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: actions-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/actions.json
+          if-no-files-found: error
+          retention-days: 1
+      - name: Publish Actions branch and tags
         env:
-          DISTRIBUTION_COMMIT: ${{ steps.publish.outputs.commit }}
-          "${{ insert }}": ${{ fromJSON(steps.bot.outputs.git-identity || '{}') }}
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
         run: bun src/tooling/actions/release.ts

@@ -53,7 +53,7 @@ export function observedDistribution(
 		const publicationRefs: RefState[] = [];
 		for (const name of names) {
 			const required = refs.find(candidate => candidate.name === name);
-			if (!required || required.commit !== ref.commit) return undefined;
+			if (!required || required.commit !== ref.commit || required.oid === required.commit) return undefined;
 			publicationRefs.push(required);
 		}
 		const token = yield* gateway.token(execution.repository, execution.repositoryId, {
@@ -167,7 +167,7 @@ export function observedDistribution(
 			{ ...restRepository(execution.repository), commit_sha: ancestry.sha },
 		);
 		if (
-			verified.tree.sha !== source.tree.sha || verified.parents.length !== 2
+			verified.verification.verified !== true || verified.tree.sha !== source.tree.sha || verified.parents.length !== 2
 			|| verified.parents[0]?.sha !== sourceSha || verified.parents[1]?.sha !== ref.commit
 		) return undefined;
 		return {
@@ -178,8 +178,8 @@ export function observedDistribution(
 				name: ref.name,
 				expected: ref.oid,
 				commit: ref.commit,
-				annotated: ref.oid !== ref.commit,
-				signed: false,
+				annotated: true,
+				signed: true,
 			})),
 			distribution: {
 				sourceSha,

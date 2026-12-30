@@ -73,39 +73,32 @@ other Action runtimes into `actions/runtime/generate-winget.ts`.
 
 ## Publish the Action
 
-The **Publish Actions** workflow runs on every push to `master` and can also
-be dispatched manually. It verifies the source commit and bundles the Action
-runtimes. When the resulting `actions/` tree differs from the previous
-distribution commit, it publishes the source snapshot with the bundles to the
-`actions` branch. An unchanged `actions/` tree publishes no new commit. Other
-Actions and their shared runtime keep their paths.
+The **Verify and publish Actions** workflow runs on pushes to `master`
+and on manual dispatch. The publish job bundles the runtimes, uploads
+`actions.json` and sends the artifact receipt to Beepboop using OIDC.
+The Worker reads the Action manifests from the approved source commit and
+rewrites local composite action references for the published tree.
 
-Publication runs one at a time, and a newer push replaces the run waiting for
-its turn. Beepboop issues the publication token to a run whose revision is
-behind `master` when the publish workflow, the local actions and reusable
-workflows it uses, and the code the publish job runs or bundles are identical,
-with the same file modes, at the head of `master`. That code is listed in
-`actionsPublicationSourcePaths` in
-`packages/domain/src/beepboop-repository-layout.ts`. A run whose token
-request fails ends as superseded when `.github/` or that code changed after its
-revision, and fails otherwise.
+Publication runs one at a time. If `master` has advanced, Beepboop checks
+that the source is still an ancestor and that the workflow, its local actions,
+reusable workflows and build inputs still match the current revision, including
+file modes. See `actionsPublicationSourcePaths` in
+`packages/domain/src/beepboop-repository-layout.ts` for the build inputs.
 
-A push whose head commit message contains `Actions-Release: skip` publishes
-and tags nothing. The next push without it publishes the complete snapshot,
-including the skipped changes.
+A push whose head commit message contains `Actions-Release: skip` skips
+publication. The next eligible run includes all skipped changes.
+An unchanged `actions/` tree needs no new release.
 
-The workflow then tags the distribution commit. It compares each
-`actions/*/action.yml` with the previous release. A removed action, input or
-output, or a newly required input, is a major release. An added action, input
-or output is a minor release. Anything else is a patch release. It creates the
-annotated tag `vX.Y.Z` and moves `vX` and `vX.Y` to the same commit.
+The Worker compares each published action's inputs and outputs with the
+previous release. Removing an action, input or output, or making a new or
+optional input required, triggers a major release. An added action, optional
+input or output triggers a minor release. Other changes trigger a patch release.
 
-Publication preserves the previous distribution commit as a parent and uses a
-normal fast-forward push. It rejects an older source revision and concurrent
-branch changes. When the `actions/` tree matches the previous distribution
-commit, the workflow reuses that commit and tags it only if the latest release
-tag points elsewhere. Repository branch rules apply to `actions`; the
-workflow does not force-push the branch or create GitHub releases.
+The Worker signs the distribution commit with the source and previous
+distribution as parents. It advances the `actions` branch, creates the signed
+`vX.Y.Z` tag and moves the lightweight `vX` and `vX.Y` aliases in one atomic
+GitHub update. A branch conflict or rejected tag stops the entire update.
+The workflow creates no GitHub release.
 
 The generator performs no network requests and uses the checksums supplied by
 the calling release workflow.

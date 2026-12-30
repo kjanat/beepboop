@@ -24,6 +24,7 @@ import {
 	isBranchRun,
 	isRoutinePush,
 	missingOnRegistry,
+	needsRefReceipt,
 	requiredExecutionPublicationIds,
 } from '@/release/domain/execution/execution.ts';
 import { listOrder, orderAttempts } from '@/release/domain/execution/order.ts';
@@ -242,7 +243,7 @@ function completedLater(run: Execution, completed: readonly CompletedRelease[]) 
 export function publicationsCoveredBy(run: Execution, verified: readonly Publication[]): boolean {
 	const covers = (id: string, version: string | undefined) =>
 		verified.some(entry => matchesPublication(id, entry) && (version === undefined || entry.version === version));
-	if (run.workflow?.refs && !covers(`refs:${run.operation}`, run.version)) return false;
+	if (needsRefReceipt(run) && !covers(`refs:${run.operation}`, run.version)) return false;
 	if (!run.version && run.trigger.kind === 'observed') {
 		for (const { id, version } of run.manifestTargets ?? []) {
 			if (!run.publications.some(p => matchesPublication(id, p) && p.version === version) && !covers(id, version)) {

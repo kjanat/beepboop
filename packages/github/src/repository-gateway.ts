@@ -27,7 +27,7 @@ import { contains, defaultRevision, repositoryId } from '@/github/repositories.t
 import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
 import { repositorySchema } from '@/github/resources.ts';
 import type { TagRequest } from '@/github/tags.ts';
-import { createTag, peelTag, tagRefs } from '@/github/tags.ts';
+import { peelTag, prepareTag, tagRefs, verifyTag } from '@/github/tags.ts';
 import { prepareThinPack } from '@/github/thin-pack.ts';
 import type { GitHubAuth, GitHubRead } from '@/github/transport.ts';
 import {
@@ -40,6 +40,8 @@ import {
 	restRepository,
 	scanBlob,
 } from '@/github/transport.ts';
+import type { RefUpdate } from '@/github/update-refs.ts';
+import { updateRefs } from '@/github/update-refs.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -213,9 +215,27 @@ export class RepositoryGateway {
 			return source === null ? undefined : { repositoryId: repository.id, source };
 		});
 	}
-	createTag(name: string, id: number, tag: TagRequest): Effect.Effect<void, DomainError> {
+	prepareTag(name: string, id: number, tag: TagRequest): Effect.Effect<void, DomainError> {
 		return this.token(name, id, { contents: 'write', workflows: 'write' }).pipe(
-			Effect.flatMap(token => createTag(this, name, token, tag)),
+			Effect.flatMap(token => prepareTag(this, name, token, tag)),
+		);
+	}
+	verifyTag(
+		name: string,
+		id: number,
+		oid: string,
+		tag: string,
+		commit: string,
+		signed: boolean,
+	): Effect.Effect<void, DomainError> {
+		return this.token(name, id, { contents: 'read' }).pipe(
+			Effect.flatMap(token => verifyTag(this, name, token, oid, tag, commit, signed)),
+		);
+	}
+	updateRefs(name: string, id: number, updates: readonly RefUpdate[]): Effect.Effect<void, DomainError> {
+		if (!updates.length) return Effect.void;
+		return this.token(name, id, { contents: 'write', workflows: 'write' }).pipe(
+			Effect.flatMap(token => updateRefs(this, name, id, token, updates)),
 		);
 	}
 	tagRefs(name: string, id: number): Effect.Effect<RefState[], DomainError> {

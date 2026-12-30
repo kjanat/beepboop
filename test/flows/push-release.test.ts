@@ -181,22 +181,9 @@ async function pushRefs(identity: FakeWorkflowRunIdentity, executionId: string, 
 		if (change.object === undefined) continue;
 		const ref = `tags/${change.name}`;
 		const oid = objectId(change.object);
-		expect(repository.refs.get(ref) ?? null).toBe(change.expected);
-		if (change.expected !== null && !change.replaces) {
-			expect(oid).toBe(change.expected);
-			expect(repository.tagObjects.get(oid)).toMatchObject({
-				commit: change.commit,
-				verified: true,
-				raw: change.object,
-			});
-		} else {
-			world.github.recordTag(repository, change.name, oid, change.commit, true);
-			const tag = repository.tagObjects.get(oid);
-			if (!tag) throw new Error('Expected the published tag object');
-			tag.raw = change.object;
-		}
+		expect(repository.refs.get(ref)).toBe(oid);
+		expect(repository.tagObjects.get(oid)).toMatchObject({ commit: change.commit, raw: change.object });
 	}
-	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: executionId });
 	return changes;
 }
 
@@ -406,7 +393,11 @@ test('a cached takeover plan is checked again before the tag moves', async () =>
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'release.yml');
 	await begin(world, identity, second.id, 'main', 'release');
-	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: second.id });
+	repository.protectedBranches.add('tags/v1.0.0');
+	await expect(runAction(world, 'refs-plan', identity, { EXECUTION_ID: second.id })).rejects.toThrow(
+		'Protected branch',
+	);
+	repository.protectedBranches.delete('tags/v1.0.0');
 	world.npm.publish('widget', '1.0.0');
 	await expect(runAction(world, 'refs-plan', identity, { EXECUTION_ID: second.id })).rejects.toThrow(
 		'v1.0.0 can no longer move: a release of 1.0.0 published or runs',
@@ -812,9 +803,13 @@ test('a redispatch after a build failure uses the fixed workflow to tag the orig
 	if (!frozen?.object) throw new Error('Expected the frozen signed version tag');
 	const oid = objectId(frozen.object);
 	expect(frozen.expected).toBeNull();
-	expect(changes).toEqual([{ name: 'v1.0.0', expected: oid, commit: merged.sha, object: frozen.object }]);
+	expect(changes).toEqual([{ name: 'v1.0.0', expected: null, commit: merged.sha, object: frozen.object }]);
 	expect(repository.refs.get('tags/v1.0.0')).toBe(oid);
-	expect(repository.tagObjects.get(oid)).toMatchObject({ commit: merged.sha, verified: true, raw: frozen.object });
+	expect(repository.tagObjects.get(oid)).toMatchObject({
+		commit: merged.sha,
+		verified: frozen.signed,
+		raw: frozen.object,
+	});
 }, 60_000);
 
 for (const publication of ['npm package', 'GitHub release']) {
@@ -910,7 +905,6 @@ test('a redispatch releases the tagged commit with the workflow of the moved bra
 	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: releaseExecution.id });
 	const changes = decodeSync(refPlan, JSON.parse(planned.outputs.result ?? '')).changes;
 	expect(changes.map(change => [change.name, change.commit])).toEqual([['v1.0.0', merged.sha]]);
-	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: releaseExecution.id });
 	world.npm.publish('widget', '1.0.0');
 	await runAction(world, 'report', identity, {
 		EXECUTION_ID: releaseExecution.id,
@@ -955,7 +949,6 @@ test('executions recover --action redispatch follows the release of the current 
 			const identity = runIdentity(repository, current, 'release.yml');
 			await begin(world, identity, releaseExecution.id, 'main', 'release');
 			await runAction(world, 'refs-plan', identity, { EXECUTION_ID: releaseExecution.id });
-			await runAction(world, 'refs-complete', identity, { EXECUTION_ID: releaseExecution.id });
 			world.npm.publish('widget', '1.0.0');
 			await runAction(world, 'report', identity, {
 				EXECUTION_ID: releaseExecution.id,

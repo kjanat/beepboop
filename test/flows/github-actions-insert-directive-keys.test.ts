@@ -1,9 +1,7 @@
 import { expect, test } from 'bun:test';
-import { rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { testActionRef } from '@root/test/support/action-refs.ts';
-import { commitAll, materialize } from '@root/test/support/actions.ts';
 import { Effect, Exit, Result } from 'effect';
+import { actionManifest, bump } from '@/automation/actions-manifest.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { workflowDiscoverer } from '@/discovery/domain/managers/workflow.ts';
 import { actionBindings, workflowDocuments } from '@/discovery/domain/release-graph/calls.ts';
@@ -21,7 +19,6 @@ import { describeEdits } from '@/setup/changes.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { renderWorkflow } from '@/setup/workflows/actions.ts';
 import { integrateReleaseWorkflow, integrateWorkflow, workflowActions } from '@/setup/workflows/integrate.ts';
-import { releaseLevel } from '@/tooling/actions/release.ts';
 
 const repeatedInsertDirectiveKeys = [
 	'          ${{ insert }}: ${{ fromJSON(vars.first_environment) }}',
@@ -113,20 +110,18 @@ env:
 `))).toBe(true);
 });
 
-test('releaseLevel reads action manifests with repeated insert directive keys and refuses duplicated inputs', async () => {
-	const { dir, sha: before } = materialize({ 'actions/triage/action.yml': triageActionWithoutInsertDirectiveKeys });
-	try {
-		writeFileSync(join(dir, 'actions/triage/action.yml'), triageActionWithRepeatedInsertDirectiveKeys);
-		const withInsertDirectiveKeys = commitAll(dir, 'Pass inputs through insert directives');
-		expect(await Effect.runPromise(releaseLevel(dir, before, withInsertDirectiveKeys))).toBe('patch');
-
-		writeFileSync(join(dir, 'actions/triage/action.yml'), triageActionWithDuplicatedInput);
-		const withDuplicatedInput = commitAll(dir, 'Duplicate an input');
-		const refused = await Effect.runPromiseExit(releaseLevel(dir, withInsertDirectiveKeys, withDuplicatedInput));
-		expect(Exit.isFailure(refused) && String(refused.cause)).toContain('Map keys must be unique');
-	} finally {
-		rmSync(dir, { recursive: true, force: true });
-	}
+test('the Actions version comparison accepts repeated insert keys and refuses duplicated inputs', async () => {
+	const path = 'actions/triage/action.yml';
+	const contracts = async (text: string) =>
+		new Map([[path, (await Effect.runPromise(actionManifest(path, text))).contract]]);
+	expect(
+		bump(
+			await contracts(triageActionWithoutInsertDirectiveKeys),
+			await contracts(triageActionWithRepeatedInsertDirectiveKeys),
+		),
+	).toBe('patch');
+	const refused = await Effect.runPromiseExit(actionManifest(path, triageActionWithDuplicatedInput));
+	expect(Exit.isFailure(refused) && String(refused.cause)).toContain('Map keys must be unique');
 });
 
 test('workflow analysis reads workflows with repeated insert directive keys', () => {

@@ -1,4 +1,3 @@
-import { beepboopActionReference } from '@/discovery/domain/workflow-analysis/beepboop-action.ts';
 import {
 	beginJobId,
 	begunSource,
@@ -202,7 +201,7 @@ export function releaseSteps(
 ): Record<string, unknown>[] {
 	return [
 		...assetSteps(actionRef, id),
-		...refSteps(id, action),
+		refStep(action),
 		{ uses: action('publish-release'), with: { 'execution-id': expression(`steps.${id}.outputs.execution-id`) } },
 	];
 }
@@ -252,25 +251,6 @@ export function assetSteps(actionRef: ActionRef, id: string): Record<string, unk
 	];
 }
 
-/** Tags pushed with `github.token` start no workflows, so the push uses the App installation token. */
-export function refSteps(id: string, action: (name: string) => string): Record<string, unknown>[] {
-	const token = action('token');
-	return [
-		{
-			id: 'beepboop_token',
-			uses: token,
-			with: { 'execution-id': expression(`steps.${id}.outputs.execution-id`), 'permission-contents': 'write' },
-		},
-		{
-			id: 'beepboop_refs',
-			uses: action('publish-refs'),
-			env: gitIdentity('beepboop_token', token),
-			with: { token: expression('steps.beepboop_token.outputs.token') },
-		},
-	];
-}
-export function gitIdentity(tokenStep: string, tokenAction: unknown): Record<string, string> {
-	const outputs = `steps.${tokenStep}.outputs`;
-	const legacy = tokenAction === beepboopActionReference('token', undefined) ? '' : ` || ${outputs}.gitId`;
-	return { [expression('insert')]: expression(`fromJSON(${outputs}.git-identity${legacy} || '{}')`) };
+export function refStep(action: (name: string) => string): Record<string, unknown> {
+	return { id: 'beepboop_refs', uses: action('publish-refs') };
 }

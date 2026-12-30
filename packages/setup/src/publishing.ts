@@ -7,6 +7,7 @@ import type { CredentialPolicy } from '@/domain/credential-policy.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
+import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
@@ -16,6 +17,26 @@ import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { cargoManager } from '@/publication/registries/cargo.ts';
 import { trustedPublisher } from '@/publication/setup/crates.ts';
+
+// Check both artifact support and the retired token requirement. Some runner-side
+// versions already supported artifact receipts.
+export function supportsRefPlan(request: Fetcher, revision: string) {
+	const url = `https://raw.githubusercontent.com/kjanat/beepboop/${
+		encodeURIComponent(revision)
+	}/actions/publish-refs/action.yml`;
+	return Effect.tryPromise({
+		try: async signal => {
+			const response = await request(url, { signal });
+			if (!response.ok) return false;
+			const metadata = githubActionsYaml(await response.text());
+			if (Result.isFailure(metadata)) return false;
+			const inputs = object(metadata.success.inputs);
+			const required = object(inputs.token).required;
+			return !!inputs['artifact-id'] && !!inputs['artifact-digest'] && required !== true && required !== 'true';
+		},
+		catch: () => precondition(`Could not read publish-refs@${revision}.`),
+	}).pipe(Effect.orElseSucceed(() => false));
+}
 
 export interface PublishingAccess {
 	request: Fetcher;

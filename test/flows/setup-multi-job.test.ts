@@ -326,6 +326,76 @@ function integrated(
 	return result;
 }
 
+test.each(['artifact-id: 123', 'artifact-id: 123, artifact-digest: digest, files: "[]"'])(
+	'setup blocks incomplete or mixed publish-refs receipts %s',
+	receipt => {
+		const source = `${base}      - uses: kjanat/beepboop/actions/publish-refs@v1
+        with: { ${receipt} }
+`;
+		expect(integrated(source).blockers.join(' ')).toContain(
+			'pass artifact-id and artifact-digest together without files',
+		);
+	},
+);
+
+test.each([true, false])('setup migrates a multi-job tag step (shared issuer %s)', shared => {
+	const source = `\
+${base}      - id: issuer
+        uses: kjanat/beepboop/actions/token@v1
+      - uses: kjanat/beepboop/actions/publish-refs@v1
+        env:
+          "\${{ insert }}": \${{ fromJSON(steps.issuer.outputs.git-identity || '{}') }}
+          COLOR: always
+        with:
+          token: \${{ steps.issuer.outputs.token }}
+          service: https://example.com
+          artifact-id: \${{ steps.upload.outputs.artifact-id }}
+          artifact-digest: \${{ steps.upload.outputs.artifact-digest }}
+${shared ? '      - run: echo ok\n        env: { GH_TOKEN: "${{ steps.issuer.outputs.token }}" }\n' : ''}`;
+	const result = integration(source, { files: ['dist/index.js'] });
+	expect(result.blockers).toEqual([]);
+	expect(result.content.includes('actions/token@v1')).toBe(shared);
+	expect(result.content).not.toContain('git-identity');
+	expect(result.content).not.toContain(' token:');
+	expect(result.content).toContain('COLOR: always');
+	expect(result.content).toContain('service: https://example.com');
+	expect(result.content).toContain('artifact-digest:');
+	expect(result.content).not.toContain('files:');
+	expect(integrated(result.content, { files: ['dist/index.js'] }).blockers).toEqual([]);
+});
+
+test.each([true, false])(
+	'setup checks server-side ref support at an existing commit pin (supported %s)',
+	async supported => {
+		const pin = 'b'.repeat(40);
+		const repository = refsRepository(workflow.replace(
+			'publish-refs@v1',
+			`publish-refs@${pin}
+        with:
+          token: \${{ secrets.OLD_TOKEN }}`,
+		));
+		const metadata = readFileSync(
+			join(import.meta.dir, '../../packages/actions/actions/publish-refs/action.yml'),
+			'utf8',
+		);
+		world.network.serve('raw.githubusercontent.com', request => {
+			expect(new URL(request.url).pathname).toBe(`/kjanat/beepboop/${pin}/actions/publish-refs/action.yml`);
+			return new Response(supported ? metadata : 'inputs: { token: { required: true } }');
+		});
+		const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name, choices());
+		if (!supported) {
+			expect(plan.blockers.join(' ')).toContain(
+				`Cannot verify server-side ref publication for kjanat/beepboop/actions/publish-refs@${pin}`,
+			);
+			return;
+		}
+		expect(plan.blockers).toEqual([]);
+		const content = plan.edits.find(edit => edit.path.endsWith('publish.yml'))?.after ?? '';
+		expect(content).toContain(`actions/publish-refs@${pin}`);
+		expect(content).not.toContain('OLD_TOKEN');
+	},
+);
+
 const tooling = [
 	`\
       - uses: kjanat/beepboop/actions/token@v1

@@ -46,6 +46,7 @@ class TokenGateway extends RepositoryGateway {
 
 function fixture(options: {
 	stale?: boolean;
+	correction?: boolean;
 	race?: boolean;
 	unverified?: 'distribution' | 'ancestry';
 	wrongTree?: boolean;
@@ -75,6 +76,10 @@ function fixture(options: {
 					default_branch: 'master',
 					private: false,
 				});
+			}
+			if (path.endsWith('/git/ref/heads/correction')) {
+				if (!options.race || ++headReads === 1) return new Response(null, { status: 404 });
+				return Response.json({ object: { type: 'commit', sha: sourceSha } });
 			}
 			if (path.endsWith('/git/ref/heads/master')) {
 				headReads++;
@@ -145,6 +150,7 @@ ${options.sourceBytes?.slice(4)}
 				return yield* createDistribution(gateway, {
 					repository,
 					repositoryId: 1,
+					sourceBranch: options.correction ? 'correction' : undefined,
 					sourceSha,
 					version: '1.2.3',
 					paths,
@@ -339,3 +345,12 @@ for (const options of [{ wrongTree: true }, { wrongParents: true }]) {
 		expect(Result.isFailure(result) && result.failure.message).toContain('differs from the signed tree or parents');
 	});
 }
+
+test('a deleted correction branch stays absent until publication and cannot reappear during preparation', async () => {
+	const scenario = fixture({ correction: true });
+	const result = await scenario.run();
+	expect(Result.getOrThrow(result)).toMatchObject({ branch: 'correction', expected: null });
+	expect(scenario.calls.some(call => call.method !== 'GET' && call.path.includes('/git/refs'))).toBe(false);
+	const race = await fixture({ correction: true, race: true }).run();
+	expect(Result.isFailure(race) && race.failure.message).toContain('Branch correction changed');
+});

@@ -148,7 +148,7 @@ export function begin(
 }
 
 export function runRuntime(
-	entry: 'prepare' | 'pull-request' | 'refs',
+	entry: 'prepare' | 'pull-request',
 	env: Record<string, string>,
 ): Promise<string> {
 	return withRuntime('beepboop-runtime-', async (directory, runtime) => {

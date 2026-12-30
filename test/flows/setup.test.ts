@@ -739,7 +739,6 @@ test('a release workflow builds each binary in a platform matrix and releases th
 		'actions/attest@v4',
 		'actions/attest@v4',
 		'beepboop_binaries',
-		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
 		'kjanat/beepboop/actions/publish-release@v1',
 		'kjanat/beepboop/actions/report@v1',
@@ -964,7 +963,6 @@ test('binary builds join an existing publication workflow and stay stable on a r
 		'actions/attest@v4',
 		'actions/attest@v4',
 		'beepboop_binaries',
-		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
 		'kjanat/beepboop/actions/publish-release@v1',
 		'kjanat/beepboop/actions/report@actions',
@@ -1690,19 +1688,31 @@ test.each(
 	const choices = credentialChoices('release.yml', ledgerCommand);
 	const release = defined(choices.streams[0]?.release);
 	const publish = (plan: SetupPlan) => {
-		expect(plan.blockers).toEqual([]);
 		const source = defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after;
 		const steps = decodeSync(binaryWorkflowSchema, parse(source)).jobs.publish?.steps;
 		return defined(steps?.find(step => step.id === 'beepboop_publish'));
 	};
+	const legacy = `kjanat/beepboop/actions/publish-refs@${revision}`;
+	world.network.serve('raw.githubusercontent.com', request => {
+		expect(new URL(request.url).pathname).toBe(`/kjanat/beepboop/${revision}/actions/publish-refs/action.yml`);
+		return new Response('inputs: { artifact-id: {}, artifact-digest: {}, token: { required: true } }');
+	});
 	const generated = await previewSetup(api, repository.name, { ...choices, actionsRevision: revision });
+	expect(generated.blockers).toEqual([
+		expect.stringContaining(`Cannot verify server-side ref publication for ${legacy}`),
+	]);
 	const uses = `kjanat/beepboop/actions/publish@${revision}`;
 	expect(publish(generated)).toMatchObject({ uses, with: { [input]: JSON.stringify(release.credentials) } });
 
-	const files = Object.fromEntries(generated.edits.map(edit => [edit.path, edit.after]));
-	world.github.push(repository, files, 'Merge setup');
+	// Update only publish-refs. The separate publish action still uses the selected revision's inputs.
+	const files = Object.fromEntries(
+		generated.edits.map(edit => [edit.path, edit.after.replaceAll(legacy, 'kjanat/beepboop/actions/publish-refs@v1')]),
+	);
+	world.github.push(repository, files, 'Upgrade the ref publisher');
 	release.credentials = { NODE_AUTH_TOKEN: 'new-token' };
-	const edited = publish(await previewSetup(api, repository.name, choices));
+	const updated = await previewSetup(api, repository.name, choices);
+	expect(updated.blockers).toEqual([]);
+	const edited = publish(updated);
 	expect(edited).toMatchObject({ uses, with: { [input]: JSON.stringify(release.credentials) } });
 	expect(edited.with).not.toHaveProperty(input === 'credentials' ? 'credential-env' : 'credentials');
 });
@@ -1783,7 +1793,7 @@ test('setup refuses credentials that no setup command receives', async () => {
 	);
 });
 
-test('a tag prefix makes the publication workflow push its version tag with the App token', async () => {
+test('a tag prefix requests server-side version publication without a runner token', async () => {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());
 	const choices = credentialChoices('release-widget.yml', 'npm publish');
@@ -1795,20 +1805,15 @@ test('a tag prefix makes the publication workflow push its version tag with the 
 	expect(plan.blockers).toEqual([]);
 	const after = plan.edits.find(edit => edit.path === '.github/workflows/release-widget.yml')?.after ?? '';
 	const steps = decodeSync(binaryWorkflowSchema, parse(after)).jobs.publish?.steps ?? [];
-	expect(steps.slice(-5).map(step => step.uses ?? step.id)).toEqual([
+	expect(steps.slice(-4).map(step => step.uses ?? step.id)).toEqual([
 		'beepboop_publish',
-		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
 		'kjanat/beepboop/actions/publish-release@v1',
 		'kjanat/beepboop/actions/report@v1',
 	]);
 	expect(steps.at(-2)?.with).toEqual({ 'execution-id': '${{ steps.beepboop.outputs.execution-id }}' });
-	expect(steps.at(-4)).toEqual({
-		id: 'beepboop_token',
-		uses: 'kjanat/beepboop/actions/token@v1',
-		with: { 'execution-id': '${{ steps.beepboop.outputs.execution-id }}', 'permission-contents': 'write' },
-	});
-	expect(steps.at(-3)?.with).toEqual({ token: '${{ steps.beepboop_token.outputs.token }}' });
+	expect(steps.at(-3)?.with).toBeUndefined();
+	expect(after).not.toContain('beepboop_token');
 	const configuration = decodeSync(
 		mutableStruct({
 			streams: mutableRecord(
@@ -1838,8 +1843,7 @@ test('a tag prefix adds ref publication before the report of an existing workflo
 	const plan = await Effect.runPromise(parseSetupPlan(preview.body));
 	const after = plan.edits.find(edit => edit.path === '.github/workflows/publish.yml')?.after ?? '';
 	const steps = decodeSync(binaryWorkflowSchema, parse(after)).jobs.publish?.steps ?? [];
-	expect(steps.slice(-3).map(step => step.uses)).toEqual([
-		'kjanat/beepboop/actions/token@v1',
+	expect(steps.slice(-2).map(step => step.uses)).toEqual([
 		'kjanat/beepboop/actions/publish-refs@v1',
 		'kjanat/beepboop/actions/report@actions',
 	]);
@@ -1895,7 +1899,7 @@ go 1.26
 		outcome:
 			"${{ case(steps.beepboop_refs.outcome == 'success', 'succeeded', steps.beepboop_refs.outcome == 'failure', 'failed', job.status == 'cancelled', 'cancelled', 'failed') }}",
 	}]);
-	expect(steps.map(step => step.id).filter(Boolean)).toEqual(['beepboop', 'beepboop_token', 'beepboop_refs']);
+	expect(steps.map(step => step.id).filter(Boolean)).toEqual(['beepboop', 'beepboop_refs']);
 });
 
 test('setup refuses a selected version file that does not exist', async () => {
@@ -2077,7 +2081,6 @@ test('setup moves OIDC out of earlier build jobs and uses major releases for new
 		'actions/attest@v4',
 		'actions/attest@v4',
 		'beepboop_binaries',
-		'kjanat/beepboop/actions/token@v1',
 		'kjanat/beepboop/actions/publish-refs@v1',
 		'kjanat/beepboop/actions/publish-release@v1',
 		'kjanat/beepboop/actions/report@v1',
@@ -3346,8 +3349,7 @@ cargo test --workspace`,
 	});
 	expect(steps.map(step => step.uses ?? step.id).filter(step => /publish-(?:refs|release)|report/.test(step ?? '')))
 		.toEqual(['kjanat/beepboop/actions/publish-refs@v1', 'kjanat/beepboop/actions/publish-release@v1']);
-	const identity = { '${{ insert }}': "${{ fromJSON(steps.beepboop_token.outputs.git-identity || '{}') }}" };
-	expect(steps.find(step => step.id === 'beepboop_refs')?.env).toEqual(identity);
+	expect(steps.find(step => step.id === 'beepboop_refs')?.env).toBeUndefined();
 	const generated = plan.edits.find(edit => edit.path === '.github/workflows/release-sql.yml')?.after ?? '';
 	const timeouts = (source: string) => {
 		const jobs = decodeSync(
@@ -3362,6 +3364,7 @@ cargo test --workspace`,
 	expect(publishMinutes(3)).toBe(210);
 	const refsEnv = ['jobs', 'publish', 'steps', steps.findIndex(step => step.id === 'beepboop_refs'), 'env'];
 	const staleIdentities = [
+		"${{ fromJSON(steps.beepboop_token.outputs.git-identity || steps.beepboop_token.outputs.gitId || '{}') }}",
 		'${{ fromjson(steps.beepboop_token.outputs.gitId) }}',
 		'${{ FrOmJsOn(steps.beepboop_token.outputs.git-identity) }}',
 		'${{ fromJSON(steps.beepboop_token.outputs.gitId) }}',
@@ -3372,6 +3375,8 @@ cargo test --workspace`,
 		const kept = parseDocument(generated);
 		if (env) {
 			kept.setIn(refsEnv, env);
+			kept.setIn([...refsEnv.slice(0, -1), 'with'], { token: '${{ steps.beepboop_token.outputs.token }}' });
+			kept.addIn(['jobs', 'publish', 'steps'], { id: 'beepboop_token', uses: 'kjanat/beepboop/actions/token@v1' });
 			kept.setIn(['jobs', 'publish', 'timeout-minutes'], 90);
 		} else {
 			kept.deleteIn(refsEnv);
@@ -3394,8 +3399,9 @@ cargo test --workspace`,
 			parse(after),
 		).jobs.publish.steps;
 		expect(repairedSteps.find(step => step.id === 'beepboop_refs')?.env).toEqual(
-			env ? { LANG: 'C', ...identity } : identity,
+			env ? { LANG: 'C' } : undefined,
 		);
+		expect(after).not.toContain('beepboop_token');
 		expect(timeouts(after)).toEqual([120, env ? 90 : 210]);
 	}
 	const without = structuredClone(choices);

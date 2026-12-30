@@ -251,7 +251,7 @@ test('large begin contexts travel through a file and the packed prepare process 
 test('publishing a GitHub release succeeds when later release and tag reads are unavailable', async () => {
 	let published = false;
 	const confirmations: string[] = [];
-	const { releaseExecutionId, refsCompletion } = await packedRelease(
+	const { releaseExecutionId } = await packedRelease(
 		world,
 		async () => {
 			world.network.serve('api.github.com', async request => {
@@ -273,7 +273,6 @@ test('publishing a GitHub release succeeds when later release and tag reads are 
 	expect(result.state).toBe('succeeded');
 	expect(published).toBe(true);
 	expect(confirmations).toEqual([]);
-	expect(refsCompletion.filter(call => /\/(?:git\/ref|git\/tags)|graphql/.test(call.url))).toEqual([]);
 }, 30_000);
 
 for (const outcome of [429, 422, 'reset', 204] as const) {

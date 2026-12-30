@@ -24,7 +24,7 @@ import { presetReferencePattern } from '@/domain/preset.ts';
 import type { Diagnostic, DiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { isDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { purl } from '@/domain/purl/index.ts';
-import { refPolicyValue } from '@/domain/refs.ts';
+import { refAlias, refPolicyValue } from '@/domain/refs.ts';
 import { supportsReleaseArchive } from '@/domain/release-archives.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import {
@@ -217,8 +217,8 @@ const refPolicyFields = {
 		Schema.withDecodingDefault(Effect.succeed('v')),
 	),
 	aliases: refined(
-		mutableArray(Schema.Literals(['major', 'minor'])),
-		aliases => new Set(aliases).size === aliases.length,
+		mutableArray(refAlias),
+		aliases => new Set(aliases.map(alias => JSON.stringify(alias))).size === aliases.length,
 		'Invalid aliases',
 	).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 };
@@ -226,6 +226,8 @@ const refPolicyInput = Schema.Union([
 	strictStruct({
 		...refPolicyFields,
 		phase: Schema.Literals(['version', 'aliases']),
+		promotionJob: Schema.optional(nonempty),
+		annotated: Schema.optional(Schema.Boolean),
 		signed: Schema.optional(Schema.Boolean),
 		immutable: Schema.optional(Schema.Boolean),
 		distribution: Schema.optional(Schema.Never),
@@ -233,6 +235,8 @@ const refPolicyInput = Schema.Union([
 	strictStruct({
 		...refPolicyFields,
 		phase: Schema.Literal('version'),
+		promotionJob: Schema.optional(Schema.Never),
+		annotated: Schema.optional(Schema.Literal(true)),
 		signed: Schema.Literal(true),
 		immutable: Schema.Literal(true),
 		distribution: strictStruct({
@@ -248,17 +252,27 @@ const refPolicyInput = Schema.Union([
 const refPolicy = mapped(
 	refPolicyInput,
 	Schema.toType(refPolicyValue),
-	({ phase, prefix, aliases, signed, immutable, distribution }) => ({
+	({ phase, prefix, aliases, annotated, signed, immutable, distribution, promotionJob }) => ({
 		phase,
 		prefix,
 		aliases,
 		signed: signed === true,
+		...(annotated === undefined ? {} : { annotated }),
+		...(promotionJob === undefined ? {} : { promotionJob }),
 		...(immutable === undefined ? {} : { immutable }),
 		...(distribution === undefined ? {} : { distribution }),
 	}),
 	(value): Decoded<typeof refPolicyInput> =>
 		value.distribution
-			? { ...value, phase: 'version', signed: true, immutable: true, distribution: value.distribution }
+			? {
+				...value,
+				phase: 'version',
+				promotionJob: undefined,
+				annotated: value.annotated === true ? true : undefined,
+				signed: true,
+				immutable: true,
+				distribution: value.distribution,
+			}
 			: { ...value, distribution: undefined },
 );
 
@@ -605,6 +619,16 @@ function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext
 					needed,
 				]);
 			}
+		}
+		if (
+			operation.refs?.promotionJob
+			&& (operation.mode !== observeMode || operation.needs?.length !== 1 || operation.needs[0] !== releaseOperation)
+		) {
+			issue(ctx, 'unknown-reference', 'A promotion job requires an observed workflow that depends only on release', [
+				...where(name),
+				'refs',
+				'promotionJob',
+			]);
 		}
 		if (operation.refs && !approved(name)) {
 			issue(ctx, 'unknown-reference', 'Ref publication must run after the release workflow', [

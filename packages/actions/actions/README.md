@@ -13,7 +13,7 @@ inputs and outputs for that action.
 | [prepare](prepare/README.md)           | Apply a version plan and submit the changes, optionally running generators in between. |
 | [publish](publish/README.md)           | Build and publish Cargo, npm and PyPI packages in dependency order.                    |
 | [report](report/README.md)             | Record publications and artifacts produced by custom steps.                            |
-| [publish-refs](publish-refs/README.md) | Push the version tag or move the configured major and minor aliases.                   |
+| [publish-refs](publish-refs/README.md) | Request publication of the version tags or configured aliases.                         |
 
 ## GitHub releases
 

@@ -319,6 +319,39 @@ runs:
 	expect(stream.workflows.aliases.refs.aliases).toEqual(['major', 'minor']);
 });
 
+test.each([{ signed: true }, { annotated: true }])(
+	'setup preserves the alias policy %j and checks unchanged alias workflow pins',
+	async policy => {
+		const source = snapshot({ 'action.yml': 'runs: {using: composite, steps: []}' });
+		const choices: SetupChoices = {
+			streams: [{
+				name: defaultStreamName,
+				packages: [],
+				mustPublish: [],
+				versionScope: 'none',
+				actionRelease: { kind: 'source' },
+			}],
+		};
+		const adopted = await preview(source, choices);
+		const files = { ...source.files, ...Object.fromEntries(adopted.edits.map(edit => [edit.path, edit.after])) };
+		const config = JSON.parse(defined(files['.github/beepboop.json']));
+		Object.assign(config.streams.main.workflows.aliases.refs, policy);
+		files['.github/beepboop.json'] = JSON.stringify(config);
+		const plan = await preview(snapshot(files), choices);
+		expect(plan.blockers).toEqual([]);
+		const next = JSON.parse(
+			plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after ?? files['.github/beepboop.json'],
+		);
+		expect(next.streams.main.workflows.aliases.refs).toEqual(config.streams.main.workflows.aliases.refs);
+		const aliasPath = '.github/workflows/action-aliases.yml';
+		const pin = 'kjanat/beepboop/actions/publish-refs@v1.17.7';
+		files[aliasPath] = defined(files[aliasPath]).replace('kjanat/beepboop/actions/publish-refs@v1', pin);
+		const pinned = await preview(snapshot(files), choices);
+		expect(pinned.edits.some(edit => edit.path === aliasPath)).toBe(false);
+		expect(pinned.blockers.join(' ')).toContain(`Cannot verify server-side ref publication for ${pin}`);
+	},
+);
+
 test('adopting action aliases blocks an unrelated aliases operation without replacing it', async () => {
 	const source = snapshot({
 		'action.yml': `\
@@ -517,10 +550,10 @@ runs:
 	const switchedRefs = switchedWorkflow.jobs.release.steps.find((step: { uses?: string }) =>
 		step.uses?.includes('/publish-refs@')
 	);
-	expect(switchedRefs.with.files).toBeUndefined();
+	expect(switchedRefs.with?.files).toBeUndefined();
 	expect(
 		Result.getOrThrow(
-			requestBody('refs-plan', { EXECUTION_ID: 'execution', DISTRIBUTION_PATHS: switchedRefs.with.files }, 0),
+			requestBody('refs-plan', { EXECUTION_ID: 'execution', DISTRIBUTION_PATHS: switchedRefs.with?.files }, 0),
 		),
 	).toEqual({ executionId: 'execution' });
 	const untouched = await preview(source, {

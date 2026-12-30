@@ -738,6 +738,17 @@ export const routes = {
 		request: mutableStruct({}),
 		response: mutableStruct({ key: Schema.NonEmptyString }),
 	}),
+	workflowPromoteRefs: route({
+		method: 'POST',
+		path: '/api/workflow/promote-refs',
+		auth: 'workflow',
+		idempotent: true,
+		request: Schema.Union([
+			mutableStruct({ kind: Schema.Literal('actions'), artifact: mutableStruct({ id, digest: text }) }),
+			mutableStruct({ kind: Schema.Literal('aliases') }),
+		]),
+		response: Schema.NullOr(refPlanSchema),
+	}),
 	workflowRefsPlan: route({
 		method: 'POST',
 		path: '/api/workflow/refs-plan',
@@ -753,17 +764,6 @@ export const routes = {
 				encoding: Schema.optional(Schema.Literal('base64')),
 				mode: Schema.optional(Schema.Literals(gitFileModes)),
 			}))),
-		}),
-		response: refPlanSchema,
-	}),
-	workflowRefsComplete: route({
-		method: 'POST',
-		path: '/api/workflow/refs-complete',
-		auth: 'workflow',
-		idempotent: true,
-		request: mutableStruct({
-			executionId: executionIdentifier,
-			versionTag: Schema.optional(mutableStruct({ name: text, oid: sha, commit: sha })),
 		}),
 		response: refPlanSchema,
 	}),

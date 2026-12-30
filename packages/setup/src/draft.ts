@@ -69,7 +69,7 @@ import {
 	workflowPublishesGitHubRelease,
 } from '@/setup/choices.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
-import { checkPublishing } from '@/setup/publishing.ts';
+import { checkPublishing, supportsRefPlan } from '@/setup/publishing.ts';
 import type {
 	ReleaseStreamAsWrittenInRepository,
 	RepositoryConfigurationDocumentAsWritten,
@@ -796,7 +796,12 @@ function drafted(
 						ref: snapshot.repository.defaultBranch,
 						needs: [releaseOperation],
 						publications: [],
-						refs: { phase: 'aliases', prefix: alias.tagPrefix, aliases: ['major', 'minor'] },
+						refs: {
+							...(ownedAlias ? aliasRefs : {}),
+							phase: 'aliases',
+							prefix: alias.tagPrefix,
+							aliases: ['major', 'minor'],
+						},
 					};
 					updated.workflows = bindings;
 					const generated = yield* render(actionRef =>
@@ -995,6 +1000,28 @@ function drafted(
 		const revision = choices.actionsRevision ?? 'v1';
 		if (re2(/^v\d+(?:\.\d+)?$/).test(revision)) actionRefs.add(beepboopActionReference('publish', revision));
 		const usedRefs = new Set(edits.flatMap(edit => isWorkflowPath(edit.path) ? workflowActionRefs(edit.after) : []));
+		const refPrefix = beepboopActionReference('publish-refs', '');
+		const selectedRefs = new Set(usedRefs);
+		for (const { release, actionRelease, name } of choices.streams) {
+			if (!release) continue;
+			const files = [release.file];
+			if (actionRelease) files.push(actionAliasesWorkflowFile(name));
+			for (const file of files) {
+				const path = workflowPath(file);
+				if (edits.some(edit => edit.path === path)) continue;
+				for (const ref of workflowActionRefs(snapshot.files[path])) selectedRefs.add(ref);
+			}
+		}
+		for (const ref of selectedRefs) {
+			if (!ref.startsWith(refPrefix)) continue;
+			const pin = ref.slice(refPrefix.length);
+			if (pin === 'v1') continue;
+			if (!baseline.publishing || !(yield* supportsRefPlan(baseline.publishing.request, pin))) {
+				blockers.push(
+					`Cannot verify server-side ref publication for ${ref}. Update the publish-refs pin to a published revision with artifact receipt support and preview again.`,
+				);
+			}
+		}
 		const moving = [...actionRefs].filter(ref => usedRefs.has(ref)).sort();
 		if (moving.length) {
 			notes.push(

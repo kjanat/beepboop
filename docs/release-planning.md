@@ -369,3 +369,57 @@ This integrates the existing workflow-dispatch contract. Repository workflows
 currently still declare `beepboop_execution_id` and use the begin/report Actions
 when their outputs require Beepboop verification; adopting Workflows does not by
 itself translate arbitrary existing workflow inputs or preparation outputs.
+
+## Version tags and moving aliases
+
+Set `refs.phase` to `version` on the release workflow. The service publishes
+the version and companion module tags together. Version tags default to
+unsigned annotated tags. Set `signed: true` to sign them or `annotated: false`
+to use lightweight tags. Distribution releases require signing and immutable
+Releases. The distribution commit becomes the target for both phases.
+
+For a separate aliases workflow, include the release and any required registry
+operations in its dependencies. Use the same version prefix in both phases.
+For example, the following `refs` policy looks up `rshellcheck-v3.0.0` for
+a release of 3.0.0. If the approved commit has `"version": "0.12.0"` in
+`tools/oracle.json`, the service signs `upstream-0.12.0` at that commit.
+
+```json
+{
+  "phase": "aliases",
+  "prefix": "rshellcheck-v",
+  "promotionJob": "Promote all stable registry aliases",
+  "aliases": [
+    {
+      "prefix": "upstream-",
+      "metadata": { "file": "tools/oracle.json", "key": "version" },
+      "kind": "signed"
+    }
+  ]
+}
+```
+
+For an observed workflow, set `mode` to `observe` and `needs` to `["release"]`
+on the workflow binding. The `promotionJob` field names the GitHub job that must
+succeed before the alias request. Use the job's display name. Run that job
+only for a full registry promotion. In a subsequent job with
+`contents: read` and `id-token: write`, register a tag push with
+`actions/begin` for the observed operation. An owner can also resume
+the full promotion by dispatching the approved workflow on the release
+tag. In both cases, send `{"kind":"aliases"}` to
+`POST /api/workflow/promote-refs` with a GitHub OIDC bearer token whose
+audience is the service origin. Fail the job on a non-success response.
+The service reads the immutable release and the job results for that run
+attempt before it moves any alias.
+
+The metadata key selects a top-level JSON field containing a stable semantic
+version. Beepboop checks that the current alias belongs to that series and
+refuses to roll back a newer release in the same series. Prereleases leave
+aliases untouched.
+
+Use `"aliases": ["major", "minor"]` for lightweight aliases such as `v3` and
+`v3.0`. Set `signed: true` or `annotated: true` on the alias policy to change
+the default. Individual entries can override the prefix and kind, for example
+`{ "series": "major", "prefix": "cli/v", "kind": "signed" }`. The supported
+kinds are `lightweight`, `annotated` and `signed`. Each signed alias has its
+own signature over its name and target.

@@ -6,8 +6,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import type { DistributionEvidence } from '@/domain/refs.ts';
 import { repositoryNamePattern } from '@/domain/repository-name.ts';
 import { semVer } from '@/domain/version.ts';
-import { GitHubRejection } from '@/github/execute.ts';
-import { readExistingGitRef, readGitRef } from '@/github/git-ref-resources.ts';
+import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { createdSchema, gitCommitSchema, repositorySchema } from '@/github/resources.ts';
 import type { Signer } from '@/github/signing.ts';
@@ -28,28 +27,6 @@ interface DistributionRequest {
 }
 
 type Gateway = Pick<RepositoryGateway, 'token' | 'endpoint' | 'file'>;
-
-export function restoreDistributionBranch(
-	gateway: Gateway,
-	repository: string,
-	branch: string,
-	commit: string,
-	token: string,
-) {
-	return gateway.endpoint(token, 'POST /repos/{owner}/{repo}/git/refs', {
-		...restRepository(repository),
-		...({ ref: `refs/heads/${branch}`, sha: commit }),
-	}).pipe(
-		Effect.flatMap(() => readExistingGitRef(gateway, repository, 'heads', branch, token)),
-		Effect.catchIf(
-			error => error instanceof GitHubRejection && error.status === 422,
-			error =>
-				readGitRef(gateway, repository, 'heads', branch, token).pipe(
-					Effect.filterOrFail(ref => ref !== undefined, () => error),
-				),
-		),
-	);
-}
 
 export function readDistributionMode(
 	gateway: Gateway,
@@ -157,6 +134,60 @@ function validateFiles(paths: readonly string[], files: readonly DistributionFil
 	});
 }
 
+export const distributionCommitSigner = Effect.fnUntraced(function*(
+	gateway: Pick<RepositoryGateway, 'endpoint'>,
+	repository: string,
+	token: string,
+	signer: Signer,
+) {
+	const identity = yield* signer.identity;
+	const user = re2(/^([^<>\r\n]+) <([^<>\s]+)>$/).exec(identity.userId);
+	const name = user?.[1], email = user?.[2];
+	if (!name || !email) return yield* precondition('The signing key needs a user ID with a name and email');
+	const clock = yield* Clock.Clock;
+	const seconds = Math.floor(clock.currentTimeMillisUnsafe() / 1000);
+	const author = { name, email, date: new Date(seconds * 1000).toISOString().replace('.000Z', 'Z') };
+	const tagger = `${identity.userId} ${seconds} +0000`;
+	return (tree: string, parents: string[], message: string) =>
+		Effect.gen(function*() {
+			const body = `${message}\n`;
+			const payload = `tree ${tree}\n${
+				parents.map(parent => `parent ${parent}\n`).join('')
+			}author ${tagger}\ncommitter ${tagger}\n\n${body}`;
+			const signature = yield* signer.sign(payload, `beepboop:${repository}`);
+			const created = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/commits', {
+				...restRepository(repository),
+				...({
+					message: body,
+					tree,
+					parents,
+					author,
+					committer: author,
+					signature,
+				}),
+			});
+			const verified = yield* readEndpoint(
+				gateway,
+				gitCommitSchema,
+				token,
+				'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
+				{ ...restRepository(repository), commit_sha: created.sha },
+			);
+			if (verified.verification.verified !== true) {
+				return yield* precondition(`GitHub did not verify distribution signature on ${created.sha}`);
+			}
+			if (
+				verified.tree.sha !== tree || verified.parents.length !== parents.length
+				|| verified.parents.some((parent, i) => parent.sha !== parents[i])
+			) {
+				return yield* precondition(
+					`Created distribution commit differs from the signed tree or parents: ${created.sha}`,
+				);
+			}
+			return created.sha;
+		});
+});
+
 export function createDistribution(
 	gateway: Gateway,
 	request: DistributionRequest,
@@ -181,23 +212,19 @@ export function createDistribution(
 		}
 		const defaultBranch = metadata.default_branch;
 		const branch = request.sourceBranch ?? defaultBranch;
-		// GitHub can delete the correction branch when the PR merges during the release.
-		if (request.sourceBranch && !(yield* readGitRef(gateway, repository, 'heads', branch, token))) {
-			yield* restoreDistributionBranch(gateway, repository, branch, sourceSha, token);
+		// A merged correction PR can lose its head branch. Recreate it only in the atomic ref update.
+		const readHead = readGitRef(gateway, repository, 'heads', branch, token);
+		const changed = () =>
+			precondition(
+				branch === defaultBranch
+					? 'Default branch changed from the reviewed distribution source'
+					: `Branch ${branch} changed from the reviewed distribution source`,
+			);
+		const initial = yield* readHead;
+		if (initial ? initial.object.type !== 'commit' || initial.object.sha !== sourceSha : branch === defaultBranch) {
+			return yield* changed();
 		}
-
-		const assertHead = readExistingGitRef(gateway, repository, 'heads', branch, token).pipe(
-			Effect.flatMap(head =>
-				head.object.type === 'commit' && head.object.sha === sourceSha
-					? Effect.void
-					: Effect.fail(precondition(
-						branch === defaultBranch
-							? 'Default branch changed from the reviewed distribution source'
-							: `Branch ${branch} changed from the reviewed distribution source`,
-					))
-			),
-		);
-		yield* assertHead;
+		const expected = initial?.object.sha ?? null;
 		const source = yield* readEndpoint(
 			gateway,
 			gitCommitSchema,
@@ -212,52 +239,7 @@ export function createDistribution(
 				return yield* precondition(`Distribution source file changed: ${file.path}`);
 			}
 		}
-		const identity = yield* signer.identity;
-		const user = re2(/^([^<>\r\n]+) <([^<>\s]+)>$/).exec(identity.userId);
-		const name = user?.[1], email = user?.[2];
-		if (!name || !email) return yield* precondition('The signing key needs a user ID with a name and email');
-		const clock = yield* Clock.Clock;
-		const seconds = Math.floor(clock.currentTimeMillisUnsafe() / 1000);
-		const author = { name, email, date: new Date(seconds * 1000).toISOString().replace('.000Z', 'Z') };
-		const tagger = `${identity.userId} ${seconds} +0000`;
-		const signedCommit = (tree: string, parents: string[], message: string) =>
-			Effect.gen(function*() {
-				const body = `${message}\n`;
-				const payload = `tree ${tree}\n${
-					parents.map(parent => `parent ${parent}\n`).join('')
-				}author ${tagger}\ncommitter ${tagger}\n\n${body}`;
-				const signature = yield* signer.sign(payload, `beepboop:${repository}`);
-				const created = yield* readEndpoint(gateway, createdSchema, token, 'POST /repos/{owner}/{repo}/git/commits', {
-					...restRepository(repository),
-					...({
-						message: body,
-						tree,
-						parents,
-						author,
-						committer: author,
-						signature,
-					}),
-				});
-				const verified = yield* readEndpoint(
-					gateway,
-					gitCommitSchema,
-					token,
-					'GET /repos/{owner}/{repo}/git/commits/{commit_sha}',
-					{ ...restRepository(repository), commit_sha: created.sha },
-				);
-				if (verified.verification.verified !== true) {
-					return yield* precondition(`GitHub did not verify distribution signature on ${created.sha}`);
-				}
-				if (
-					verified.tree.sha !== tree || verified.parents.length !== parents.length
-					|| verified.parents.some((parent, i) => parent.sha !== parents[i])
-				) {
-					return yield* precondition(
-						`Created distribution commit differs from the signed tree or parents: ${created.sha}`,
-					);
-				}
-				return created.sha;
-			});
+		const signedCommit = yield* distributionCommitSigner(gateway, repository, token, signer);
 		const entries = yield* Effect.forEach(files, file => Effect.gen(function*() {
 			const entry = { path: file.path, mode: file.mode ?? '100644', type: 'blob' as const };
 			if (file.encoding !== 'base64') return { ...entry, content: file.after };
@@ -283,7 +265,34 @@ export function createDistribution(
 			[sourceSha, commit],
 			`Record ${version} distribution ancestry`,
 		);
-		yield* assertHead;
-		return { sourceSha, commit, tree: tree.sha, ancestryCommit, branch, expected: sourceSha };
+		const current = yield* readHead;
+		if ((current?.object.sha ?? null) !== expected || (current && current.object.type !== 'commit')) {
+			return yield* changed();
+		}
+		return { sourceSha, commit, tree: tree.sha, ancestryCommit, branch, expected };
 	});
 }
+
+// A retry can outlive the original signature checks. Re-read both objects by their frozen IDs.
+export const distributionCommitsMatch = Effect.fnUntraced(function*(
+	gateway: Pick<RepositoryGateway, 'endpoint'>,
+	repository: string,
+	token: string,
+	evidence: DistributionEvidence,
+) {
+	const read = (commit_sha: string) =>
+		readEndpoint(gateway, gitCommitSchema, token, 'GET /repos/{owner}/{repo}/git/commits/{commit_sha}', {
+			...restRepository(repository),
+			commit_sha,
+		});
+	const [source, distribution, ancestry] = yield* Effect.all([
+		read(evidence.sourceSha),
+		read(evidence.commit),
+		read(evidence.ancestryCommit),
+	], { concurrency: 3 });
+	return distribution.verification.verified === true && distribution.tree.sha === evidence.tree
+		&& distribution.parents.length === 1 && distribution.parents[0]?.sha === evidence.sourceSha
+		&& ancestry.verification.verified === true && ancestry.tree.sha === source.tree.sha
+		&& ancestry.parents.length === 2 && ancestry.parents[0]?.sha === evidence.sourceSha
+		&& ancestry.parents[1]?.sha === evidence.commit;
+});

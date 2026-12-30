@@ -297,3 +297,22 @@ test('implicit release stage selection survives storage and uses reported versio
 	)
 		.toEqual({ publicationUrls: {} });
 });
+
+test('a metadata alias links the name resolved from the frozen plan', () => {
+	const refs = {
+		...policy,
+		phase: 'aliases' as const,
+		aliases: [{ prefix: 'upstream-', metadata: { file: 'tools/oracle.json', key: 'version' } }],
+	};
+	const execution = { ...run, workflow: { ...workflow, refs, publications: ['refs:release'] } };
+	expect(plannedPublicationUrls(execution)).toEqual({ publicationUrls: {} });
+	const refPlan = {
+		executionId: 'approved',
+		repository: run.repository,
+		version: '0.1.1',
+		changes: [{ name: 'upstream-0.12.0', expected: null, commit: 'a'.repeat(40), annotated: true, signed: true }],
+	};
+	expect(plannedPublicationUrls({ ...execution, refPlan }).publicationUrl).toBe(
+		'https://github.com/kjanat/git-remote-refs/tree/upstream-0.12.0',
+	);
+});

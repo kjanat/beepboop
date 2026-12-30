@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { Clock, Effect, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
+import { authorizeActionsPublication, issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
@@ -183,6 +183,7 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	service: AutomationService,
 	identity: RunIdentity,
+	purpose: 'token' | 'promotion',
 	id?: ExecutionId,
 ) {
 	const mismatch = 'Tagged release publication requires a registered run for the approved release';
@@ -209,7 +210,8 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 				&& (id === undefined || execution.id === id)
 				&& execution.repository === identity.repository && execution.runId === identity.runId
 				&& execution.runAttempt === identity.runAttempt && execution.workflowSha === identity.workflowSha
-				&& execution.sourceSha === identity.sha && publishesGithubRelease(execution)
+				&& execution.sourceSha === identity.sha
+				&& (purpose === 'token' ? publishesGithubRelease(execution) : execution.workflow?.refs?.promotionJob)
 				&& execution.workflow?.mode === 'observe'
 				&& workflowRef(identity.repository, execution.workflow.file, identity.ref) === identity.workflowRef
 				&& matchesRef(execution.workflow.ref, identity.ref)
@@ -221,6 +223,7 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	const tag = identity.ref.slice(tagRefPrefix.length);
 	const parents = (yield* Effect.forEach(execution.dependencies, read)).filter(parent =>
 		parent?.state === 'succeeded' && managedReleaseForObservedTag(execution, parent)
+		&& (purpose === 'promotion' || parent.sourceSha === identity.sha)
 		&& githubRelease(parent)?.tag === tag
 	);
 	if (parents.length !== 1) return yield* forbidden(mismatch);
@@ -293,7 +296,7 @@ export const workflowEndpoints = {
 					env.ownerId,
 					service.gateway,
 					log,
-					() => requireTaggedReleaseRun(service, identity, body.executionId),
+					() => requireTaggedReleaseRun(service, identity, 'token', body.executionId),
 				);
 			}),
 	),
@@ -374,6 +377,27 @@ export const workflowEndpoints = {
 				force: registered.started?.force === true,
 			};
 		})),
+	workflowPromoteRefs: workflow(
+		routes.workflowPromoteRefs,
+		(input, { identity, service, env }) => Effect.gen(function*() {
+			if (input.kind === 'actions') {
+				if (identity.repository !== 'kjanat/beepboop' || identity.deploymentEnvironment !== 'tag') {
+					return yield* forbidden('Expected the Beepboop Actions publication environment');
+				}
+				yield* authorizeActionsPublication(identity, env.ownerId, service.gateway);
+				return yield* service.coordinators.promote(identity, input.artifact);
+			}
+			if (
+				!identity.ref.startsWith(tagRefPrefix) || identity.reusableWorkflowSha !== null
+				|| identity.workflowSha !== identity.sha
+			) return yield* forbidden('Promotion requires the release tag workflow');
+			if (identity.event === 'push') yield* requireTaggedReleaseRun(service, identity, 'promotion');
+			else if (identity.event !== 'workflow_dispatch' || identity.actorId !== env.ownerId) {
+				return yield* forbidden('Only the owner can resume promotion');
+			}
+			return yield* service.coordinators.promote(identity);
+		}),
+	),
 	workflowRefsPlan: workflow(
 		routes.workflowRefsPlan,
 		(input, { identity, service }) =>
@@ -381,22 +405,8 @@ export const workflowEndpoints = {
 				identity.repositoryId,
 				input.executionId,
 				identity,
-				false,
 				input.files ?? [],
 				input.artifact,
-			),
-	),
-	workflowRefsComplete: workflow(
-		routes.workflowRefsComplete,
-		(input, { identity, service }) =>
-			service.coordinators.refs(
-				identity.repositoryId,
-				input.executionId,
-				identity,
-				true,
-				[],
-				undefined,
-				input.versionTag,
 			),
 	),
 	workflowPublishRelease: workflow(

@@ -283,7 +283,23 @@ jobs:
 	const followIdentity = runIdentity(repository, follow, 'aliases.yml');
 	const followId = defined(follow.inputs.beepboop_execution_id);
 	await begin(world, followIdentity, followId, 'main', configuredOperationNamed('aliases'));
-	const refs = await runAction(world, 'refs-plan', followIdentity, { EXECUTION_ID: followId });
+	const publish = () => runAction(world, 'refs-plan', followIdentity, { EXECUTION_ID: followId });
+	await expect(publish()).rejects.toThrow('Missing approved version tag');
+	expect(repository.refs.has('tags/v1')).toBe(false);
+	const approved = 'b'.repeat(40);
+	await storage.put(`execution:${release.id}`, {
+		...managed,
+		workflow: { ...defined(managed.workflow), refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } },
+		confirmedTagOid: approved,
+		refPlan: {
+			executionId: release.id,
+			repository: repository.name,
+			version,
+			changes: [{ name: `v${version}`, commit: sourceSha, expected: approved, annotated: true, signed: false }],
+		},
+	});
+	const refs = await publish();
+	expect(repository.refs.get('tags/v1')).toBe(sourceSha);
 	expect(decodeSync(refPlanSchema, JSON.parse(defined(refs.outputs.result))).changes)
 		.toMatchObject([{ name: 'v1', commit: sourceSha }]);
 	await runAction(world, 'publish-release', followIdentity, { EXECUTION_ID: followId });

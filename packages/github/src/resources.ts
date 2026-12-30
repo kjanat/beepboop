@@ -48,9 +48,11 @@ export const gitCommitMessageSchema = mutableStruct({
 	tree: mutableStruct({ sha: shaSchema }),
 	parents: mutableArray(mutableStruct({ sha: shaSchema })),
 });
-export const createdTagSchema = mutableStruct({
+export const annotatedTagSchema = mutableStruct({
+	tag: textSchema,
+	object: gitObjectSchema,
 	sha: shaSchema,
-	verification: mutableStruct({ verified: Schema.Boolean, reason: Schema.optional(Schema.String) }),
+	verification: Schema.optional(mutableStruct({ verified: Schema.Boolean, reason: Schema.optional(Schema.String) })),
 });
 const fileSize = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const treeEntry = { path: textSchema, type: textSchema, mode: textSchema, size: Schema.optional(fileSize) };

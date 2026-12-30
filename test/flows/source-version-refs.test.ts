@@ -21,7 +21,7 @@ eachWorld(created => {
 	world = created;
 });
 
-async function fixture(advance: boolean | 'diverge' = true) {
+async function fixture(advance: boolean | 'diverge' | 'diverged correction' = true) {
 	const calls: { data: string; caller: string }[] = [];
 	const signer: TagSignerBinding = {
 		identity: async () => ({ publicKey: 'test public key', userId: 'Release Bot (CI) <release@example.com>' }),
@@ -59,7 +59,10 @@ mock
 		'.github/workflows/publish.yml': publishWorkflow,
 	});
 	const initial = world.github.head(repository);
-	const source = advance === 'diverge'
+	const base = advance === 'diverged correction'
+		? world.github.push(repository, { 'README.md': 'Pre-correction' }, 'Release base').sha
+		: initial;
+	const source = typeof advance === 'string'
 		? world.github.push(repository, {
 			'README.md': `\
 # widget
@@ -114,8 +117,11 @@ Release source.
 		runId: identity.runId,
 		runAttempt: identity.runAttempt,
 		workflowSha: source,
+		...(advance === 'diverged correction'
+			? { changelogCorrection: { base, head: source, pullRequestBranch: 'release/correction' } }
+			: {}),
 	});
-	if (advance === 'diverge') repository.refs.set(`heads/${repository.defaultBranch}`, initial);
+	if (typeof advance === 'string') repository.refs.set(`heads/${repository.defaultBranch}`, initial);
 	if (advance) {
 		world.github.push(repository, {
 			'README.md': `\
@@ -129,7 +135,10 @@ New.
 		const path = new URL(request.url).pathname;
 		const isTag = request.method === 'POST' && path.endsWith('/git/tags');
 		if (isTag) tags++;
-		if (request.method === 'POST' && path.endsWith('/git/refs')) refs++;
+		if (
+			request.method === 'POST' && path.endsWith('/graphql')
+			&& (await request.clone().json() as { operationName: string }).operationName === 'UpdateRefs'
+		) refs++;
 		const response = await world.github.handle(request);
 		if (isTag && wrongOid && response.ok) {
 			const value = await response.json() as { sha: string };
@@ -141,8 +150,17 @@ New.
 		repository,
 		source,
 		calls,
-		plan: () => coordinator.refs(execution.id, identity, false),
-		complete: () => coordinator.refs(execution.id, identity, true),
+		plan: () => coordinator.refs(execution.id, identity),
+		publish: () => coordinator.publishRelease(execution.id, identity),
+		complete: async () => {
+			const run = repository.runs.find(run => run.id === identity.runId);
+			if (!run) throw new Error('Missing workflow run');
+			run.status = 'completed';
+			run.conclusion = 'success';
+			await world.workflowRun(repository, run, 'success', 'workflow_dispatch');
+			await world.wait(2000);
+			return coordinator.execution(execution.id);
+		},
 		frozen: async () => (await coordinator.execution(execution.id))?.refPlan,
 		counts: () => ({ tags, refs }),
 		wrongOid: (value: boolean) => {
@@ -161,7 +179,7 @@ test('a stale authorized source release creates precisely its frozen signed tag 
 	const oid = await Effect.runPromise(tagObjectId(change.object));
 	expect(change.expected).toBeNull();
 	expect(change.commit).toBe(scenario.source);
-	expect(plan.changes).toEqual([{ ...change, expected: oid }]);
+	expect(plan).toEqual(frozen);
 	expect(scenario.repository.refs.get('tags/v1.2.3')).toBe(oid);
 	expect(scenario.repository.tagObjects.get(oid)).toMatchObject({
 		commit: scenario.source,
@@ -174,7 +192,6 @@ test('a stale authorized source release creates precisely its frozen signed tag 
 	expect(scenario.counts()).toEqual({ tags: 1, refs: 1 });
 	expect(scenario.calls).toHaveLength(1);
 	expect(world.github.tokenPermissions).toContainEqual({ contents: 'write', workflows: 'write' });
-	expect(await scenario.complete()).toEqual(frozen);
 	expect(scenario.counts()).toEqual({ tags: 1, refs: 1 });
 });
 
@@ -200,33 +217,53 @@ test('a conflicting tag object at the same commit is not accepted or replaced on
 	await scenario.plan();
 	const other = 'e'.repeat(40);
 	world.github.recordTag(scenario.repository, 'v1.2.3', other, scenario.source, true);
-	await expect(scenario.plan()).rejects.toThrow(/differs from the frozen signed tag/);
+	await expect(scenario.plan()).rejects.toThrow(/differs from the frozen plan/);
 	expect(scenario.repository.refs.get('tags/v1.2.3')).toBe(other);
 	expect(scenario.counts()).toEqual({ tags: 1, refs: 1 });
 	expect(scenario.calls).toHaveLength(1);
 });
 
-test('a version release at the current default revision remains a runner operation', async () => {
+test('a version release at the current default revision uses the same server operation', async () => {
 	const scenario = await fixture(false);
 	const plan = await scenario.plan();
 	expect(plan.changes[0]?.object).toBeDefined();
 	expect(plan.changes[0]?.expected).toBeNull();
 	expect(await scenario.frozen()).toEqual(plan);
-	expect(scenario.counts()).toEqual({ tags: 0, refs: 0 });
-	expect(world.github.tokenPermissions).not.toContainEqual({ contents: 'write', workflows: 'write' });
+	expect(scenario.counts()).toEqual({ tags: 1, refs: 1 });
+	expect(world.github.tokenPermissions).toContainEqual({ contents: 'write', workflows: 'write' });
 });
 
-test('a source revision outside default branch ancestry is not tagged by the server', async () => {
-	const scenario = await fixture('diverge');
-	expect(world.github.head(scenario.repository)).not.toBe(scenario.source);
-	const plan = await scenario.plan();
-	expect(plan.changes[0]?.object).toBeDefined();
-	expect(plan.changes[0]?.expected).toBeNull();
-	expect(scenario.counts()).toEqual({ tags: 0, refs: 0 });
-	expect(world.github.tokenPermissions).not.toContainEqual({ contents: 'write', workflows: 'write' });
-});
+test.each(['diverge', 'diverged correction'] as const)(
+	'the server rejects a source outside default branch ancestry (%s)',
+	async mode => {
+		const scenario = await fixture(mode);
+		expect(world.github.head(scenario.repository)).not.toBe(scenario.source);
+		await expect(scenario.plan()).rejects.toThrow(/ancestry/);
+		expect(scenario.counts()).toEqual({ tags: 0, refs: 0 });
+		expect(world.github.tokenPermissions).not.toContainEqual({ contents: 'write', workflows: 'write' });
+	},
+);
 
 test('workflow token issuance still rejects workflows write permission', async () => {
 	expect(await Effect.runPromise(tokenPermissions({ workflows: 'write' }).pipe(Effect.isSuccess))).toBe(false);
 	expect(await Effect.runPromise(tokenPermissions({ contents: 'write' }).pipe(Effect.isSuccess))).toBe(true);
+});
+
+test('a same-commit unsigned object cannot satisfy signed publication or earn a receipt during reconciliation', async () => {
+	const scenario = await fixture(false);
+	world.github.recordTag(scenario.repository, 'v1.2.3', 'd'.repeat(40), scenario.source, false);
+	await expect(scenario.publish()).rejects.toThrow(/Confirm version refs/);
+	expect(scenario.repository.releases).toHaveLength(0);
+	scenario.repository.releases.push({
+		id: 1,
+		tag: 'v1.2.3',
+		target: scenario.source,
+		draft: false,
+		prerelease: false,
+		authorId: ownerId,
+		body: '',
+	});
+	const reconciled = await scenario.complete();
+	expect(reconciled?.state).not.toBe('succeeded');
+	expect(reconciled?.publications.some(p => p.id === 'refs:release' && p.outcome === 'succeeded')).toBe(false);
 });

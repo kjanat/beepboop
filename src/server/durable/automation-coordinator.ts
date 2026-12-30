@@ -9,6 +9,7 @@ import { GitHubReleases } from '@/automation/github-releases.ts';
 import { Inbox, InboxRouter } from '@/automation/inbox.ts';
 import { ManagedPreparationRunner } from '@/automation/managed-preparation-runner.ts';
 import { PreparationWriter } from '@/automation/preparation-writer.ts';
+import { promoteRefs } from '@/automation/promote-refs.ts';
 import { PublicationRecheck } from '@/automation/publication-recheck.ts';
 import { Reconciler } from '@/automation/reconciler.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
@@ -455,16 +456,17 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		const work = RunCallbacks.use(callbacks => callbacks.register(id, identity, deadline));
 		return this.run(beforeRegistrationDeadline(work, deadline), 'coordinator.register', { executionId: id }, signal);
 	}
+	promote(identity: RunIdentity, artifact?: DistributionArtifact): Promise<RefPlan | null> {
+		return this.serial(promoteRefs(identity, artifact), 'coordinator.promote', { runId: identity.runId });
+	}
 	refs(
 		id: ExecutionId,
 		identity: RunIdentity,
-		complete = false,
 		suppliedFiles: DistributionFile[] = [],
 		artifact?: DistributionArtifact,
-		versionTag?: RefState,
 	): Promise<RefPlan> {
 		return this.serial(
-			refsRequest(complete, suppliedFiles, artifact, versionTag).pipe(
+			refsRequest(suppliedFiles, artifact).pipe(
 				Effect.flatMap(request => RefPublication.use(publication => publication.refs(id, identity, request))),
 			),
 			'coordinator.refs',

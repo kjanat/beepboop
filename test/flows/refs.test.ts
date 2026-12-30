@@ -1,10 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { actionOutputs, commitAll, gitOutput, materialize, runRuntime } from '@root/test/support/actions.ts';
 import { Effect, Exit, Schema } from 'effect';
-import { publishRefs } from '@/actions/refs.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { registry } from '@/domain/package-publication.ts';
@@ -80,206 +75,6 @@ test('a release is version-tagged only when every version tag names its commit',
 	expect(versionTagged({ ...policy, phase: 'aliases' }, version, commit, tags)).toBe(false);
 });
 
-function moving() {
-	const checkout = materialize({ 'README.md': 'one\n' });
-	const origin = mkdtempSync(join(tmpdir(), 'beepboop-origin-'));
-	gitOutput(origin, ['init', '--bare', '-q']);
-	gitOutput(checkout.dir, ['tag', '-a', '-m', 'Release 1.0.0', 'v1.0.0', checkout.sha]);
-	gitOutput(checkout.dir, ['push', '-q', origin, 'refs/tags/v1.0.0']);
-	const old = gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0']);
-	writeFileSync(join(checkout.dir, 'README.md'), 'two\n');
-	const fixed = commitAll(checkout.dir, 'Fix');
-	const plan = (expected: string) => ({
-		repository: 'octo/widget',
-		executionId: 'e',
-		version: '1.0.0',
-		changes: [{ name: 'v1.0.0', expected, commit: fixed, annotated: true, signed: false, replaces: true }],
-	});
-	const dispose = () => {
-		rmSync(checkout.dir, { recursive: true, force: true });
-		rmSync(origin, { recursive: true, force: true });
-	};
-	return { checkout, origin, old, fixed, plan, dispose };
-}
-
-test('a replacing ref plan moves the version tag to the new release commit under a lease', async () => {
-	const { checkout, origin, old, fixed, plan, dispose } = moving();
-	try {
-		const output = join(checkout.dir, 'github-output');
-		gitOutput(checkout.dir, ['config', `url.${origin}.insteadOf`, 'https://github.com/octo/widget.git']);
-		await runRuntime('refs', {
-			REF_PLAN: JSON.stringify(plan(old)),
-			REF_TOKEN: 'test-token',
-			GITHUB_WORKSPACE: checkout.dir,
-			GITHUB_OUTPUT: output,
-		});
-		expect(JSON.parse(actionOutputs(output)['version-tag'] ?? 'null')).toEqual({
-			name: 'v1.0.0',
-			oid: gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0']),
-			commit: fixed,
-		});
-		expect(gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0^{commit}'])).toBe(fixed);
-		expect(gitOutput(origin, ['cat-file', '-t', 'refs/tags/v1.0.0'])).toBe('tag');
-	} finally {
-		dispose();
-	}
-});
-
-test('a rejected push reports the remote reason without exposing credentials', async () => {
-	const { checkout, origin, old, plan, dispose } = moving();
-	const token = 'example-test-token';
-	const encoded = Buffer.from(`x-access-token:${token}`).toString('base64');
-	try {
-		gitOutput(checkout.dir, ['config', `url.${origin}.insteadOf`, 'https://github.com/octo/widget.git']);
-		writeFileSync(
-			join(origin, 'hooks/pre-receive'),
-			`\
-#!/bin/sh
-printf '%s\\n' 'Release tag rejected by policy' >&2
-printf '%s\\n' 'token=${token}' 'credential=${encoded}' 'Authorization: Bearer another-secret' >&2
-exit 1
-`,
-			{ mode: 0o755 },
-		);
-		const error = await runRuntime('refs', {
-			REF_PLAN: JSON.stringify(plan(old)),
-			REF_TOKEN: token,
-			GITHUB_WORKSPACE: checkout.dir,
-			GITHUB_OUTPUT: join(checkout.dir, 'github-output'),
-			GITHUB_ACTIONS: 'true',
-		}).then(
-			() => {
-				throw new Error('Rejected push unexpectedly succeeded');
-			},
-			(error: Error) => error.message,
-		);
-		expect(error).toContain('Git push failed (exit 1)');
-		expect(error).toContain('Release tag rejected by policy');
-		expect(error).toContain('pre-receive hook declined');
-		expect(error).toContain('[REDACTED]');
-		for (const secret of [token, encoded, 'another-secret']) {
-			expect(error).not.toContain(secret);
-		}
-		expect(gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0'])).toBe(old);
-	} finally {
-		dispose();
-	}
-});
-
-test('a successful push reporting a bypass still fails with its diagnostic', async () => {
-	const { checkout, origin, old, fixed, plan, dispose } = moving();
-	try {
-		writeFileSync(
-			join(origin, 'hooks/pre-receive'),
-			`\
-#!/bin/sh
-printf '%s\\n' 'Bypassed rule violations for refs/tags/v1.0.0' >&2
-exit 0
-`,
-			{ mode: 0o755 },
-		);
-		const exit = await Effect.runPromiseExit(publishRefs(plan(old), checkout.dir, origin));
-		expect(Exit.isFailure(exit)).toBe(true);
-		expect(JSON.stringify(exit)).toContain('Bypassed rule violations for refs/tags/v1.0.0');
-		expect(gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0^{commit}'])).toBe(fixed);
-	} finally {
-		dispose();
-	}
-});
-
-test('a ref plan publishes from a job without a checkout and removes its scratch repository', async () => {
-	const { checkout, origin, fixed, dispose } = moving();
-	const workspace = mkdtempSync(join(tmpdir(), 'beepboop-workspace-'));
-	const temp = mkdtempSync(join(tmpdir(), 'beepboop-runner-temp-'));
-	const runnerTemp = process.env.RUNNER_TEMP;
-	process.env.RUNNER_TEMP = temp;
-	try {
-		gitOutput(checkout.dir, ['push', '-q', origin, `${fixed}:refs/heads/master`]);
-		const change = { name: 'v1.0.1', expected: null, commit: fixed, annotated: false, signed: false };
-		await Effect.runPromise(
-			publishRefs(
-				{ repository: 'octo/widget', executionId: 'e', version: '1.0.1', changes: [change] },
-				workspace,
-				origin,
-			),
-		);
-		expect(gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.1'])).toBe(fixed);
-		expect([readdirSync(workspace), readdirSync(temp)]).toEqual([[], []]);
-		const blocked = join(temp, 'file');
-		writeFileSync(blocked, '');
-		process.env.RUNNER_TEMP = blocked;
-		const exit = await Effect.runPromiseExit(
-			publishRefs(
-				{ repository: 'octo/widget', executionId: 'e', version: '1.0.1', changes: [{ ...change, name: 'v1.0.2' }] },
-				workspace,
-				origin,
-			),
-		);
-		expect(JSON.stringify(exit)).toContain('Could not create a repository for the release refs');
-	} finally {
-		if (runnerTemp === undefined) delete process.env.RUNNER_TEMP;
-		else process.env.RUNNER_TEMP = runnerTemp;
-		rmSync(workspace, { recursive: true, force: true });
-		rmSync(temp, { recursive: true, force: true });
-		dispose();
-	}
-});
-
-test('a job without a checkout tags with the step identity and replays its published tag object', async () => {
-	const { checkout, origin, old, fixed, plan, dispose } = moving();
-	const workspace = mkdtempSync(join(tmpdir(), 'beepboop-workspace-'));
-	const names = [
-		'GIT_CONFIG_GLOBAL',
-		'GIT_CONFIG_NOSYSTEM',
-		'GIT_CONFIG_COUNT',
-		'GIT_CONFIG_KEY_0',
-		'GIT_CONFIG_VALUE_0',
-		'GIT_COMMITTER_NAME',
-		'GIT_COMMITTER_EMAIL',
-		'GIT_COMMITTER_DATE',
-	];
-	const saved = names.map(name => [name, process.env[name]] as const);
-	Object.assign(process.env, {
-		GIT_CONFIG_GLOBAL: '/dev/null',
-		GIT_CONFIG_NOSYSTEM: '1',
-		GIT_CONFIG_COUNT: '1',
-		GIT_CONFIG_KEY_0: 'user.useConfigOnly',
-		GIT_CONFIG_VALUE_0: 'true',
-		GIT_COMMITTER_NAME: 'beepboop[bot]',
-		GIT_COMMITTER_EMAIL: 'bot@example.com',
-		GIT_COMMITTER_DATE: '1767225600 +0000',
-	});
-	try {
-		gitOutput(checkout.dir, ['push', '-q', origin, `${fixed}:refs/heads/master`]);
-		await Effect.runPromise(publishRefs(plan(old), workspace, origin));
-		const published = gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0']);
-		expect(gitOutput(origin, ['cat-file', '-p', published])).toContain(
-			'tagger beepboop[bot] <bot@example.com> 1767225600 +0000',
-		);
-		process.env.GIT_COMMITTER_DATE = '1767229200 +0000';
-		await Effect.runPromise(publishRefs(plan(old), workspace, origin));
-		expect([gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0']), readdirSync(workspace)]).toEqual([published, []]);
-	} finally {
-		for (const [name, value] of saved) {
-			if (value === undefined) delete process.env[name];
-			else process.env[name] = value;
-		}
-		rmSync(workspace, { recursive: true, force: true });
-		dispose();
-	}
-});
-
-test('a replacing ref plan leaves a tag alone that moved since the plan', async () => {
-	const { checkout, origin, old, plan, dispose } = moving();
-	try {
-		const exit = await Effect.runPromiseExit(publishRefs(plan('d'.repeat(40)), checkout.dir, origin));
-		expect(Exit.isFailure(exit)).toBe(true);
-		expect(gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0'])).toBe(old);
-	} finally {
-		dispose();
-	}
-});
-
 test('a version ref plan replaces a tag on another commit that the release reclaims', async () => {
 	const tag = { name: 'v1.1.0', oid, commit: other };
 	expect(await Effect.runPromise(planRefs({ ...policy, prefix: 'v' }, '1.1.0', commit, [tag], [], [tag]))).toEqual([
@@ -290,23 +85,7 @@ test('a version ref plan replaces a tag on another commit that the release recla
 	expect(JSON.stringify(exit)).toContain(`Version tag v1.1.0 already targets ${other.slice(0, 12)}`);
 });
 
-test('a replacing ref plan that already landed pushes again without failing its lease', async () => {
-	const { checkout, origin, old, fixed, plan, dispose } = moving();
-	try {
-		await Effect.runPromise(publishRefs(plan(old), checkout.dir, origin));
-		const moved = gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0']);
-		await Effect.runPromise(publishRefs(plan(old), checkout.dir, origin));
-		expect([
-			gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0']),
-			gitOutput(origin, ['rev-parse', 'refs/tags/v1.0.0^{commit}']),
-		])
-			.toEqual([moved, fixed]);
-	} finally {
-		dispose();
-	}
-});
-
-test('a ref call becomes a plan, a plan from an artifact or a completion, and an artifact rides alone', async () => {
+test('a ref call becomes a plan, a plan from an artifact, and an artifact rides alone', async () => {
 	const artifact = { id: 7, digest: `sha256:${'d'.repeat(64)}` };
 	const file = { path: 'dist/index.js', before: '', after: 'export {};\n' };
 	const decided = (...args: Parameters<typeof refsRequest>) =>
@@ -315,17 +94,13 @@ test('a ref call becomes a plan, a plan from an artifact or a completion, and an
 		);
 	expect(
 		await Promise.all([
-			decided(false, [file], undefined),
-			decided(false, [], artifact),
-			decided(true, [], undefined),
-			decided(true, [], artifact),
-			decided(false, [file], artifact),
+			decided([file], undefined),
+			decided([], artifact),
+			decided([file], artifact),
 		]),
 	).toEqual([
 		{ _tag: 'PlanRefs', files: [file] },
 		{ _tag: 'PlanFromArtifact', artifact },
-		{ _tag: 'CompleteRefs' },
-		'Unexpected distribution artifact',
 		'Unexpected distribution artifact',
 	]);
 });

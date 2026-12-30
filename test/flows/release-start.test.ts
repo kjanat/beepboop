@@ -1313,15 +1313,11 @@ test('force restarts the stopped release that created the latest plugin tag at i
 	const identity = runIdentity(repository, run, 'publish.yml');
 	await begin(world, identity, id, 'main', 'release');
 	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
-	const oid = 'a'.repeat(40);
-	const versionTag = { name: request.version, commit: head.sha, oid };
-	const confirm = (tag: typeof versionTag) =>
-		runAction(world, 'refs-complete', identity, { EXECUTION_ID: id, VERSION_TAG: JSON.stringify(tag) });
-	await expect(confirm({ ...versionTag, commit: 'e'.repeat(40) })).rejects.toThrow('authorized ref plan');
-	await expect(confirm({ ...versionTag, oid: head.sha })).rejects.toThrow('authorized ref plan');
-	world.github.recordTag(repository, request.version, oid, head.sha, true);
-	await confirm(versionTag);
-	await expect(confirm({ ...versionTag, oid: 'd'.repeat(40) })).rejects.toThrow('Confirmed version tag changed');
+	const oid = repository.refs.get(`tags/${request.version}`);
+	if (!oid || oid === head.sha) throw new Error('Expected the server to publish an annotated tag');
+	expect(repository.tagObjects.get(oid)?.commit).toBe(head.sha);
+	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
+	expect(repository.refs.get(`tags/${request.version}`)).toBe(oid);
 	expect((await preview()).status).toBe(422);
 	run.status = 'completed';
 	run.conclusion = 'failure';
@@ -1340,7 +1336,7 @@ test('force restarts the stopped release that created the latest plugin tag at i
 	expect((await preview()).status).toBe(422);
 	world.github.recordTag(repository, request.version, 'c'.repeat(40), next.sha, true);
 	expect((await preview()).status).toBe(422);
-	world.github.recordTag(repository, request.version, oid, head.sha, true);
+	repository.refs.set(`tags/${request.version}`, oid);
 	const resumed = decodePlan(await preview());
 	expect(resumed.sourceSha).toBe(head.sha);
 	const [draft] = repository.releases;
@@ -1359,7 +1355,6 @@ test('force restarts the stopped release that created the latest plugin tag at i
 	const retried = runIdentity(repository, retry, 'publish.yml');
 	await begin(world, retried, id, 'main', 'release');
 	await runAction(world, 'refs-plan', retried, { EXECUTION_ID: id });
-	await runAction(world, 'refs-complete', retried, { EXECUTION_ID: id, VERSION_TAG: JSON.stringify(versionTag) });
 	await runAction(world, 'publish-release', retried, { EXECUTION_ID: id });
 	retry.status = 'completed';
 	retry.conclusion = 'success';

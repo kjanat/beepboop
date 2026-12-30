@@ -207,36 +207,8 @@ export function issueWorkflowToken(
 				return yield* forbidden('Workflow run was not started by the owner or a Beepboop operation');
 			}
 		}
-		let permissions: Permissions;
-		if (body.purpose === publishActionsPurpose) {
-			if (
-				!publishEvents.has(identity.event) || identity.reusableWorkflowSha !== null
-				|| identity.workflowSha !== identity.sha
-				|| identity.workflowRef !== workflowRef(identity.repository, publishWorkflowFile, identity.ref)
-			) {
-				return yield* forbidden('Actions publication requires its own workflow on the default branch');
-			}
-			if (
-				identity.actorId !== ownerId
-				&& (identity.event !== 'push' || identity.actorId !== (yield* issuer.botIdentity).id)
-			) {
-				return yield* forbidden('Actions publication requires the owner or a Beepboop push');
-			}
-			const requested = body.permissions ?? {};
-			if (Object.keys(requested).length !== 2 || requested.contents !== 'write' || requested.workflows !== 'write') {
-				return yield* forbidden('Actions publication requires only contents:write and workflows:write');
-			}
-			const source = yield* issuer.defaultRevision(identity.repository, identity.repositoryId);
-			if (
-				source.ref !== identity.ref
-				|| (source.sha !== identity.sha && !(yield* sameDefinition(identity, source.sha, issuer)))
-			) {
-				return yield* forbidden('Actions publication requires the workflow of the current default branch revision');
-			}
-			permissions = { contents: 'write', workflows: 'write' };
-		} else {
-			permissions = yield* tokenPermissions(body.permissions);
-		}
+		if (body.purpose === publishActionsPurpose) return yield* forbidden('Use server-side Actions publication');
+		const permissions = yield* tokenPermissions(body.permissions);
 		return yield* mintWorkflowToken(
 			identity,
 			{ name: identity.repository, id: identity.repositoryId },
@@ -331,3 +303,28 @@ function mintWorkflowToken(
 		return { token, ...(bot ? { bot } : {}) };
 	});
 }
+
+export const authorizeActionsPublication = Effect.fnUntraced(
+	function*(identity: RunIdentity, ownerId: number, issuer: TokenIssuer) {
+		if (
+			!publishEvents.has(identity.event) || identity.reusableWorkflowSha !== null
+			|| identity.workflowSha !== identity.sha
+			|| identity.workflowRef !== workflowRef(identity.repository, publishWorkflowFile, identity.ref)
+		) {
+			return yield* forbidden('Actions publication requires its own workflow on the default branch');
+		}
+		if (
+			identity.actorId !== ownerId
+			&& (identity.event !== 'push' || identity.actorId !== (yield* issuer.botIdentity).id)
+		) {
+			return yield* forbidden('Actions publication requires the owner or a Beepboop push');
+		}
+		const source = yield* issuer.defaultRevision(identity.repository, identity.repositoryId);
+		if (
+			source.ref !== identity.ref
+			|| (source.sha !== identity.sha && !(yield* sameDefinition(identity, source.sha, issuer)))
+		) {
+			return yield* forbidden('Actions publication requires the workflow of the current default branch revision');
+		}
+	},
+);

@@ -32,7 +32,10 @@ export function executionTags(
 	if (policy?.phase === 'version') return { releaseTag, refTag: tag };
 	const alias = policy?.aliases[0];
 	if (alias && policy?.aliases.length === 1 && !isPrerelease(parsed.data)) {
-		return { releaseTag, refTag: policy.prefix + aliasSeries(parsed.data, alias) };
+		const entry = typeof alias === 'string' ? { series: alias } : alias;
+		if ('series' in entry) {
+			return { releaseTag, refTag: (entry.prefix ?? policy.prefix) + aliasSeries(parsed.data, entry.series) };
+		}
 	}
 	return { releaseTag };
 }

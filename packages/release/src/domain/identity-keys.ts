@@ -356,12 +356,17 @@ export function observedTagNeedsRelease(execution: Execution): boolean {
 		&& execution.workflow.needs?.includes(releaseOperation) === true;
 }
 
+/** A distribution tag starts its workflow on the built commit, while approval stays bound to its source. */
+export function releaseTagTarget(parent: Execution): string {
+	return parent.refPlan?.distribution?.commit ?? parent.sourceSha;
+}
+
 export function managedReleaseForObservedTag(execution: Execution, parent: Execution): boolean {
 	return observedTagNeedsRelease(execution) && parent.operation === releaseOperation
 		&& parent.trigger.kind !== 'observed' && parent.workflow !== undefined && parent.workflow.mode !== 'observe'
 		&& execution.version !== undefined && parent.repositoryId === execution.repositoryId
 		&& parent.repository === execution.repository
-		&& parent.stream === execution.stream && parent.sourceSha === execution.sourceSha
+		&& parent.stream === execution.stream && releaseTagTarget(parent) === execution.sourceSha
 		&& parent.version === execution.version;
 }
 

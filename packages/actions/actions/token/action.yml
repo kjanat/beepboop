@@ -67,12 +67,8 @@ inputs:
           permission-metadata: read
   permission-workflows:
     description: |-
-      Workflows permission, write, for the publish-actions purpose only
-
-      String.
-      Example on the action step:
-        with:
-          permission-workflows: write
+      Deprecated. Workflow write access is reserved for server-side publication.
+    deprecationMessage: Remove permission-workflows. Beepboop rejects workflow write requests.
   permissions:
     description: |-
       JSON object of GitHub App permissions, each read or write. Set either this input or the permission-* inputs. Defaults to contents and pull requests write for this repository, or contents read for another repository.
@@ -92,9 +88,9 @@ inputs:
       ' }}
   purpose:
     description: |-
-      Optional purpose for Actions publication or a registered tagged GitHub release
+      Optional purpose for a registered tagged GitHub release
 
-      String, publish-actions or publish-tagged-release.
+      String, publish-tagged-release.
       Example on the action step:
         with:
           purpose: publish-tagged-release

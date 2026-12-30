@@ -1096,7 +1096,6 @@ describe('Git tags of a release', () => {
 
 	test.each([
 		{ signing: 'without signing', signed: false },
-		{ signing: 'signed by the workflow', signed: true },
 		{ signing: 'signed by the signing service', signed: true },
 	])(
 		'$signing: the tag points at the approved commit, verified = $signed',
@@ -1115,11 +1114,9 @@ describe('Git tags of a release', () => {
 		timeout,
 	);
 
-	test('a tag that the workflow signs names the bot, and the plan holds no signed tag', async () => {
-		const { plan, tags } = await packedRelease(world, undefined, { key: key() });
-		expect(tags[versionTag]).toContain('tagger Beepboop <bot@example.com>');
-		expect(plan.publicKey).toBeUndefined();
-		expect(plan.changes[0]?.object).toBeUndefined();
+	test('signed tags cannot fall back to a runner signing key', async () => {
+		await expect(packedRelease(world, undefined, { key: key() })).rejects.toThrow('require the signing service');
+		expect(project().refs.has('tags/' + versionTag)).toBe(false);
 	}, timeout);
 
 	test('the signing service signs exactly the tag that is pushed, under its own name', async () => {
@@ -1144,11 +1141,12 @@ describe('Git tags of a release', () => {
 		{
 			problem: 'uses a different key',
 			signer: () => fakeSigner(key(), { signWith: signingKey('Other <other@example.org>') }),
-			error: 'Git verify-tag failed',
+			error: 'GitHub did not verify the signature',
 			calls: 1,
 		},
 	])('no tag is pushed when the signing service $problem', async ({ signer: create, error, calls }) => {
 		const signer = create();
+		world.github.verifiesTag = () => false;
 		await expect(packedRelease(world, undefined, { key: key(), signer })).rejects.toThrow(error);
 		expect(signer.calls).toHaveLength(calls);
 		expect(project().refs.has('tags/' + versionTag)).toBe(false);
@@ -1185,8 +1183,8 @@ describe('Git tags of a release', () => {
 
 		test('it is refused while GitHub calls it unsigned, and pushed at the next receipt', async () => {
 			const log = loggedErrors();
-			world.github.verifiesTags = false;
-			const { run } = await releaseWithPackageTags();
+			world.github.verifiesTag = name => name !== npmTag;
+			const { run, signer } = await releaseWithPackageTags();
 			await world.wait(10_000);
 			expect(log.events()).toContainEqual(expect.objectContaining({
 				event: 'package-tags.failed',
@@ -1196,7 +1194,7 @@ describe('Git tags of a release', () => {
 			}));
 			expect(project().refs.has(ref)).toBe(false);
 
-			world.github.verifiesTags = true;
+			world.github.verifiesTag = () => true;
 			await world.coordinator(project()).enqueue(inState({
 				...run,
 				id: executionIdOf('widget-receipt'),
@@ -1204,6 +1202,7 @@ describe('Git tags of a release', () => {
 				trigger: parseExecutionTrigger('observed:2'),
 			}, 'succeeded'));
 			await expectPackageTag(run);
+			expect(signer.calls).toHaveLength(2);
 		}, timeout);
 	});
 
@@ -1327,12 +1326,12 @@ describe('Git tags of a release', () => {
 		}
 
 		test('it can use the tag for the same commit', async () => {
-			const { parent, identity, planTags, existing } = await sdkWorkflow();
+			const { parent, coordinator, planTags, existing } = await sdkWorkflow();
 			const { id, plan } = await planTags(parent.sourceSha);
 			expect(JSON.parse(defined((await plan).outputs.result)).changes).toEqual([
 				expect.objectContaining({ name: goTag, expected: existing, commit: parent.sourceSha }),
 			]);
-			await runAction(world, 'refs-complete', identity, { EXECUTION_ID: id });
+			expect((await coordinator.execution(id))?.confirmedTagOid).toBe(existing);
 		}, timeout);
 
 		test('it cannot move the tag to a later commit', async () => {

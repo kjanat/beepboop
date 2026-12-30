@@ -47,7 +47,7 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
+import { releaseTagTarget, resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { refShape, taggedVersion } from '@/release/domain/observation/classify.ts';
 import { versionBeingReleased } from '@/release/domain/observation/release-commit.ts';
 import { observedVersion, placeholderVersion } from '@/release/domain/planning/managers.ts';
@@ -218,6 +218,15 @@ export class RunObservation extends Context.Service<RunObservation, {
 						) {
 							continue;
 						}
+						// A tag dispatch may only retry one registry or validate packaging. Its successful
+						// completion does not mean a full promotion was attempted or needs a ref receipt.
+						if (
+							record && tagged && run.event === 'workflow_dispatch' && run.conclusion === 'success'
+							&& binding.refs?.promotionJob
+						) {
+							const jobs = yield* runJobs(gateway, repository.name, run, token);
+							if (!jobs.some(job => job.name === binding.refs?.promotionJob && job.conclusion === 'success')) continue;
+						}
 						const snapshot = yield* repositorySnapshot(gateway, repository.name, repository.id, run.head_sha);
 						const created = yield* createExecution(repository, {
 							stream: streamName,
@@ -231,7 +240,8 @@ export class RunObservation extends Context.Service<RunObservation, {
 						if (!usesManifestTargets && (yield* executions.releaseStopped(created))) continue;
 						const dependencies = (yield* executions.all).filter(other =>
 							other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'
-							&& version !== undefined && other.version === version && other.sourceSha === snapshot.sha
+							&& version !== undefined && other.version === version
+							&& (tagged ? releaseTagTarget(other) : other.sourceSha) === snapshot.sha
 						).map(other => other.id);
 						const execution = inState({
 							...created,

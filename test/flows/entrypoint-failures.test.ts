@@ -30,7 +30,6 @@ test('action and tooling entrypoints print only the failure message and exit 1',
 		exitOf(['packages/actions/src/prepare.ts']),
 		exitOf(['packages/actions/src/publish.ts']),
 		exitOf(['packages/actions/src/pull-request.ts']),
-		exitOf(['packages/actions/src/refs.ts']),
 		exitOf(['src/tooling/schema/generate.ts', '--bogus']),
 	]);
 	expect(runs).toEqual([
@@ -38,7 +37,6 @@ test('action and tooling entrypoints print only the failure message and exit 1',
 		{ code: 1, output: 'EXECUTION_CONTEXT is required\n' },
 		{ code: 1, output: 'EXECUTION_ID is required\n' },
 		{ code: 1, output: 'GITHUB_WORKSPACE is required\n' },
-		{ code: 1, output: 'Ref plan required\n' },
 		{ code: 1, output: "Unknown option '--bogus'\n" },
 	]);
 });

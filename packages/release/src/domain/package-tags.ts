@@ -29,7 +29,7 @@ export interface TaggedVersion {
 	commit: string;
 }
 export type PackageTagState =
-	| { readonly state: 'exists' }
+	| { readonly state: 'exists'; readonly oid: string }
 	| { readonly state: 'missing' }
 	| { readonly state: 'conflict'; readonly target: string };
 export type PackageTagRow = TaggedVersion & { tag: string; probes: PackageTagProbe[] } & PackageTagState;
@@ -96,7 +96,7 @@ function packageTagRow(
 	const state: PackageTagState = existing === undefined
 		? { state: 'missing' }
 		: existing.commit === release.commit
-		? { state: 'exists' }
+		? { state: 'exists', oid: existing.oid }
 		: { state: 'conflict', target: existing.commit };
 	return { ...release, tag, probes, ...state };
 }

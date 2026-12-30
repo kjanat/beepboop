@@ -1,16 +1,10 @@
 name: Publish release refs
-description: Publish the execution's authorized version tag or major/minor aliases
+description: Ask Beepboop to publish and verify the authorized release refs
 inputs:
   token:
-    description: |-
-      ${{ 'Repository token with contents write permission
-
-      Repository token string.
-      Example on the action step:
-        with:
-          token: ${{ steps.repo-token.outputs.token }}
-      ' }}
-    required: true
+    description: Deprecated and ignored. Beepboop publishes refs using its server-side credentials.
+    required: false
+    deprecationMessage: Remove the token input and any dedicated Git identity or token step.
   files:
     description: |-
       JSON array of configured generated distribution paths; omit for source-only releases
@@ -52,8 +46,7 @@ runs:
     - name: Setup Bun
       if: env.BEEPBOOP_BUN_READY != 'true'
       uses: $/packages/actions/actions/deps/bun
-    - name: Plan refs
-      id: plan
+    - name: Publish and verify refs
       shell: bash
       env:
         SERVICE_ORIGIN: "${{ inputs.service }}"
@@ -62,18 +55,3 @@ runs:
         DISTRIBUTION_ARTIFACT_DIGEST: "${{ inputs.artifact-digest }}"
         SCRIPT: "${{ github.action_path }}/../runtime/client.ts"
       run: bun "${SCRIPT}" refs-plan
-    - name: Push refs
-      id: push
-      shell: bash
-      env:
-        REF_PLAN: "${{ steps.plan.outputs.result }}"
-        REF_TOKEN: "${{ inputs.token }}"
-        SCRIPT: "${{ github.action_path }}/../runtime/refs.ts"
-      run: bun "${SCRIPT}"
-    - name: Confirm refs
-      shell: bash
-      env:
-        VERSION_TAG: "${{ steps.push.outputs.version-tag }}"
-        SERVICE_ORIGIN: "${{ inputs.service }}"
-        SCRIPT: "${{ github.action_path }}/../runtime/client.ts"
-      run: bun "${SCRIPT}" refs-complete

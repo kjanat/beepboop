@@ -1,6 +1,7 @@
 import { Schema } from 'effect';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { executionIdentifier } from '@/domain/execution-id.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import { inboxEvent, pullRequestMerged } from '@/github/webhooks.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
@@ -71,6 +72,23 @@ function decoder<S extends Schema.ConstraintDecoder<unknown>>(schema: S): (value
 }
 
 export const Keys = {
+	promotion: Keyspace.make(
+		'promotion:',
+		decoder(
+			Schema.Struct({
+				plan: refPlanSchema,
+				digest: Schema.optional(Schema.String),
+				branch: Schema.optional(
+					Schema.Struct({
+						ref: Schema.String,
+						expected: Schema.NullOr(Schema.String),
+						oid: Schema.String,
+						force: Schema.Boolean,
+					}),
+				),
+			}),
+		),
+	),
 	execution: Keyspace.make('execution:', decodeExecutionV1),
 	releaseStopped: Keyspace.make(
 		'release-stopped:',

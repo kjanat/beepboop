@@ -21,6 +21,48 @@ repository includes the configuration for `beepboop.kjanat.dev` and the
    pending database migrations and backfills typed projection metadata before uploading
    the Worker. The existing Worker keeps serving until both stages finish successfully.
 
+## Publish the bundled Actions
+
+Deploy the Worker with the `SIGNER` binding and grant the GitHub App
+`contents: write` and `workflows: write`. The **Verify and publish Actions**
+job runs in the `tag` environment with `contents: read` and `id-token: write`.
+It uploads the runtime files and previous branch ID as `actions.json` and
+submits the artifact ID and digest through OIDC.
+The Worker verifies the run, source, artifact and previous `actions` branch
+and computes the version bump from the approved Action manifests. It signs
+the distribution commit and version tag. GitHub updates the
+branch, version tag and lightweight major and minor aliases atomically.
+
+Worker deployment and this workflow run independently. If the workflow runs
+before the new endpoint is live, rerun it after deployment. If the branch
+advanced during the build, use a fresh build from the current source. If
+the latest version tag and the `actions` branch disagree, inspect the
+previous publication before retrying. An unchanged Actions tree needs no
+new release.
+
+Before upgrading consumers, confirm that `actions/publish-refs@v1` points
+to the new distribution. Older builds require a token and call the retired
+`refs-complete` endpoint. Drain active release jobs before deploying the
+Worker and resume them after the Actions update. For workflows pinned to
+a commit, select the new distribution commit explicitly. Setup keeps existing
+pins and checks the published `actions/publish-refs/action.yml` at each custom
+revision for artifact receipt inputs and an optional or absent token input.
+If the metadata is unavailable or still requires a token, setup blocks the
+proposal. Update the pin in the workflow or restore metadata access and preview
+again.
+
+Inspect any pending publication saved by the old runner before resuming.
+An unsigned annotated plan without stored object bytes, or an alias plan
+without a pinned version tag, cannot be replayed safely. Check the existing
+remote refs and registry state and obtain a fresh approval for an unpublished
+operation. Keep any published version tag intact.
+
+A promotion workflow and its policy must be present when the release is
+approved. A full registry retry on a historical tag uses the original workflow
+and frozen release policy. To introduce an upstream alias for a release that
+predates the policy, publish a new stable patch with the same upstream version
+after the migration. Keep the historical tags and approvals intact.
+
 ## Roll out compact preparation edits
 
 Before running a preparation that uses compact edits, verify that **Verify and publish Actions**

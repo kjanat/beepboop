@@ -21,6 +21,7 @@ import type { GateFinding } from '@/domain/release-gates.ts';
 import { currentGateFindings } from '@/domain/release-gates.ts';
 import { parseOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
+import { isPrerelease } from '@/domain/semver.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { executionIdInput, titleInput } from '@/domain/workflow-inputs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -263,6 +264,10 @@ export function isRoutinePush(run: Execution): boolean {
 	return isBranchRun(run) && run.github?.kind === 'succeeded' && (run.state === 'blocked' || run.state === 'uncertain');
 }
 export type CompletionState = 'blocked' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain';
+export function needsRefReceipt(execution: Execution): boolean {
+	const policy = execution.workflow?.refs;
+	return !!policy && !(policy.phase === 'aliases' && execution.version && isPrerelease(execution.version));
+}
 export function completion(execution: Execution, runSucceeded: boolean): CompletionState {
 	if (!runSucceeded) {
 		return requiredPublications(execution).length && completion(execution, true) === 'succeeded'
@@ -274,7 +279,7 @@ export function completion(execution: Execution, runSucceeded: boolean): Complet
 	if (preparation && !preparation.result) return 'blocked';
 	if (!outputsComplete(execution)) return 'blocked';
 	if (
-		execution.workflow?.refs
+		needsRefReceipt(execution)
 		&& !execution.publications.some(p => p.id === `refs:${execution.operation}` && p.outcome === 'succeeded')
 	) return 'blocked';
 	if (unreported(execution).length) return 'blocked';

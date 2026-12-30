@@ -159,7 +159,7 @@ interface Grant {
 
 export class FakeGitHub {
 	readonly repositories = new Map<string, Repository>();
-	verifiesTags = true;
+	verifiesTag: (name: string) => boolean = () => true;
 	readonly unhandled: string[] = [];
 	readonly dispatches: { repository: string; file: string; ref: string; inputs: Record<string, string> }[] = [];
 	readonly tokenPermissions: unknown[] = [];
@@ -312,8 +312,9 @@ export class FakeGitHub {
 			const tag = repository.tagObjects.get(match[2] ?? '');
 			if (!tag) throw new HttpError(404, 'Not Found');
 			return json({
+				sha: match[2],
 				tag: tag.name,
-				object: { sha: tag.commit, type: 'commit' },
+				object: { sha: tag.commit, type: tag.targetType?.toLowerCase() ?? 'commit' },
 				verification: { verified: tag.verified },
 			});
 		});
@@ -330,7 +331,9 @@ export class FakeGitHub {
 		});
 		this.route('POST', new RegExp(`^${repo}/git/trees$`), (match, _url, body) => {
 			const repository = this.repository(match[1]);
-			const base = repository.trees.get(stringField(body, 'base_tree'));
+			const base = body.base_tree === undefined
+				? new Map<string, TreeEntry>()
+				: repository.trees.get(stringField(body, 'base_tree'));
 			if (!base) throw new HttpError(422, 'Unknown base tree');
 			const files = new Map(base);
 			const updates = (Array.isArray(body.tree) ? body.tree : []).map(object);
@@ -341,6 +344,13 @@ export class FakeGitHub {
 			for (const entry of updates.filter(entry => entry.sha !== null)) {
 				const path = stringField(entry, 'path');
 				const mode = typeof entry.mode === 'string' ? entry.mode : '100644';
+				if (entry.type === 'tree') {
+					const subtree = repository.trees.get(stringField(entry, 'sha'));
+					if (!subtree) throw new HttpError(422, 'Unknown subtree');
+					for (const key of files.keys()) if (key === path || key.startsWith(`${path}/`)) files.delete(key);
+					for (const [file, value] of subtree) files.set(`${path}/${file}`, value);
+					continue;
+				}
 				const type = entry.type === 'commit' ? 'commit' : 'blob';
 				let sha: string;
 				if (typeof entry.sha === 'string') {
@@ -392,9 +402,14 @@ tagger ${stringField(tagger, 'name')} <${stringField(tagger, 'email')}> ${second
 
 ${message}`;
 			const oid = gitObject('tag', Buffer.from(raw));
-			const verified = this.verifiesTags && message.includes('-----BEGIN PGP SIGNATURE-----');
+			const verified = this.verifiesTag(name) && message.includes('-----BEGIN PGP SIGNATURE-----');
 			repository.tagObjects.set(oid, { name, commit: commit.sha, verified, raw });
-			return json({ sha: oid, verification: { verified, reason: verified ? 'valid' : 'unsigned' } }, 201);
+			return json({
+				sha: oid,
+				tag: name,
+				object: { sha: commit.sha, type: 'commit' },
+				verification: { verified, reason: verified ? 'valid' : 'unsigned' },
+			}, 201);
 		});
 		this.route('POST', new RegExp(`^${repo}/git/refs$`), (match, _url, body) => {
 			const repository = this.repository(match[1]);

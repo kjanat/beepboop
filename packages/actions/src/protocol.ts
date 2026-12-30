@@ -9,7 +9,6 @@ import { gitFileModeOf } from '@/domain/git-file-modes.ts';
 import { array, decode, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { publisherAuth, registryVariables } from '@/domain/publisher-auth.ts';
-import { refStateSchema } from '@/domain/refs.ts';
 import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
 import { attemptWith, awaitWith, errorMessage, failWith, rejectWith } from '@/kernel/errors/refusal.ts';
@@ -29,7 +28,6 @@ export const modes = [
 	'credentials',
 	'triage',
 	'refs-plan',
-	'refs-complete',
 	'publish-release',
 	'token',
 ] as const;
@@ -43,7 +41,6 @@ export const modeRoutes = {
 	credentials: routes.workflowCredentials,
 	triage: routes.workflowTriage,
 	'refs-plan': routes.workflowRefsPlan,
-	'refs-complete': routes.workflowRefsComplete,
 	'publish-release': routes.workflowPublishRelease,
 	token: routes.workflowToken,
 } as const satisfies Record<Mode, AnyRoute>;
@@ -200,7 +197,9 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 			case 'triage':
 				return {};
 			case 'refs-plan': {
+				const paths = yield* Result.all((yield* array(yield* json(environment.DISTRIBUTION_PATHS || '[]'))).map(text));
 				if (environment.DISTRIBUTION_ARTIFACT_ID || environment.DISTRIBUTION_ARTIFACT_DIGEST) {
+					if (paths.length) return yield* refuse('Use either distribution paths or an artifact');
 					const id = Number(yield* required(environment, 'DISTRIBUTION_ARTIFACT_ID'));
 					const digest = yield* required(environment, 'DISTRIBUTION_ARTIFACT_DIGEST');
 					if (!validDistributionArtifact(id, digest)) {
@@ -208,7 +207,6 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 					}
 					return { executionId, artifact: { id, digest } };
 				}
-				const paths = yield* Result.all((yield* array(yield* json(environment.DISTRIBUTION_PATHS || '[]'))).map(text));
 				if (paths.length === 0) return { executionId };
 				const root = yield* required(environment, 'GITHUB_WORKSPACE');
 				const files = yield* Result.all(paths.map(path => Result.gen(function*() {
@@ -241,13 +239,6 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 				})));
 				return { executionId, files };
 			}
-			case 'refs-complete':
-				return {
-					executionId,
-					...(environment.VERSION_TAG
-						? { versionTag: yield* decode(refStateSchema, yield* json(environment.VERSION_TAG)) }
-						: {}),
-				};
 			case 'publish-release':
 				return { executionId };
 			case 'token':
