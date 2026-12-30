@@ -1,15 +1,27 @@
 name: Publish release refs
-description: Ask Beepboop to publish and verify the authorized release refs
+description: |-
+  Publish and verify the version tags or moving aliases approved for this execution.
+  Run begin in the same job with id-token: write. Beepboop authenticates the
+  request with GitHub OIDC and updates the refs together on the server.
 inputs:
   token:
-    description: Deprecated and ignored. Beepboop publishes refs using its server-side credentials.
+    description: |-
+      Deprecated repository token string. Older versions used this token to push
+      refs from the runner. Beepboop now ignores it and uses its GitHub App on
+      the server. Remove with.token, the Git identity environment variables and
+      any token step used only for publishing refs.
+
+      Example after migration for a source release, following begin:
+        - uses: kjanat/beepboop/actions/publish-refs@v1
     required: false
     deprecationMessage: Remove the token input and any dedicated Git identity or token step.
   files:
     description: |-
-      JSON array of configured generated distribution paths; omit for source-only releases
+      Generated distribution files in the checkout of the approved source.
+      List every configured path relative to the repository root. Omit this
+      input for source releases, aliases and artifact uploads.
 
-      JSON string.
+      JSON string containing an array of paths. Defaults to [].
       Example on the action step:
         with:
           files: '["dist/index.js"]'
@@ -18,18 +30,22 @@ inputs:
     description: |-
       ${{ 'GitHub Actions artifact containing repository-relative distribution paths and root beepboop-distribution.json manifest
 
-      Artifact ID string.
+      Artifact ID string. Use the ID and digest from the same upload step
+      in this workflow run. Omit files when supplying an artifact.
       Example on the action step:
         with:
           artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
       ' }}
   artifact-digest:
     description: |-
       ${{ 'SHA-256 digest returned by actions/upload-artifact
 
-      SHA-256 digest string.
+      SHA-256 digest string. Beepboop verifies the downloaded archive
+      against this digest before creating the distribution commit.
       Example on the action step:
         with:
+          artifact-id: ${{ steps.upload.outputs.artifact-id }}
           artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
       ' }}
   service:

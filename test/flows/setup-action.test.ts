@@ -19,6 +19,7 @@ import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { previewSetup } from '@/setup/draft.ts';
+import { supportsRefPlan } from '@/setup/publishing.ts';
 import { generatedPublishers } from '@/setup/summary.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
@@ -41,6 +42,19 @@ async function preview(source: Snapshot, choices?: SetupChoices) {
 		),
 	);
 }
+
+test('ref publisher inspection preserves a failed metadata response read and its cause', async () => {
+	const cause = new Error('socket closed before the response body arrived');
+	const inspected = await Effect.runPromise(Effect.result(supportsRefPlan(async () => new Response(new ReadableStream({
+		start(controller) {
+			controller.error(cause);
+		},
+	})), 'v1.17.7')));
+	if (Result.isSuccess(inspected)) throw new Error('Expected metadata inspection to fail');
+	expect(inspected.failure.message).toContain('Could not read the response');
+	expect(inspected.failure.message).toContain(cause.message);
+	expect(inspected.failure.cause).toBe(cause);
+});
 
 test('the github-action preset names the release and aliases workflows that setup generates', () => {
 	const file = mutableStruct({ file: Schema.String });
@@ -290,6 +304,27 @@ runs:
 		expect(aliases).toContain('operation: aliases');
 		expect(aliases).toContain('/actions/publish-refs@');
 	}
+});
+
+test('setup leaves a mixed alias list under repository control', async () => {
+	const metadata = { file: 'tools/oracle.json', key: 'version' };
+	const aliases = ['major', 'minor', { prefix: 'upstream-', metadata, kind: 'signed' }];
+	const source = snapshot({
+		'action.yml': 'name: Tool\nruns: {using: composite, steps: []}\n',
+		'tools/oracle.json': '{"version":"0.12.0"}',
+		'.github/beepboop.json': JSON.stringify({
+			extends: ['beepboop:github-action'],
+			streams: {
+				main: {
+					release: { workflow: { refs: { immutable: true } } },
+					workflows: { aliases: { refs: { aliases } } },
+				},
+			},
+		}),
+	});
+	const plan = await preview(source);
+	expect(plan.choices.streams[0]?.actionRelease).toBeUndefined();
+	expect(plan.edits.some(edit => edit.path.endsWith('action-aliases.yml'))).toBe(false);
 });
 
 test('an action-only stream retains its selected prefix across patch, minor and major refs', async () => {

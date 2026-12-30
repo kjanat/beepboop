@@ -67,16 +67,26 @@ inputs:
           permission-metadata: read
   permission-workflows:
     description: |-
-      Deprecated. Workflow write access is reserved for server-side publication.
+      Deprecated permission string. The former value write was available only
+      for the publish-actions purpose. Beepboop rejects workflow permission
+      requests. Remove this input and the publish-actions purpose. Release
+      refs use publish-refs with GitHub OIDC and need no token step.
+
+      Example for a separate step that only reads repository contents:
+        with:
+          permission-contents: read
     deprecationMessage: Remove permission-workflows. Beepboop rejects workflow write requests.
   permissions:
     description: |-
-      JSON object of GitHub App permissions, each read or write. Set either this input or the permission-* inputs. Defaults to contents and pull requests write for this repository, or contents read for another repository.
+      JSON object of GitHub App permissions with underscore names and read or
+      write values. Use either this input or the permission-* inputs. The
+      default grants contents and pull requests write for this repository or
+      contents read for another repository. Workflow permissions are unavailable.
 
       JSON string.
       Example on the action step:
         with:
-          permissions: '{"contents":"read","pull-requests":"write"}'
+          permissions: '{"contents":"read","pull_requests":"write"}'
   execution-id:
     description: |-
       ${{ 'Beepboop execution ID, required when Beepboop dispatched the run
@@ -88,12 +98,15 @@ inputs:
       ' }}
   purpose:
     description: |-
-      Optional purpose for a registered tagged GitHub release
+      Request a token to publish a GitHub release on an existing tag. The
+      owner must start the run or Beepboop must register the tag push.
+      Omit this input for ordinary repository access.
 
-      String, publish-tagged-release.
+      Optional string, publish-tagged-release. Request only contents write.
       Example on the action step:
         with:
           purpose: publish-tagged-release
+          permission-contents: write
 outputs:
   bot-login:
     description: Login of the configured Beepboop App bot

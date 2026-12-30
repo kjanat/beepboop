@@ -11,10 +11,14 @@ verifies the result before the step succeeds. A retry reuses the frozen plan.
 
 The Beepboop GitHub App installation needs `contents: write` and
 `workflows: write` to publish refs. These permissions stay on the server.
-For source tags and aliases the job needs no checkout, Git identity or repository token.
-Remove dedicated `actions/token` steps and their `token` and `git-identity`
-references when upgrading. A distribution submitted through `files` needs
-a checkout with `contents: read` to compare the build with the approved source.
+For source tags and aliases the job needs no checkout, Git identity or
+repository token. A distribution submitted through `files` needs a checkout
+with `contents: read` to compare the build with the approved source.
+
+When upgrading a pinned action, select a release that supports server-side
+publication before removing credentials. Delete `with.token` and the
+`git-identity` environment entry from the publication step. Remove its
+`actions/token` step if no other step uses it.
 
 ## Inputs
 

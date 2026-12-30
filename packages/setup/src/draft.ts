@@ -80,7 +80,7 @@ import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts'
 import { evidence, requirablePackage, suggested } from '@/setup/suggest.ts';
 import { defaultPolicyNotes, movingRefRisk, streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
-import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
+import { actionReleaseOffer, standardActionAliases } from '@/setup/workflows/action-release.ts';
 import type { ResolveAction } from '@/setup/workflows/actions.ts';
 import { workflowRenderer } from '@/setup/workflows/actions.ts';
 import {
@@ -773,8 +773,7 @@ function drafted(
 				const previousAlias = workflows.aliases, aliasRefs = previousAlias?.refs;
 				const ownedAlias = previousAlias?.file === file && aliasRefs?.phase === 'aliases'
 					&& previousAlias.needs?.length === 1 && previousAlias.needs[0] === releaseOperation
-					&& aliasRefs.aliases?.length === 2 && aliasRefs.aliases.includes('major')
-					&& aliasRefs.aliases.includes('minor');
+					&& standardActionAliases(aliasRefs.aliases);
 				if (
 					selectedFiles.has(file) || Object.keys(previousAlias ?? {}).length > 0 && !ownedAlias
 					|| snapshot.paths.includes(workflowPath(file)) && !ownedAlias
@@ -1016,9 +1015,17 @@ function drafted(
 			if (!ref.startsWith(refPrefix)) continue;
 			const pin = ref.slice(refPrefix.length);
 			if (pin === 'v1') continue;
-			if (!baseline.publishing || !(yield* supportsRefPlan(baseline.publishing.request, pin))) {
+			const context = `Cannot verify server-side ref publication for ${ref}.`;
+			if (!baseline.publishing) {
+				blockers.push(`${context} Action metadata access is unavailable. Restore access and preview again.`);
+				continue;
+			}
+			const inspected = yield* Effect.result(supportsRefPlan(baseline.publishing.request, pin));
+			if (Result.isFailure(inspected)) {
+				blockers.push(`${context} ${inspected.failure.message}. Check metadata access and content before retrying.`);
+			} else if (!inspected.success) {
 				blockers.push(
-					`Cannot verify server-side ref publication for ${ref}. Update the publish-refs pin to a published revision with artifact receipt support and preview again.`,
+					`${context} Update the publish-refs pin to a revision that accepts artifact receipts and requires no token, then preview again.`,
 				);
 			}
 		}

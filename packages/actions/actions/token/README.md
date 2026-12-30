@@ -86,8 +86,12 @@ belongs to the caller.
 
 ## Publication purpose
 
-The former `publish-actions` purpose no longer issues tokens. The Beepboop
-service publishes its Actions distribution using server-side credentials.
+The former `publish-actions` purpose no longer issues tokens. Remove
+`permission-workflows: write` and any `workflows` entry in `permissions`.
+For a step dedicated to publishing refs, remove the entire token step and
+use [publish-refs](../publish-refs/README.md) after `begin`. If another
+step still needs the App token, request only its required permissions,
+as in the read-only example above.
 
 `publish-tagged-release` requires exactly `contents: write` on a tag.
 The owner can start the run, or Beepboop can push a tag for a registered

@@ -364,6 +364,42 @@ ${shared ? '      - run: echo ok\n        env: { GH_TOKEN: "${{ steps.issuer.out
 	expect(integrated(result.content, { files: ['dist/index.js'] }).blockers).toEqual([]);
 });
 
+test('setup distinguishes an unreachable or invalid manifest from an incompatible ref publisher', async () => {
+	const pin = 'v1.17.7';
+	const ref = `kjanat/beepboop/actions/publish-refs@${pin}`;
+	const repository = refsRepository(workflow.replace('kjanat/beepboop/actions/publish-refs@v1', ref));
+	const api = bearer(world, await world.cliSession());
+	const inspect = async (respond: () => Response) => {
+		world.network.serve('raw.githubusercontent.com', respond);
+		const plan = await previewSetup(api, repository.name, choices());
+		const message = plan.blockers.join(' ');
+		expect(message).toContain(ref);
+		expect(message).toContain(
+			`https://raw.githubusercontent.com/kjanat/beepboop/${pin}/actions/publish-refs/action.yml`,
+		);
+		expect(message).not.toContain('private-value');
+		expect(message).not.toContain('Update the publish-refs pin');
+		return message;
+	};
+	const network = await inspect(() => {
+		throw new TypeError('fetch failed at https://proxy.example/?token=private-value', {
+			cause: new Error('DNS lookup failed (ENOTFOUND)'),
+		});
+	});
+	expect(network).toContain('DNS lookup failed (ENOTFOUND)');
+	expect(await inspect(() => new Response('private-value', { status: 503 }))).toContain('HTTP 503');
+	const yaml = await inspect(() => new Response('inputs: [private-value'));
+	expect(yaml).toContain('Invalid YAML');
+	expect(yaml).toContain('line 1');
+	expect(await inspect(() => new Response('private-value'))).toContain('Expected an Action metadata mapping');
+	for (const name of ['artifact-id', 'artifact-digest', 'token']) {
+		const invalid = JSON.stringify({ inputs: { 'artifact-id': {}, 'artifact-digest': {}, [name]: 'private-value' } });
+		expect(await inspect(() => new Response(invalid))).toContain(`Expected a mapping for inputs.${name}`);
+	}
+	expect(await inspect(() => new Response('inputs: {artifact-id: {}, artifact-digest: {}, token: {required: "True"}}')))
+		.toContain('Expected true or false for inputs.token.required');
+});
+
 test.each([true, false])(
 	'setup checks server-side ref support at an existing commit pin (supported %s)',
 	async supported => {
@@ -384,6 +420,7 @@ test.each([true, false])(
 		});
 		const plan = await previewSetup(bearer(world, await world.cliSession()), repository.name, choices());
 		if (!supported) {
+			expect(plan.blockers.join(' ')).toContain('Update the publish-refs pin');
 			expect(plan.blockers.join(' ')).toContain(
 				`Cannot verify server-side ref publication for kjanat/beepboop/actions/publish-refs@${pin}`,
 			);
