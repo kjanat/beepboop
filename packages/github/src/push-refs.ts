@@ -44,6 +44,8 @@ export async function pushRefs({ url, token, updates, signal, fetchImpl }: RefPu
 		? error.report.refs.filter(({ ok, reason }) => !ok && reason !== 'atomic push failure')
 		: [];
 	if (!refused.length) throw error;
-	const reasons = refused.map(({ ref, reason }) => `${ref} refused (${reason})`).join(', ');
+	const explanation = 'hookOutput' in error ? (error.hookOutput ?? '').trim() : '';
+	const reasons = refused.map(({ ref, reason }) => `${ref} refused (${reason})`).join(', ')
+		+ (explanation && `: ${explanation}`);
 	throw Object.assign(new Error(reasons, { cause: error }), { code: error.code });
 }

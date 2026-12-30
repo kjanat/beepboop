@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { RefUpdate } from '@/github/push-refs.ts';
@@ -84,4 +84,12 @@ test('moves an annotated alias to another tag object', async () => {
 	);
 	await push([{ ref: 'refs/tags/upstream', expected: versionTag, oid: next }]);
 	expect(oid(['rev-parse', 'refs/tags/upstream'])).toBe(next);
+});
+
+test("a refusal shows the server's explanation", async () => {
+	const hook = '#!/bin/sh\necho "error: GH013: Repository rule violations found for $1." >&2\nexit 1\n';
+	writeFileSync(join(cwd, 'hooks/update'), hook, { mode: 0o755 });
+	await expect(push([{ ref: 'refs/tags/v1', expected: before, oid: after }]))
+		.rejects.toThrow('GH013: Repository rule violations found for refs/tags/v1.');
+	expect(refs()).toEqual([`refs/heads/actions ${before}`, `refs/tags/v1 ${before}`]);
 });
