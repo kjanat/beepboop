@@ -65,42 +65,55 @@ changelog_section() {
     }
     BEGIN { heading = "## [" ENVIRON["NAME"] "]" }
     { sub(/\r$/, "") }
-    match($0, /^[ \t]*(```+|~~~+)/) {
-      delimiter = substr($0, 1, RLENGTH)
-      remainder = substr($0, RLENGTH + 1)
-      sub(/^[ \t]+/, "", delimiter)
-      if (fence == "") {
-        fence = delimiter
-      } else if (index(delimiter, fence) == 1 && remainder ~ /^[[:space:]]*$/) {
-        fence = ""
+    fence != "" {
+      if (match($0, /^[ \t]*(```+|~~~+)/)) {
+        delimiter = substr($0, 1, RLENGTH)
+        sub(/^[ \t]+/, "", delimiter)
+        if (index(delimiter, fence) == 1 && substr($0, RLENGTH + 1) ~ /^[ \t]*$/) {
+          fence = ""
+          blank = 1
+        }
       }
       if (found) verbatim($0)
       next
     }
-    fence != "" {
+    /^[ \t]*$/ {
       if (found) verbatim($0)
+      blank = 1
+      table = 0
       next
     }
-    /^##[[:space:]]/ {
+    /^##[ \t]/ {
       if (found) exit
       if ($0 == heading || index($0, heading " ") == 1) found = 1
-      next
-    }
-    !found { next }
-    /^[[:space:]]*$/ {
-      verbatim($0)
       blank = 1
+      in_list = 0
       next
     }
     {
+      is_item = /^[ \t]*([-*+]|[0-9]+[.)])[ \t]/
+      if (is_item && !/^    |^\t/) in_list = 1
+      else if (/^[^ \t]/) in_list = 0
       is_code = (blank || is_code) && /^(\t|    )/
       blank = 0
     }
-    is_code || /^[ \t]*(#+[ \t]|>|\||(---+|===+)[ \t]*$|\[[^]]+\]:|<[\/!]?[A-Za-z][A-Za-z0-9-]*[ \/>])/ {
+    (!is_code || in_list) && match($0, /^[ \t]*(```+|~~~+)/) {
+      fence = substr($0, 1, RLENGTH)
+      sub(/^[ \t]+/, "", fence)
+      if (found) verbatim($0)
+      next
+    }
+    !found { next }
+    /^[ \t]*[-=*_|:][-=*_|: \t]*$/ {
+      if (/\|/) table = 1
       verbatim($0)
       next
     }
-    joins && !/^[ \t]*([-*+]|[0-9]+[.)])[ \t]/ {
+    is_code || table || /^[ \t]*(#+[ \t]|>|\||\[[^]]+\]:|<[\/!]?[A-Za-z][A-Za-z0-9-]*[ \/>])/ {
+      verbatim($0)
+      next
+    }
+    joins && !is_item {
       sub(/^[ \t]+/, "")
       text = text " " $0
       joins = !/(  |\\)$/

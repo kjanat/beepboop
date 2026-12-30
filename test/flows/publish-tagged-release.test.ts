@@ -165,6 +165,16 @@ A paragraph over two lines.
 	);
 });
 
+test.each([
+	['a table without outer pipes', 'Name | Value\n---- | -----\nfoo | bar'],
+	['a thematic break', 'First paragraph.\n***\nSecond paragraph.'],
+	['indented code right under the heading', '    first\n    second'],
+	['a fence inside indented code', 'Example:\n\n    ```\n\nMore text.'],
+])('publishes %s as written', (_name, notes) => {
+	writeFileSync(join(directory, 'CHANGELOG.md'), `## [v1.2.3]\n${notes}\n## [v1.2.2]\nEarlier change.`);
+	expectCreated({ RELEASE_CHANGELOG: 'CHANGELOG.md' }, tag, ...notesFromStdin, tag, notes);
+});
+
 test('can publish a prerelease with its own title and notes', () => {
 	const notes = 'WASI Preview 1 guest.';
 	writeFileSync(join(directory, 'release notes.md'), notes + '\n');
