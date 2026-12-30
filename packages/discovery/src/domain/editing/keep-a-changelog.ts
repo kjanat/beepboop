@@ -10,7 +10,7 @@ const unreleasedHeading = '## [Unreleased]';
 const datedReleaseHeading = re2(/^## \[([^\]]+)\] - \d{4}-\d{2}-\d{2}(?: \[YANKED\])?$/);
 const unreleasedComparison = re2(/^(\/[^/]+\/[^/]+\/compare\/)(.+)\.\.\.HEAD$/);
 
-function releaseHeadings(source: string, children = markdown.parse(source).children) {
+export function releaseHeadings(source: string, children = markdown.parse(source).children) {
 	return children.flatMap(node => {
 		if (node.type !== 'heading' || node.depth !== 2) return [];
 		const start = node.position?.start.offset, end = node.position?.end.offset;

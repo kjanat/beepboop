@@ -17,6 +17,7 @@ export const actionsPublicationSourcePaths = [
 ] as const;
 
 export const actionsRuntimeEntrypoints = [
+	'changelog-notes',
 	'client',
 	'generate-homebrew',
 	'generate-scoop',

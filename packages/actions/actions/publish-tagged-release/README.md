@@ -12,7 +12,7 @@ repository token only for the registered run and attempt, an observer configured
 to publish its GitHub release, and the matching successful managed release.
 The annotated tag must still point to the commit being released.
 
-The runner needs Bash 4.4 or newer, AWK and the GitHub CLI, as provided by
+The runner needs Bash 4.4 or newer and the GitHub CLI, as provided by
 GitHub-hosted Ubuntu runners.
 
 ```yaml
@@ -37,7 +37,7 @@ steps:
 When you set `changelog`, the action uses the `## [<tag>]` section. Without one
 it uses the section of the version in the tag, such as `## [1.2.3]` for the tag
 `tool-v1.2.3`. It fails if both are absent or empty. GitHub shows every line break
-of release notes, so the action joins the lines of a wrapped paragraph or list item.
+of release notes, so the action puts each wrapped paragraph on one line.
 Alternatively, set `notes-file` to a file
 your job generates or omit both inputs to use GitHub's generated notes.
 The title defaults to the tag. Set `title` to override it.
