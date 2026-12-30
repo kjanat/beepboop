@@ -8,6 +8,7 @@ import { re2 } from '@/kernel/text/re2.ts';
 
 export const actionRepositories = {
 	cratesAuth: 'rust-lang/crates-io-auth-action',
+	nugetLogin: 'NuGet/login',
 	setupBun: 'oven-sh/setup-bun',
 	checkout: 'actions/checkout',
 	setupGo: 'actions/setup-go',
@@ -18,6 +19,9 @@ export const actionRepositories = {
 	mise: 'jdx/mise-action',
 	install: 'taiki-e/install-action',
 } as const;
+
+/** The GitHub Actions variable with the nuget.org user who made the trusted publishing policy. */
+export const nugetUserVariable = 'NUGET_USER';
 
 export type ActionRef = (repository: string) => string;
 export type ResolveAction = (repository: string) => Effect.Effect<string, DomainError>;

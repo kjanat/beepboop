@@ -31,7 +31,7 @@ import { toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
-import { registryVariables } from '@/domain/publisher-auth.ts';
+import { publisherAuth, registryVariables } from '@/domain/publisher-auth.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
@@ -46,7 +46,7 @@ import { isCratePublishScript, plainCrateNames } from '@/publication/crate-scrip
 import { ledgerCommand, usesPublishLedger } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import type { ActionRef } from '@/setup/workflows/actions.ts';
-import { actionRepositories, matchEnding, renderWorkflow } from '@/setup/workflows/actions.ts';
+import { actionRepositories, matchEnding, nugetUserVariable, renderWorkflow } from '@/setup/workflows/actions.ts';
 import {
 	assetConflicts,
 	assetSteps,
@@ -632,6 +632,28 @@ function migratedSettings(
 		...(env.length ? { env: Object.fromEntries(env) } : {}),
 	};
 }
+/** The steps that trade the GitHub identity of the job for a token of the registry. */
+const registryLogins = [
+	{
+		manager: 'cargo',
+		id: 'beepboop_crates_auth',
+		repository: actionRepositories.cratesAuth,
+		output: 'token',
+		// Beepboop can have a stored crates.io token when this fails.
+		settings: { 'continue-on-error': true },
+	},
+	{
+		manager: 'nuget',
+		id: 'beepboop_nuget_login',
+		repository: actionRepositories.nugetLogin,
+		output: 'NUGET_API_KEY',
+		settings: { with: { user: expression(`vars.${nugetUserVariable}`) } },
+	},
+] as const;
+type RegistryLogin = (typeof registryLogins)[number];
+function loginToken({ id, output }: RegistryLogin): string {
+	return expression(`steps.${id}.outputs.${output}`);
+}
 const missingCredentialRecipient =
 	'credentials need setup commands to receive them, or a beepboop_credentials step in the job';
 function credentialEnvironment(credentials: Readonly<Record<string, string>>, stepId = 'beepboop_credentials') {
@@ -1125,29 +1147,31 @@ function integrate(
 		? choice.commands.split('\n').filter(line => line.trim() !== ledgerCommand).join('\n').trim()
 		: undefined;
 	const usesLedger = usesPublishLedger(choice.commands, distributionFiles);
+	const needsLogin = ({ manager }: RegistryLogin, env: Record<string, unknown>): boolean => {
+		const [variable] = registryVariables[manager];
+		const given = { ...object(root.env), ...object(job.env), ...env };
+		return !credentials[variable] && !given[variable]
+			&& packages.some(pkg => pkg.manager === manager && !choice.publicationSteps[packageId(pkg)]);
+	};
+	const loginStep = (login: RegistryLogin, condition: unknown): Record<string, unknown> => {
+		if (steps.some(step => step.id === login.id)) fail(`step ID ${login.id} is already used`);
+		return {
+			id: login.id,
+			...(condition !== undefined ? { if: condition } : {}),
+			uses: actionRef(login.repository),
+			...login.settings,
+		};
+	};
 	const publishSteps = (settings: Record<string, unknown> = {}): Record<string, unknown>[] => {
 		const env = object(settings.env);
-		const [cargoToken] = registryVariables.cargo;
-		const token = { ...object(root.env), ...object(job.env), ...env }[cargoToken];
-		const cargo = !credentials[cargoToken] && !token
-			&& packages.some(pkg => pkg.manager === 'cargo' && !choice.publicationSteps[packageId(pkg)]);
-		const result: Record<string, unknown>[] = [];
-		if (cargo) {
-			if (steps.some(step => step.id === 'beepboop_crates_auth')) fail('step ID beepboop_crates_auth is already used');
-			result.push({
-				id: 'beepboop_crates_auth',
-				...(settings.if !== undefined ? { if: settings.if } : {}),
-				uses: actionRef(actionRepositories.cratesAuth),
-				'continue-on-error': true,
-			});
-		}
+		const logins = registryLogins.filter(login => needsLogin(login, env));
+		const tokens = Object.fromEntries(logins.map(login => [registryVariables[login.manager][0], loginToken(login)]));
+		const result = logins.map(login => loginStep(login, settings.if));
 		const uses = action('publish');
 		result.push({
 			id: 'beepboop_publish',
 			...settings,
-			...(cargo
-				? { env: { ...env, [cargoToken]: expression('steps.beepboop_crates_auth.outputs.token') } }
-				: {}),
+			...(logins.length ? { env: { ...env, ...tokens } } : {}),
 			name: 'Publish selected packages',
 			uses,
 			with: {
@@ -1195,6 +1219,28 @@ function integrate(
 				step.id !== 'beepboop_credentials'
 				|| readsStep([beyondSteps, migrated.filter(other => other !== step)], 'beepboop_credentials')
 			);
+		}
+	}
+	for (const login of registryLogins) {
+		// Beepboop can have a stored token for these registries, so the login is optional.
+		if (publisherAuth(login.manager)) continue;
+		const index = steps.findIndex(step => step.id === 'beepboop_publish' && beepboopAction(step.uses) === 'publish');
+		const publish = steps[index];
+		if (!publish) break;
+		const [variable] = registryVariables[login.manager];
+		const { [variable]: current, ...others } = object(publish.env);
+		const present = current === loginToken(login);
+		const { data: mapping } = safeDecode(credentialAliasesInput, publishCredentialInput(publish).value);
+		const mapped = mapping === undefined || Object.hasOwn(mapping, variable);
+		const needed = !mapped && needsLogin(login, present ? others : object(publish.env));
+		if (needed && !present) {
+			const env = { ...others, [variable]: loginToken(login) };
+			steps = steps.toSpliced(index, 1, loginStep(login, publish.if), { ...publish, env });
+		} else if (present && !needed) {
+			const { env: _, ...plain } = publish;
+			const without = steps.with(index, Object.keys(others).length ? { ...plain, env: others } : plain);
+			const rest = without.filter(step => step.id !== login.id);
+			steps = readsStep([{ ...job, steps: undefined }, rest], login.id) ? without : rest;
 		}
 	}
 	if (operation === prepareOperation) {

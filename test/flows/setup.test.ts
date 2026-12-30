@@ -1707,6 +1707,41 @@ test.each(
 	expect(edited.with).not.toHaveProperty(input === 'credentials' ? 'credential-env' : 'credentials');
 });
 
+test('switching between a stored nuget.org key and trusted publishing adds and removes the login step', async () => {
+	const repository = world.github.create('octo/acme', {
+		'src/Acme.csproj':
+			'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><PackageId>Acme</PackageId><Version>1.0.0</Version></PropertyGroup></Project>',
+	});
+	const api = bearer(world, await world.cliSession());
+	const choices = credentialChoices('release.yml', ledgerCommand);
+	const stream = defined(choices.streams[0]);
+	stream.packages = ['pkg:nuget/Acme'];
+	stream.mustPublish = ['pkg:nuget/Acme'];
+	const release = defined(stream.release);
+	const publishingSteps = async (credentials: Record<string, string>) => {
+		release.credentials = credentials;
+		const plan = await previewSetup(api, repository.name, choices);
+		expect(plan.blockers).toEqual([]);
+		world.github.push(repository, Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after])), 'Merge setup');
+		const source = defined(world.github.file(repository, '.github/workflows/release.yml'));
+		return defined(decodeSync(binaryWorkflowSchema, parse(source)).jobs.publish).steps.filter(step =>
+			step.id === 'beepboop_nuget_login' || step.id === 'beepboop_publish'
+		);
+	};
+	const storedKey = [{ id: 'beepboop_publish', with: { 'credential-env': '{"NUGET_API_KEY":"nuget-key"}' } }];
+
+	expect(await publishingSteps({ NUGET_API_KEY: 'nuget-key' })).toMatchObject(storedKey);
+	const trusted = await publishingSteps({});
+	expect(trusted).toMatchObject([
+		{ id: 'beepboop_nuget_login', uses: 'NuGet/login@v1' },
+		{ id: 'beepboop_publish', env: { NUGET_API_KEY: '${{ steps.beepboop_nuget_login.outputs.NUGET_API_KEY }}' } },
+	]);
+	expect(trusted[1]?.with).not.toHaveProperty('credential-env');
+	const again = await publishingSteps({ NUGET_API_KEY: 'nuget-key' });
+	expect(again).toMatchObject(storedKey);
+	expect(again[0]).not.toHaveProperty('env');
+});
+
 test('adopting a custom publish action checks its credential mappings against the proposed job setup', async () => {
 	const repository = widget(world.github, { configured: false });
 	const api = bearer(world, await world.cliSession());

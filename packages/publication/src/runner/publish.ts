@@ -5,17 +5,20 @@ import { basename, dirname, join, resolve } from 'node:path';
 import type { Scope } from 'effect';
 import { Data, Effect, Schema } from 'effect';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
-import type { LedgerEntry, LedgerPackage } from '@/domain/publication-ledger-protocol.ts';
+import { normalizedNugetVersion } from '@/discovery/domain/managers/nuget-version.ts';
+import { nugetPackOptions } from '@/domain/nuget-pack.ts';
+import type { LedgerEntry, LedgerManager, LedgerPackage } from '@/domain/publication-ledger-protocol.ts';
 import {
 	claimStep,
 	deprecatedLedgerPackageChannel,
+	ledgerManagers,
 	nextStep,
 	publishRunnerPaths,
 	publishWaitMinutes,
 	releasedState,
 	settledStep,
 } from '@/domain/publication-ledger-protocol.ts';
-import { registryVariables } from '@/domain/publisher-auth.ts';
+import { publisherAuth, registryVariables } from '@/domain/publisher-auth.ts';
 import { terminate } from '@/host/process.ts';
 import { mask } from '@/host/workflow-commands.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
@@ -24,7 +27,13 @@ import { decodeWith } from '@/kernel/schema/decode.ts';
 import type { Contract, Decoded } from '@/kernel/schema/structs.ts';
 import { decodeSync, mutableArray, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 import { re2, splitFields } from '@/kernel/text/re2.ts';
-import { npmManifest, npmMissing, pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
+import {
+	npmManifest,
+	npmMissing,
+	nugetMissing,
+	pythonArchiveLicensed,
+	pythonMissing,
+} from '@/publication/runner/metadata.ts';
 
 export class RunnerFailure extends Data.TaggedError('RunnerFailure')<{
 	readonly message: string;
@@ -214,6 +223,18 @@ function build(
 			);
 			return { digest: yield* sha256(sdist), files, missing: pythonMissing(metadata, listings.includes(true)) };
 		}
+		if (pkg.manager === 'nuget') {
+			const out = yield* scratch(pkg.name);
+			yield* checked(runner, ['dotnet', 'pack', pkg.manifest, ...nugetPackOptions, '--output', out], '.');
+			const written = yield* Effect.fromResult(attempt(() => readdirSync(out).sort()));
+			const expected = `${pkg.name}.${normalizedNugetVersion(pkg.version)}.nupkg`;
+			const name = written.find(entry => entry.toLowerCase() === expected.toLowerCase());
+			if (!name) return yield* fail(`dotnet pack wrote ${written.join(', ') || 'no files'}, not ${expected}`);
+			const file = join(out, name);
+			const nuspec = yield* checked(runner, ['unzip', '-p', file, '*.nuspec'], '.');
+			const missing = yield* Effect.fromResult(attempt(() => nugetMissing(nuspec)));
+			return { digest: yield* sha256(file), files: [file], missing };
+		}
 		const tarball = tarballs.get(`${pkg.name}@${pkg.version}`);
 		if (tarball) return yield* prebuilt(runner, tarball);
 		if (pkg.generated) {
@@ -244,21 +265,35 @@ function build(
 	});
 }
 
+const publishCommands = {
+	cargo: ['cargo', 'publish'],
+	pypi: ['uv', 'publish'],
+	npm: ['npm', 'publish'],
+	nuget: ['dotnet', 'nuget', 'push'],
+} as const satisfies Record<LedgerManager, readonly string[]>;
+
+function publishesTo(manager: LedgerManager, argv: readonly string[]): boolean {
+	return publishCommands[manager].every((word, index) => argv[index] === word);
+}
+
 function publishCommand(
 	pkg: LedgerPackage,
 	artifact: Artifact,
 	provenance: boolean,
 ): { command: string[]; cwd: string } {
+	const publish = publishCommands[pkg.manager];
 	if (pkg.manager === 'cargo') {
-		return { command: ['cargo', 'publish', '--manifest-path', pkg.manifest, '--locked', '--no-verify'], cwd: '.' };
+		return { command: [...publish, '--manifest-path', pkg.manifest, '--locked', '--no-verify'], cwd: '.' };
 	}
 	if (pkg.manager === 'pypi') {
-		return { command: ['uv', 'publish', '--check-url', 'https://pypi.org/simple/', ...artifact.files], cwd: '.' };
+		return { command: [...publish, '--check-url', 'https://pypi.org/simple/', ...artifact.files], cwd: '.' };
+	}
+	if (pkg.manager === 'nuget') {
+		return { command: [...publish, ...artifact.files, '--source', 'https://api.nuget.org/v3/index.json'], cwd: '.' };
 	}
 	return {
 		command: [
-			'npm',
-			'publish',
+			...publish,
 			...artifact.files,
 			'--access',
 			'public',
@@ -279,7 +314,10 @@ type Report =
 	| { outcome: 'rate-limited'; retryAfter?: string };
 
 function diagnostic(output: string): string {
-	const lines = splitFields(output.trim(), re2(/\r?\n/));
+	const printed = splitFields(output.trim(), re2(/\r?\n/));
+	// dotnet prints its whole help text after an error.
+	const help = printed.findIndex(line => line.startsWith('Usage: dotnet '));
+	const lines = help > 0 ? printed.slice(0, help) : printed;
 	const start = lines.findIndex(line => re2(/^npm (?:error|ERR!)\s/i).test(line));
 	if (start < 0) return lines.slice(-20).join('\n');
 	const errors = lines.slice(start).filter(line => !re2(/^npm notice\b/i).test(line));
@@ -303,13 +341,19 @@ export function commandEnvironment(
 	mapped: Record<string, string> = {},
 ) {
 	const env = { ...ambient };
-	for (const [manager, names] of Object.entries(registryVariables)) {
-		const tool = manager === 'pypi' ? 'uv' : manager;
-		if (argv[0] !== tool || argv[1] !== 'publish' || names.some(name => mapped[name] !== undefined)) {
+	for (const manager of ledgerManagers) {
+		const names = registryVariables[manager];
+		if (!publishesTo(manager, argv) || names.some(name => mapped[name] !== undefined)) {
 			for (const name of names) delete env[name];
 		}
 	}
 	return { ...env, ...mapped };
+}
+
+/** `dotnet nuget push` takes its key only from the command line. */
+export function commandArguments(argv: string[], env: Record<string, string | undefined>): string[] {
+	const key = env[registryVariables.nuget[0]];
+	return key && publishesTo('nuget', argv) ? [...argv, '--api-key', key] : argv;
 }
 
 const credentialValues = (response: unknown) =>
@@ -337,7 +381,7 @@ export const publicationEnvironment = Effect.fnUntraced(function*<E>(
 		}
 	}
 	// Each claim can have a different token, even within the same registry.
-	if (runner.registryAuth !== 'job' && pkg.manager !== 'pypi' && !variables.some(name => env[name] !== undefined)) {
+	if (runner.registryAuth !== 'job' && publisherAuth(pkg.manager) && !variables.some(name => env[name] !== undefined)) {
 		const granted = yield* runner.call(publishRunnerPaths.credentials, {
 			executionId: runner.executionId,
 			aliases: [],
@@ -494,12 +538,10 @@ export function publicRepository(privateValue: string | undefined): boolean {
 export function command(argv: string[], options: { cwd: string; env?: Record<string, string> }) {
 	return Effect.acquireUseRelease(
 		Effect.try({
-			try: () => Bun.spawn(argv, {
-				cwd: options.cwd,
-				env: commandEnvironment(argv, process.env, options.env),
-				stdout: 'pipe',
-				stderr: 'pipe',
-			}),
+			try: () => {
+				const env = commandEnvironment(argv, process.env, options.env);
+				return Bun.spawn(commandArguments(argv, env), { cwd: options.cwd, env, stdout: 'pipe', stderr: 'pipe' });
+			},
 			// Only acquisition proves no upload started. Stream errors need registry reconciliation.
 			catch: cause => new RunnerFailure({ stage: 'spawn', message: errorMessage(cause) }),
 		}),

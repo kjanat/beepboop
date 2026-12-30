@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { Effect } from 'effect';
 import { publishRunnerPaths } from '@/domain/publication-ledger-protocol.ts';
-import { commandEnvironment, publicationEnvironment } from '@/publication/runner/publish.ts';
+import { commandArguments, commandEnvironment, publicationEnvironment } from '@/publication/runner/publish.ts';
 
 test('bootstrap credentials apply to the requested package only, including mixed registry streams', async () => {
 	const requests: unknown[] = [];
@@ -104,4 +104,12 @@ test('Cargo trusted publisher credentials are confined to cargo publish and boot
 	expect(commandEnvironment(['cargo', 'publish'], inherited, { CARGO_REGISTRY_TOKEN: 'first' }))
 		.toEqual({ PATH: '/bin', CARGO_REGISTRY_TOKEN: 'first' });
 	expect(commandEnvironment(['npm', 'publish'], inherited)).toEqual({ PATH: '/bin', NODE_AUTH_TOKEN: 'npm' });
+});
+
+test('the nuget.org key goes only to dotnet nuget push, as an option', () => {
+	const inherited = { PATH: '/bin', NUGET_API_KEY: 'login' };
+	const push = ['dotnet', 'nuget', 'push', 'Acme.1.0.0.nupkg'];
+	expect(commandEnvironment(['dotnet', 'pack'], inherited)).toEqual({ PATH: '/bin' });
+	expect(commandArguments(push, commandEnvironment(push, inherited))).toEqual([...push, '--api-key', 'login']);
+	expect(commandArguments(['npm', 'publish'], inherited)).toEqual(['npm', 'publish']);
 });

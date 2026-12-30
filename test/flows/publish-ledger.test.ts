@@ -55,7 +55,7 @@ import {
 	withValidation,
 } from '@/kernel/schema/structs.ts';
 import { heldByEarlierAttempt, ledgerSchema } from '@/publication/ledger.ts';
-import { pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
+import { nugetMissing, pythonArchiveLicensed, pythonMissing } from '@/publication/runner/metadata.ts';
 import type { Command, Runner } from '@/publication/runner/publish.ts';
 import { command, publicRepository, publishPackages, RunnerFailure, requireAll } from '@/publication/runner/publish.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -1061,6 +1061,44 @@ const npm = '@octo/lint', python = 'lint-py';
 function sdist(version: string) {
 	return `lint-py ${version} sdist\n`;
 }
+// Both .nuspec files are the output of `dotnet pack` 8.0.134.
+const completeNuspec = `\
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd">
+  <metadata>
+    <id>Octo.Lib</id>
+    <version>1.2.0</version>
+    <authors>lib</authors>
+    <license type="file">LICENSE</license>
+    <licenseUrl>https://aka.ms/deprecateLicenseUrl</licenseUrl>
+    <readme>README.md</readme>
+    <description>Test package</description>
+    <repository type="git" url="https://github.com/octo/lib" />
+    <dependencies>
+      <group targetFramework="net8.0" />
+    </dependencies>
+  </metadata>
+</package>`;
+const bareNuspec = `\
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd">
+  <metadata>
+    <id>Octo.Bare</id>
+    <version>1.0.0</version>
+    <authors>bare</authors>
+    <description>Package Description</description>
+    <repository type="git" />
+    <dependencies>
+      <group targetFramework="net8.0" />
+    </dependencies>
+  </metadata>
+</package>`;
+test.each([
+	['a complete NuGet package', completeNuspec, []],
+	['a NuGet package without any information', bareNuspec, ['README', 'description', 'license', 'repository']],
+])('%s', (_, nuspec, missing) => {
+	expect(nugetMissing(nuspec)).toEqual(missing);
+});
 function pkgInfo(version: string, readme: boolean) {
 	return `\
 Metadata-Version: 2.4
@@ -1274,6 +1312,24 @@ ${cause}
 pkg:npm/cli@1 [failed-retryable]
 pkg:npm/core did not publish
 npm could not record publish provenance. Check https://status.npmjs.org/ before retrying the failed publish job.`);
+});
+
+// The output of `dotnet nuget push` 8.0.134 when the server answers 403.
+test('a refused NuGet push reports the error of dotnet without its help text', () => {
+	const refused = `\
+Pushing Acme.1.1.0.nupkg to 'https://www.nuget.org/api/v2/package'...
+  PUT https://www.nuget.org/api/v2/package/
+  Forbidden https://www.nuget.org/api/v2/package/ 10ms
+error: Response status code does not indicate success: 403 (Forbidden).`;
+	const help = Array.from({ length: 22 }, (_, line) => `  --option-${line}  Show help information`).join('\n');
+	const error = `${refused}\n\n\nUsage: dotnet nuget push [arguments] [options]\n\n${help}`;
+	const result = Effect.runSync(Effect.result(requireAll([
+		{ purl: 'pkg:nuget/Acme@1.1.0', required: true, state: 'failed-retryable', error },
+	])));
+	expect(result._tag === 'Failure' && result.failure.message.trimEnd()).toBe(`\
+1 required publication did not publish:
+pkg:nuget/Acme@1.1.0 [failed-retryable]
+${refused}`);
 });
 
 test('npm and PyPI packages publish through npm and uv and verify their integrity and sha256', async () => {
@@ -2435,6 +2491,88 @@ test('uv rate limits honour the Retry-After header', async () => {
 	expect(limited.commands.filter(entry => entry.command.startsWith('uv publish')).map(entry => entry.env)).toEqual([
 		{},
 		{},
+	]);
+}, 60_000);
+
+const acme = 'pkg:nuget/Acme';
+const nugetLayout: Layout = {
+	managers: ['nuget', 'workflow'],
+	secrets: { 'nuget-key': 'nuget-secret' },
+	files: version => ({
+		'src/Acme.csproj':
+			`<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><PackageId>Acme</PackageId><Version>${version}</Version><Description>A test package</Description><PackageReadmeFile>README.md</PackageReadmeFile><PackageLicenseExpression>MIT</PackageLicenseExpression><RepositoryUrl>https://github.com/octo/lint</RepositoryUrl></PropertyGroup></Project>`,
+	}),
+};
+function serveNuget() {
+	const published = new Set(['1.0.0']);
+	world.network.serve('api.nuget.org', request => {
+		const { pathname } = new URL(request.url);
+		if (pathname.endsWith('/acme/index.json')) {
+			const items = [...published].map(version => ({ catalogEntry: { version, listed: true } }));
+			return Response.json({ items: [{ '@id': 'page', items }] });
+		}
+		return [...published].some(version => pathname.endsWith(`/acme/${version}.json`))
+			? Response.json({ listed: true })
+			: new Response(null, { status: 404 });
+	});
+	return published;
+}
+function dotnet(published: Set<string>, packed: string) {
+	const commands: { command: string; env?: Record<string, string> }[] = [];
+	const run: Runner<unknown>['run'] = (argv, { env }) =>
+		Effect.sync((): Command => {
+			commands.push({
+				command: argv.map(arg => arg.startsWith(target) ? arg.split('/').at(-1) ?? '' : arg)
+					.filter(arg => !arg.startsWith('beepboop-')).join(' '),
+				...(env ? { env } : {}),
+			});
+			if (argv[1] === 'pack') writeFileSync(join(defined(argv.at(-1)), packed), 'package');
+			if (argv[1] === 'nuget') published.add('1.1.0');
+			const stdout = argv[0] === 'unzip' ? completeNuspec : '';
+			return { code: 0, stdout, output: stdout };
+		});
+	return { commands, run };
+}
+
+test('a NuGet package is packed and pushed to nuget.org with dotnet', async () => {
+	const published = serveNuget();
+	const { begun } = await released({ main: [acme] }, nugetLayout);
+	const { execution, identity } = started(begun, 'main');
+	const { commands, run } = dotnet(published, 'Acme.1.1.0.nupkg');
+	const { result } = await publishing(identity, execution.id, { run, credentials: { NUGET_API_KEY: 'nuget-key' } });
+	if (result._tag === 'Failure') throw new Error(result.failure.message);
+	expect(states(result.success)).toEqual([['pkg:nuget/Acme@1.1.0', 'published']]);
+	expect(commands).toEqual([
+		{ command: 'dotnet pack src/Acme.csproj --configuration Release -p:GeneratePackageOnBuild=false --output' },
+		{ command: 'unzip -p Acme.1.1.0.nupkg *.nuspec' },
+		{
+			command: 'dotnet nuget push Acme.1.1.0.nupkg --source https://api.nuget.org/v3/index.json',
+			env: { NUGET_API_KEY: 'nuget-secret' },
+		},
+	]);
+}, 60_000);
+
+test('a version that nuget.org already has is not pushed again', async () => {
+	const published = serveNuget();
+	const { begun } = await released({ main: [acme] }, nugetLayout);
+	const { execution, identity } = started(begun, 'main');
+	published.add('1.1.0');
+	const { commands, run } = dotnet(published, 'Acme.1.1.0.nupkg');
+	const { result } = await publishing(identity, execution.id, { run });
+	if (result._tag === 'Failure') throw new Error(result.failure.message);
+	expect(states(result.success)).toEqual([['pkg:nuget/Acme@1.1.0', 'reused']]);
+	expect(commands.filter(({ command }) => command.includes('push'))).toEqual([]);
+}, 60_000);
+
+test('a NuGet package with another version than the release is not pushed', async () => {
+	const published = serveNuget();
+	const { begun } = await released({ main: [acme] }, nugetLayout);
+	const { execution, identity } = started(begun, 'main');
+	const { run } = dotnet(published, 'Acme.1.0.0.nupkg');
+	const { result } = await publishing(identity, execution.id, { run });
+	if (result._tag === 'Failure') throw new Error(result.failure.message);
+	expect(states(result.success)).toEqual([
+		['pkg:nuget/Acme@1.1.0', 'failed-retryable', 'dotnet pack wrote Acme.1.0.0.nupkg, not Acme.1.1.0.nupkg'],
 	]);
 }, 60_000);
 

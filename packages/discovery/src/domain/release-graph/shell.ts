@@ -7,24 +7,6 @@ const dryRun =
 const cargoRehearsalRegistry =
 	/\bcargo\s+(?:\+\S+\s+)?publish\b[^\n;&|]*\s--(?:registry[= ]["']?(?!crates-io\b)[\w.-]|index\b)/;
 const registryFlag = re2(/(?:^|\s)--(registry|repository(?:-url)?)[= ]["']?([^\s"';&|]+)/g);
-const nugetUpload = re2(/\b(?:dotnet\s+nuget|nuget(?:\.exe)?)\s+push\b/i);
-const nugetSource = re2(/(?:^|\s)(?:--source|-source|-s)(?:=|\s+)["']?([^\s"';&|]+)/ig);
-/** A source is an address, a folder or a name from the NuGet configuration. Only the run knows a variable. */
-function possiblyNugetOrg(source: string): boolean {
-	if (source.includes('$') || re2(/^nuget(?:\.org)?$/i).test(source)) return true;
-	const url = URL.parse(source);
-	return url?.protocol === 'https:' && !url.port && re2(/^(?:[a-z]+\.)?nuget\.org$/).test(url.hostname);
-}
-/** The commands, without the pushes to GitHub Packages, a private feed or a folder. */
-export function withoutOtherNugetFeeds(text: string): string {
-	return lines(text).flatMap(line => splitFields(line, re2(/[;&|]+/))).filter(command =>
-		!nugetUpload.test(command)
-		|| [...findAll(command, nugetSource)].every(([, source = '']) => possiblyNugetOrg(source))
-	).join('\n');
-}
-export function pushesToNugetOrg(command: string): boolean {
-	return nugetUpload.test(command) && nugetUpload.test(withoutOtherNugetFeeds(command));
-}
 function rehearsing(command: string): boolean {
 	const literal = command.replace(re2(/\$\{\{[^}]*\}\}/g), '');
 	if (dryRun.test(literal) || cargoRehearsalRegistry.test(literal)) return true;

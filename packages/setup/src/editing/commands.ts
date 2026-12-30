@@ -1,4 +1,5 @@
 import type { ManagerName } from '@/domain/catalog.ts';
+import { nugetPackOptions } from '@/domain/nuget-pack.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { actionRelease } from '@/domain/setup-choices-and-requests.ts';
@@ -135,6 +136,15 @@ const generators: Record<
 					shellQuote(pkg.name)
 				}`;
 			}).join('\n'),
+	},
+	nuget: {
+		covers: () => true,
+		commands: packages =>
+			packages.map(pkg =>
+				`dotnet pack ${shellQuote(pkg.manifest)} ${nugetPackOptions.join(' ')} --output "$RUNNER_TEMP"/dist/${
+					shellQuote(pkg.name)
+				}`
+			).join('\n'),
 	},
 };
 function needsManualCommands(pkg: Selected): boolean {

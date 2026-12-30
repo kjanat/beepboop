@@ -545,6 +545,35 @@ version = "1.0.0"
 	});
 }
 
+test('adopting a NuGet package creates a workflow that logs in to nuget.org and publishes', async () => {
+	const repository = world.github.create('octo/acme', {
+		'src/Acme.csproj':
+			'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><PackageId>Acme</PackageId><Version>1.0.0</Version></PropertyGroup></Project>',
+	});
+	const result = await run(
+		['adopt', repository.name],
+		[true, 'new', 'managed', 'none', 'via-version-pr', 'approved-in-beepboop', false, true],
+	);
+	expect(result.exitCode).toBe(0);
+	expect(result.stdout.join('')).toContain('set the GitHub Actions variable `NUGET_USER` to your nuget.org user name');
+	const workflow = decodeSync(
+		mutableStruct({ jobs: mutableStruct({ release: mutableStruct({ steps: mutableArray(looseStruct({})) }) }) }),
+		parse(world.github.file(repository, '.github/workflows/release-acme.yml', initialSetupBranch) ?? ''),
+	);
+	const { steps } = workflow.jobs.release;
+	const login = steps.findIndex(step => step.id === 'beepboop_nuget_login');
+	expect(steps.slice(login, login + 2)).toEqual([
+		{ id: 'beepboop_nuget_login', uses: 'NuGet/login@v1', with: { user: '${{ vars.NUGET_USER }}' } },
+		{
+			id: 'beepboop_publish',
+			env: { NUGET_API_KEY: '${{ steps.beepboop_nuget_login.outputs.NUGET_API_KEY }}' },
+			name: 'Publish selected packages',
+			uses: 'kjanat/beepboop/actions/publish@v1',
+			with: { 'execution-id': '${{ steps.beepboop.outputs.execution-id }}' },
+		},
+	]);
+});
+
 test('adoption stops when no commands are entered for packages without generated commands', async () => {
 	const repository = world.github.create('octo/generated', {
 		'Cargo.toml': `\

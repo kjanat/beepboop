@@ -221,6 +221,7 @@
         "@beepboopbot/kernel": "workspace:*",
         "@beepboopbot/persistence": "workspace:*",
         "@kjanat/dreamcli": "^5.4.0",
+        "@rgrove/parse-xml": "5.2.1",
         "effect": "^4.1.2",
         "micro509": "0.23.1",
         "remark": "15.0.1",

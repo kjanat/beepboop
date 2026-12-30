@@ -13,7 +13,7 @@ import {
 	workspaceScope,
 	workspaceSelectors,
 } from '@/discovery/domain/release-graph/cli-flags.ts';
-import { packDirectories, withoutOtherNugetFeeds } from '@/discovery/domain/release-graph/shell.ts';
+import { packDirectories } from '@/discovery/domain/release-graph/shell.ts';
 import type { Job, ObservedDestination, StepEffect, Workflow } from '@/discovery/domain/release-graph/workflows.ts';
 import {
 	declaredWorkspaces,
@@ -349,17 +349,6 @@ function compatibilityNames(snapshot: Snapshot, text: string, binaries: readonly
 function mentions(text: string, name: string): boolean {
 	return new RegExp(`(?<![\\w-])${escapeRegExp(name)}(?![\\w-])`).test(text);
 }
-/** A file name such as `dist/Acme.Core.1.2.0.nupkg` has the ID of the package. */
-function citesNugetFile(text: string, pkg: Package): boolean {
-	const id = `(?<![\\w.-])${escapeRegExp(pkg.name)}\\.(?:nupkg\\b|(?![A-Za-z_])[^\\s"';]*\\.nupkg\\b)`;
-	return new RegExp(id, 'i').test(text);
-}
-function citesProject(text: string, pkg: Package): boolean {
-	const directory = parentDirectory(pkg.manifest);
-	const project = `(?<![\\w.-])${escapeRegExp(pkg.manifest)}(?![\\w.-])`;
-	const folder = directory ? `|(?<![\\w./-])(?:\\./)?${escapeRegExp(directory)}/?(?![\\w./-])` : '';
-	return new RegExp(`${project}${folder}`, 'i').test(text);
-}
 function normalized(name: string): string {
 	return `(?<![\\w-])${
 		splitFields(name.toLowerCase(), re2(/[-_.]+/)).map(escapeRegExp).join('[-_.]')
@@ -441,16 +430,14 @@ function defaultMembers(snapshot: Snapshot, directory: string): string[] {
 		? members.flatMap(member => typeof member === 'string' ? [within(directory, member)] : [])
 		: [];
 }
-function commandText(effect: StepEffect): string {
-	const command = effect.kind === 'publish' || effect.kind === 'release' ? effect.text : '';
-	const directory = effect.kind === 'publish' && effect.directory ? `cd ${effect.directory}\n` : '';
-	return `${directory}${command}`;
-}
 function sourceText(subset: { job: Job; effect: StepEffect }[]): string {
 	const scoped = subset.some(entry => entry.effect.kind === 'publish' && entry.effect.condition !== undefined);
-	return subset.map(entry => `${commandText(entry.effect)}${scoped ? '' : `\n${entry.job.runs.join('\n')}`}`).join(
-		'\n',
-	);
+	return subset.map(entry => {
+		const effect = entry.effect;
+		const command = effect.kind === 'publish' || effect.kind === 'release' ? effect.text : '';
+		const directory = effect.kind === 'publish' && effect.directory ? `cd ${effect.directory}\n` : '';
+		return `${directory}${command}${scoped ? '' : `\n${entry.job.runs.join('\n')}`}`;
+	}).join('\n');
 }
 function sourceKey(entry: { workflow: string; job: Job; effect: StepEffect }): string {
 	const guard = entry.effect.kind === 'publish' ? entry.effect.condition : undefined;
@@ -757,34 +744,14 @@ function targetsOf(
 			continue;
 		}
 		if (destination === 'nuget') {
-			const candidates = managed('nuget');
-			const choose = (subset: typeof found): { packages: Package[]; cited: boolean } => {
-				const citedBy = (source: string) => {
-					const text = withoutOtherNugetFeeds(source);
-					const files = candidates.filter(pkg => citesNugetFile(text, pkg));
-					return files.length ? files : candidates.filter(pkg => citesProject(text, pkg));
-				};
-				// The other commands of the job can push other packages elsewhere, so they count only when a push names none.
-				const pushed = subset.map(entry => citedBy(commandText(entry.effect)));
-				const cited = pushed.every(packages => packages.length)
-					? candidates.filter(pkg => pushed.some(packages => packages.includes(pkg)))
-					: citedBy(sourceText(subset));
-				return cited.length ? { packages: cited, cited: true } : { packages: candidates, cited: false };
-			};
-			const { packages, cited } = choose(found);
+			const packages = managed('nuget');
 			targets.push({
 				...base,
-				selection: cited || packages.length < 2 ? 'cited' : 'all',
+				selection: packages.length < 2 ? 'cited' : 'all',
 				names: packages.map(pkg => pkg.name),
 				packages: packages.map(packageId),
 				variants: [],
 				optionalVariants: [],
-				sources: Object.fromEntries(
-					[...new Set(found.map(sourceKey))].map(operation => [
-						operation,
-						choose(found.filter(entry => sourceKey(entry) === operation)).packages.map(packageId),
-					]),
-				),
 			});
 			continue;
 		}

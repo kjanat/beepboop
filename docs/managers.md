@@ -54,8 +54,10 @@ import. It does not run a build, so it skips every condition except
 property, in the file that sets it. When that file sets the property more than
 once, the version source has a number, such as `Version[2]`. A version made from `VersionPrefix` and
 `VersionSuffix` cannot be edited. Verification reads the nuget.org registration of
-the version, and an unlisted version does not count as published. The repository's
-own workflow publishes the package. Packages on GitHub Packages are not verified.
+the version, and an unlisted version does not count as published. `actions/publish`
+packs the project with `dotnet pack` and pushes it to nuget.org. nuget.org signs
+every package, so Beepboop compares the version and not the digest. Packages on
+GitHub Packages are not verified.
 
 The `vscode` adapter discovers `package.json` files with a string
 `engines.vscode`. Its package name is the extension ID `publisher.name`, with
