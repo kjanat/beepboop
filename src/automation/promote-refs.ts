@@ -12,13 +12,21 @@ import { tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
 import { readReleaseByTag } from '@/github/release-resources.ts';
+import { classifyRun } from '@/github/run-state.ts';
 import { TagSigner } from '@/github/signing.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { distributionArtifactMaximumBytes, workflowArchive } from '@/release/distribution/artifact.ts';
 import type { DistributionArtifact } from '@/release/domain/distribution-files.ts';
-import { deriveExecution, inState, mergePublications } from '@/release/domain/execution/execution.ts';
+import {
+	confirmCapacityRetry,
+	deriveExecution,
+	inState,
+	mergePublications,
+	settleRun,
+} from '@/release/domain/execution/execution.ts';
+import type { Execution } from '@/release/domain/execution/types.ts';
 import {
 	managedReleaseForObservedTag,
 	releaseTagTarget,
@@ -33,6 +41,22 @@ const actionsArchive = Schema.fromJsonString(Schema.Struct({
 		Schema.Struct({ path: Schema.String, mode: Schema.Literals(gitFileModes), content: Schema.String }),
 	),
 }));
+
+// A completion webhook and an owner request must select the same release, even after discovery advances.
+export function promotionRelease(
+	all: readonly Execution[],
+	repositoryId: number,
+	repository: string,
+	sha: string,
+	tag: string,
+) {
+	const releases = all.filter(e =>
+		e.repositoryId === repositoryId && e.repository === repository && releaseTagTarget(e) === sha
+		&& e.operation === releaseOperation && e.state === 'succeeded' && e.workflow?.refs?.phase === 'version'
+		&& e.refPlan?.changes[0]?.name === tag
+	);
+	return releases.length === 1 ? releases[0] : undefined;
+}
 
 // Both callers supply only workflow identity and, for the Actions build, an artifact receipt.
 export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdentity, artifact?: DistributionArtifact) {
@@ -84,14 +108,8 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 	}
 	const tag = identity.ref.slice(tagRefPrefix.length);
 	const executions = yield* Executions;
-	const all = yield* executions.all;
-	const releases = all.filter(e =>
-		e.repositoryId === repositoryId && e.repository === repository && releaseTagTarget(e) === sha
-		&& e.operation === releaseOperation && e.state === 'succeeded' && e.workflow?.refs?.phase === 'version'
-		&& e.refPlan?.changes[0]?.name === tag
-	);
-	const [release] = releases;
-	if (!release?.version || releases.length !== 1) return yield* forbidden('Expected one approved release for this tag');
+	const release = promotionRelease(yield* executions.all, repositoryId, repository, sha, tag);
+	if (!release?.version) return yield* forbidden('Expected one approved release for this tag');
 	const stream = release.configuration.streams[release.stream];
 	const bindings = Object.entries(stream?.workflows ?? {}).filter(([, binding]) =>
 		binding.mode === 'observe' && binding.needs?.length === 1 && binding.needs[0] === releaseOperation
@@ -140,6 +158,22 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 			workflowSha: identity.workflowSha,
 			refNamespace: 'tags',
 		}, 'running');
+	} else if (
+		observer && identity.event === 'workflow_dispatch' && observer.runAttempt !== undefined
+		&& !observer.recoveryTag
+		&& (runAttempt > observer.runAttempt
+			|| (runAttempt === observer.runAttempt && observer.state === 'running' && observer.workflowSha === undefined))
+		&& ['failed', 'blocked', 'uncertain', 'running'].includes(observer.state)
+		&& (observer.workflowSha === undefined || observer.workflowSha === identity.workflowSha)
+	) {
+		// Polling can already have advanced the attempt before promotion registers its workflow SHA.
+		// Keep the original release binding and receipts, but recheck the new attempt's jobs below.
+		observer = settleRun({
+			...confirmCapacityRetry(observer, runAttempt),
+			runAttempt,
+			workflowSha: identity.workflowSha,
+			publications: observer.publications.filter(publication => publication.outcome === 'succeeded'),
+		}, classifyRun(run));
 	}
 	if (
 		!observer || observer.runId !== runId || observer.runAttempt !== runAttempt

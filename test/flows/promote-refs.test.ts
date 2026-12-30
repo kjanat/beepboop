@@ -149,13 +149,16 @@ async function fixture(event = 'workflow_dispatch', moving = false) {
 		jobs: [job],
 	});
 	const identity = { repository, runId, file: 'release.yml', sha: sourceSha, event, ref: 'refs/tags/' + tag };
-	let writes = 0, immutable = true;
+	let writes = 0, immutable = true, rejectUpdate = false;
 	world.network.serve('api.github.com', async request => {
 		const path = new URL(request.url).pathname;
 		if (
 			request.method === 'POST' && path.endsWith('/graphql')
 			&& (await request.clone().json() as { operationName: string }).operationName === 'UpdateRefs'
-		) writes++;
+		) {
+			writes++;
+			if (rejectUpdate) return Response.json({ errors: [{ message: 'Ref update rejected' }] });
+		}
 		const response = await world.github.handle(request);
 		if (response.ok && path.endsWith('/releases/tags/' + tag)) {
 			return Response.json({ ...await response.json() as object, immutable });
@@ -165,9 +168,13 @@ async function fixture(event = 'workflow_dispatch', moving = false) {
 	return {
 		repository,
 		sourceSha,
+		observerId,
 		signatures,
 		job,
 		writes: () => writes,
+		setRejectUpdate: (value: boolean) => {
+			rejectUpdate = value;
+		},
 		setImmutable: (value: boolean) => {
 			immutable = value;
 		},
@@ -178,11 +185,17 @@ async function fixture(event = 'workflow_dispatch', moving = false) {
 				configurationSha: 'f'.repeat(40),
 			});
 		},
-		finish: async () => {
+		rerun: () => {
+			const run = defined(repository.runs.find(run => run.id === runId));
+			run.status = 'in_progress';
+			run.conclusion = null;
+			run.attempt++;
+		},
+		finish: async (conclusion = 'success') => {
 			const run = defined(repository.runs.find(run => run.id === runId));
 			run.status = 'completed';
-			run.conclusion = 'success';
-			expect((await world.workflowRun(repository, run, 'success', event)).status).toBe(202);
+			run.conclusion = conclusion;
+			expect((await world.workflowRun(repository, run, conclusion, event)).status).toBe(202);
 			await world.wait(30_000);
 			return world.coordinator(repository).execution(observerId);
 		},
@@ -329,3 +342,137 @@ test('registration under a different configuration cannot promote the release', 
 	expect(scenario.signatures).toHaveLength(0);
 	expect(scenario.writes()).toBe(0);
 });
+
+test('an owner can rerun a dispatch that failed before requesting promotion', async () => {
+	const scenario = await fixture();
+	scenario.job.conclusion = 'failure';
+	const failed = defined(await scenario.finish('failure'));
+	expect(failed.state).toBe('failed');
+	expect(failed.workflowSha).toBeUndefined();
+	scenario.rerun();
+	expect((await scenario.promote()).status).toBe(403);
+	expect((await scenario.promote({ attempt: 2 })).status).toBe(422);
+	expect(scenario.writes()).toBe(0);
+	scenario.job.conclusion = 'success';
+	expect((await scenario.promote({ attempt: 2, actorId: ownerId + 1 })).status).toBe(403);
+	expect((await scenario.promote({ attempt: 2 })).status).toBe(200);
+	expect(await scenario.finish()).toMatchObject({
+		id: failed.id,
+		runAttempt: 2,
+		workflowSha: scenario.sourceSha,
+		state: 'succeeded',
+	});
+	expect(scenario.writes()).toBe(1);
+});
+
+test('a later owner attempt reuses the signed alias after a failed run', async () => {
+	const scenario = await fixture();
+	scenario.setRejectUpdate(true);
+	const first = await scenario.promote();
+	expect(first.status).toBe(422);
+	expect(JSON.stringify(first.body)).toContain('Ref update rejected');
+	expect(scenario.signatures).toHaveLength(1);
+	expect(scenario.repository.refs.has('tags/' + alias)).toBe(false);
+	const failed = defined(await scenario.finish('failure'));
+	expect(failed.state).toBe('failed');
+	scenario.rerun();
+	scenario.setRejectUpdate(false);
+	const result = await scenario.promote({ attempt: 2 });
+	expect(result.status).toBe(200);
+	expect(scenario.signatures).toHaveLength(1);
+	expect(scenario.writes()).toBe(2);
+	expect(await scenario.finish()).toMatchObject({ id: failed.id, runAttempt: 2, state: 'succeeded' });
+});
+
+test('a cancelled dispatch cannot be revived by a newer attempt or its completion', async () => {
+	const scenario = await fixture();
+	const cancelled = defined(await scenario.finish('cancelled'));
+	expect(cancelled.state).toBe('cancelled');
+	scenario.rerun();
+	expect((await scenario.promote({ attempt: 2 })).status).toBe(403);
+	expect(await scenario.finish()).toMatchObject({ id: cancelled.id, runAttempt: 1, state: 'cancelled' });
+	expect(scenario.signatures).toHaveLength(0);
+	expect(scenario.writes()).toBe(0);
+});
+
+test('a newer dispatch attempt cannot replace the registered release configuration', async () => {
+	const scenario = await fixture();
+	await scenario.finish('failure');
+	await scenario.changeBinding();
+	scenario.rerun();
+	expect((await scenario.promote({ attempt: 2 })).status).toBe(403);
+	await scenario.finish('failure');
+	scenario.rerun();
+	expect((await scenario.promote({ attempt: 3 })).status).toBe(403);
+	expect(scenario.writes()).toBe(0);
+});
+
+test('a later owner attempt verifies an already landed alias without signing or writing again', async () => {
+	const scenario = await fixture();
+	const first = await scenario.promote();
+	expect(first.status).toBe(200);
+	// The owner starts a rerun before the previous attempt's completion webhook arrives.
+	scenario.rerun();
+	const result = await scenario.promote({ attempt: 2 });
+	expect(result.status).toBe(200);
+	expect(result.body).toEqual(first.body);
+	expect(scenario.signatures).toHaveLength(1);
+	expect(scenario.writes()).toBe(1);
+	expect(await scenario.finish()).toMatchObject({ runAttempt: 2, state: 'succeeded' });
+});
+
+test('a late completion webhook cannot register a newer owner attempt before promotion', async () => {
+	const scenario = await fixture();
+	const previous = { ...defined(scenario.repository.runs[0]) };
+	scenario.rerun();
+	expect((await world.workflowRun(scenario.repository, previous, 'failure', previous.event)).status).toBe(202);
+	await world.wait(30_000);
+	expect(await world.coordinator(scenario.repository).execution(scenario.observerId)).toBeUndefined();
+	const result = await scenario.promote({ attempt: 2 });
+	expect(result.status).toBe(200);
+	expect(await scenario.finish()).toMatchObject({ runAttempt: 2, workflowSha: scenario.sourceSha, state: 'succeeded' });
+	expect(scenario.writes()).toBe(1);
+});
+
+test('an owner may bind the current running attempt already seen by polling', async () => {
+	const scenario = await fixture();
+	const failed = defined(await scenario.finish('failure'));
+	scenario.rerun();
+	const coordinator = world.coordinators.instance(String(scenario.repository.id));
+	await coordinator.storage.put(Keys.execution.prefix + failed.id, {
+		...inAnyState(failed, 'running'),
+		runAttempt: 2,
+		github: { kind: 'running', status: 'in_progress', conclusion: null, completed: false },
+	});
+	expect((await scenario.promote({ attempt: 2 })).status).toBe(200);
+	expect(await scenario.finish()).toMatchObject({ runAttempt: 2, workflowSha: scenario.sourceSha, state: 'succeeded' });
+});
+
+test.each(['documentation', 'promotion policy'])(
+	'a failed owner dispatch keeps the approved configuration after main changes its %s',
+	async change => {
+		const scenario = await fixture();
+		const { repository, sourceSha } = scenario;
+		const path = '.github/beepboop.json';
+		const original = defined(world.github.file(repository, path));
+		const updated: Record<string, string> = change === 'documentation'
+			? { 'README.md': '# More documentation' }
+			: { [path]: original.replaceAll(`"promotionJob":${JSON.stringify(promotionJob)},`, '') };
+		const revision = world.github.push(repository, updated, `Change ${change}`);
+		const refreshed = await world.run(
+			Automation.use(service =>
+				service.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
+			),
+		);
+		expect(refreshed.sha).toBe(revision.sha);
+		if (change === 'promotion policy') expect(world.github.file(repository, path)).not.toContain('promotionJob');
+		const failed = defined(await scenario.finish('failure'));
+		expect(failed.state).toBe('failed');
+		scenario.rerun();
+		const result = await scenario.promote({ attempt: 2 });
+		expect(result.status, JSON.stringify(result.body)).toBe(200);
+		expect(failed.configurationSha).toBe(sourceSha);
+		expect(await scenario.finish()).toMatchObject({ runAttempt: 2, state: 'succeeded', configurationSha: sourceSha });
+		expect(scenario.writes()).toBe(1);
+	},
+);
