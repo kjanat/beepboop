@@ -24,15 +24,14 @@ const descendants = (node: Nodes): Nodes[] =>
 
 type Part = { start: number; end: number };
 
-/** The parts of the paragraphs whose line endings show on the page: line breaks and preformatted HTML. */
+/** The parts of a section whose line endings show on the page: line breaks and preformatted HTML. */
 function writtenLines(nodes: Nodes[], end: number): Part[] {
 	return nodes.flatMap((node, index) => {
 		if (node.type === 'break') return [offsets(node)];
-		const tag = node.type === 'html' ? preformattedTag.exec(node.value)?.[1]?.toLowerCase() : undefined;
+		const tag = node.type === 'html' ? preformattedTag.exec(node.value)?.[1] : undefined;
 		if (tag === undefined) return [];
-		const closing = nodes.slice(index).find(other =>
-			other.type === 'html' && other.value.toLowerCase().replace(re2(/\s/g), '') === `</${tag}>`
-		);
+		const closingTag = re2(new RegExp(`</${tag}\\s*>`, 'i'));
+		const closing = nodes.slice(index).find(other => other.type === 'html' && closingTag.test(other.value));
 		return [{ start: offsets(node).start, end: closing ? offsets(closing).end : end }];
 	});
 }
@@ -60,13 +59,11 @@ function section(source: string, name: string): string {
 	const heading = headings[index];
 	if (!heading) return '';
 	const end = headings[index + 1]?.start ?? source.length;
-	const inSection = paragraphs(tree).filter(({ paragraph }) => {
-		const { start } = offsets(paragraph);
-		return start >= heading.end && start < end;
-	});
-	const written = writtenLines(inSection.flatMap(({ paragraph }) => descendants(paragraph)), end);
+	const inSection = (node: Nodes) => offsets(node).start >= heading.end && offsets(node).start < end;
+	const written = writtenLines(descendants(tree).filter(inSection), end);
 	let notes = '', copied = heading.end;
-	for (const { paragraph, quotes } of inSection) {
+	for (const { paragraph, quotes } of paragraphs(tree)) {
+		if (!inSection(paragraph)) continue;
 		const { start, end: next } = offsets(paragraph);
 		notes += source.slice(copied, start) + onOneLine(source, paragraph, quotes, written);
 		copied = next;

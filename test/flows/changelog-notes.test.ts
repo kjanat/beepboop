@@ -98,6 +98,16 @@ test.each([
 	['a list item', '- A wrapped\n  item.\n- Another\nitem.', '- A wrapped item.\n- Another item.'],
 	['a nested list item', '- Item\n  - A nested\n    item.', '- Item\n  - A nested item.'],
 	[
+		'text after a pre element that ends on its own line',
+		'Example: <pre>\nfirst\n\n</pre>\n\nA wrapped\nline.',
+		'Example: <pre>\nfirst\n\n</pre>\n\nA wrapped line.',
+	],
+	[
+		'text after a pre element in its own block',
+		'<pre>\nfirst\n</pre>\n\nA wrapped\nline.',
+		'<pre>\nfirst\n</pre>\n\nA wrapped line.',
+	],
+	[
 		'the text around a pre element',
 		'A wrapped\nline <pre>\nfirst\nsecond</pre> and\nmore.',
 		'A wrapped line <pre>\nfirst\nsecond</pre> and more.',
