@@ -1,27 +1,30 @@
-import { expect, test } from 'bun:test';
+import { beforeAll, expect, test } from 'bun:test';
 import { packedRelease } from '@root/test/support/packed-release.ts';
-import type { World } from '@root/test/support/world.ts';
-import { eachWorld } from '@root/test/support/world.ts';
+import { World } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
 import { decodeExecutionV1, executionSchema } from '@/release/adapters/codecs/execution-v1.ts';
 import { dispatchingSince, inState } from '@/release/domain/execution/execution.ts';
 
-let world: World;
-eachWorld(created => {
-	world = created;
+let documents: readonly unknown[];
+beforeAll(async () => {
+	const world = await World.create();
+	try {
+		const { repository } = await packedRelease(world);
+		const journal = await world.coordinator(repository).exportJournal();
+		documents = journal.filter(entry => entry.key.startsWith('execution:')).map(entry => entry.value);
+	} finally {
+		await world.dispose();
+	}
 });
 
-test('stored execution documents decode and encode back to the same document', async () => {
-	const { repository } = await packedRelease(world);
-	const journal = await world.coordinator(repository).exportJournal();
-	const documents = journal.filter(entry => entry.key.startsWith('execution:')).map(entry => entry.value);
+test('stored execution documents decode and encode back to the same document', () => {
 	expect(documents.length).toBeGreaterThan(1);
-	for (const document of documents) {
+	for (const document of structuredClone(documents)) {
 		const decoded = Schema.decodeUnknownSync(executionSchema)(document);
 		expect(document).toEqual(decoded);
 		expect(document).toEqual(Schema.encodeSync(executionSchema)(decoded));
 	}
-}, 30_000);
+});
 
 const plan = {
 	version: '1.1.0',
@@ -35,16 +38,14 @@ const tagged = { _tag: 'Release' as const, ...plan };
 const pull = { url: 'https://github.com/octo/widget/pull/1', head: 'h'.repeat(40) };
 const commit = { url: 'https://github.com/octo/widget/commit/c', head: 'c'.repeat(40) };
 
-async function storedDocument(): Promise<Record<string, unknown>> {
-	const { repository } = await packedRelease(world);
-	const journal = await world.coordinator(repository).exportJournal();
-	const [document] = journal.filter(entry => entry.key.startsWith('execution:')).map(entry => entry.value);
+function storedDocument(): Record<string, unknown> {
+	const document = structuredClone(documents[0]);
 	if (typeof document !== 'object' || document === null) throw new Error('No stored execution');
 	return Object.fromEntries(Object.entries(document).filter(([key]) => key !== 'preparation'));
 }
 
-test('stored executions with the old preparation keys decode into one preparation', async () => {
-	const document = await storedDocument();
+test('stored executions with the old preparation keys decode into one preparation', () => {
+	const document = storedDocument();
 	const delegated = decodeExecutionV1({
 		...document,
 		plan,
@@ -84,10 +85,10 @@ test('stored executions with the old preparation keys decode into one preparatio
 	expect(() => decodeExecutionV1({ ...document, prepared: { edits: plan.edits } })).toThrow(
 		'Stored preparation has no plan',
 	);
-}, 30_000);
+});
 
-test('stored executions keep only the fields their state can have', async () => {
-	const document = await storedDocument();
+test('stored executions keep only the fields their state can have', () => {
+	const document = storedDocument();
 	const running = decodeExecutionV1({
 		...document,
 		state: 'running',
@@ -111,10 +112,10 @@ test('stored executions keep only the fields their state can have', async () => 
 	]);
 	const cancelled = decodeExecutionV1({ ...document, state: 'cancelled', cancelledBy: 'octo', dispatchedAt: 4 });
 	expect([cancelled.cancelledBy, 'dispatchedAt' in cancelled]).toEqual([{ kind: 'admin', subject: 'octo' }, false]);
-}, 30_000);
+});
 
-test('a transition drops the fields the next state cannot have', async () => {
-	const document = await storedDocument();
+test('a transition drops the fields the next state cannot have', () => {
+	const document = storedDocument();
 	const waiting = decodeExecutionV1({
 		...document,
 		state: 'awaiting-approval',
@@ -128,17 +129,17 @@ test('a transition drops the fields the next state cannot have', async () => {
 	const cancelled = { ...inState(running, 'cancelled'), cancelledBy: { kind: 'admin' as const, subject: 'octo' } };
 	expect('cancelledBy' in inState(cancelled, 'failed')).toBe(false);
 	expect(inState(waiting, 'awaiting-approval').approvalRequest?.actor).toEqual({ kind: 'admin', subject: 'octo' });
-}, 30_000);
+});
 
-test('a stored execution with an event ID string loads with its typed trigger', async () => {
-	const { trigger: _trigger, ...document } = await storedDocument();
+test('a stored execution with an event ID string loads with its typed trigger', () => {
+	const { trigger: _trigger, ...document } = storedDocument();
 	expect(decodeExecutionV1({ ...document, eventId: 'observed:5' }).trigger).toEqual({ kind: 'observed', runId: 5 });
 	expect(decodeExecutionV1({ ...document, eventId: 'manual' }).trigger).toEqual({ kind: 'legacy', key: 'manual' });
 	expect(() => decodeExecutionV1(document)).toThrow('Stored execution has no trigger');
-}, 30_000);
+});
 
-test('a stored execution with a reservation loads with its publish kind', async () => {
-	const document = await storedDocument();
+test('a stored execution with a reservation loads with its publish kind', () => {
+	const document = storedDocument();
 	const decoded = decodeExecutionV1({ ...document, reservation: 'update' });
 	expect([decoded.publishKind, 'reservation' in decoded]).toEqual(['update', false]);
-}, 30_000);
+});

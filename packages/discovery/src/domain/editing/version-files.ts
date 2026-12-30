@@ -1,60 +1,39 @@
 import { DateTime, Effect } from 'effect';
-import { isScalar } from 'yaml';
 import { rotateKeepAChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import type { TextEdit } from '@/discovery/domain/editing/text-edits.ts';
 import { applyTextEdit, planTextBlob, textEdit } from '@/discovery/domain/editing/text-edits.ts';
-import { editTomlVersion, parseToml } from '@/discovery/domain/managers/manifest-editing.ts';
+import { editTomlVersion } from '@/discovery/domain/managers/manifest-editing.ts';
+import type { StructuredField } from '@/discovery/domain/version-fields/read.ts';
+import { versionReader } from '@/discovery/domain/version-fields/read.ts';
 import type { Edit, Snapshot, VersionBlob } from '@/domain/inventory.ts';
-import { parseJsonFile } from '@/domain/parsing/json.ts';
-import { validYaml, yamlData, yamlDocument } from '@/domain/parsing/yaml.ts';
-import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { bareSemverPattern } from '@/domain/semver.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 
-function valueAt(data: unknown, key: (string | number)[]): Effect.Effect<unknown, DomainError> {
-	return Effect.gen(function*() {
-		for (const part of key) {
-			if (!data || typeof data !== 'object' || !Object.hasOwn(data, part)) {
-				return yield* precondition('Version field is missing');
-			}
-			data = Reflect.get(data, part);
-		}
-		return data;
-	});
-}
-
-type StructuredVersionFile = Exclude<VersionFile, { format: 'text' | 'keep-a-changelog' }>;
-
-function edit(source: string, rule: StructuredVersionFile, value: string): Effect.Effect<string, DomainError> {
-	return Effect.gen(function*() {
-		if (rule.format === 'toml') return yield* editTomlVersion(source, rule.key, value);
-		if (rule.format === 'json') yield* fromSync((): unknown => parseJsonFile(source));
-		const document = yield* Effect.fromResult(validYaml(source, 'Invalid version document'));
-		const node = document.getIn(rule.key, true);
-		if (!isScalar(node) || typeof node.value !== 'string' || !node.range) {
-			return yield* precondition('Version field must be a scalar string');
-		}
-		if (node.anchor || node.tag || node.type === 'BLOCK_LITERAL' || node.type === 'BLOCK_FOLDED') {
-			return yield* precondition('Version field cannot use anchors, tags, or block scalars');
-		}
-		const result = source.slice(0, node.range[0]) + JSON.stringify(value) + source.slice(node.range[1]);
-		const updated = yield* Effect.fromResult(validYaml(result, 'Version edit produced invalid syntax'));
-		const data = yield* fromSync((): unknown => rule.format === 'json' ? parseJsonFile(result) : yamlData(updated));
-		if ((yield* valueAt(data, rule.key)) !== value) {
-			return yield* precondition('Version edit did not update the selected field');
-		}
-		return result;
-	});
-}
-
-function currentValue(source: string, rule: StructuredVersionFile): Effect.Effect<unknown, DomainError> {
-	const data = rule.format === 'toml'
-		? fromSync(() => parseToml(source))
-		: fromSync((): unknown => rule.format === 'json' ? parseJsonFile(source) : yamlData(yamlDocument(source)));
-	return data.pipe(Effect.flatMap(data => valueAt(data, rule.key)));
-}
+const edit = Effect.fnUntraced(function*(
+	source: string,
+	rule: StructuredField,
+	value: string,
+	prior: string | undefined,
+): Effect.fn.Return<string, DomainError> {
+	const selected = yield* versionReader(source).select(rule);
+	if (prior !== undefined && prior !== selected.value && selected.value !== value) {
+		return yield* precondition(`Conflicting version edit: ${rule.path}`);
+	}
+	if ('document' in selected) return yield* editTomlVersion(source, rule.key, value, selected.document);
+	const { node } = selected;
+	if (!node.range) return yield* precondition('Version field has no source range');
+	if (node.anchor || node.tag || node.type === 'BLOCK_LITERAL' || node.type === 'BLOCK_FOLDED') {
+		return yield* precondition('Version field cannot use anchors, tags, or block scalars');
+	}
+	const result = source.slice(0, node.range[0]) + JSON.stringify(value) + source.slice(node.range[1]);
+	if (result === source) return source;
+	if ((yield* versionReader(result).read(rule)) !== value) {
+		return yield* precondition('Version edit did not update the selected field');
+	}
+	return result;
+});
 
 /** Compose version fields without overwriting a different adapter's chosen version. */
 export const applyVersionFiles = Effect.fn('applyVersionFiles')(function*(
@@ -113,16 +92,8 @@ export const applyVersionFiles = Effect.fn('applyVersionFiles')(function*(
 			files[rule.path] = yield* Effect.fromResult(applyTextEdit(original, current, field));
 			continue;
 		}
-		const edited = yield* edit(original, rule, target);
-		if (current === original) {
-			files[rule.path] = edited;
-			continue;
-		}
-		const prior = yield* currentValue(original, rule), existing = yield* currentValue(current, rule);
-		if (prior !== existing && existing !== target) {
-			return yield* precondition(`Conflicting version edit: ${rule.path}`);
-		}
-		files[rule.path] = yield* edit(current, rule, target);
+		const prior = current === original ? undefined : yield* versionReader(original).read(rule);
+		files[rule.path] = yield* edit(current, rule, target, prior);
 	}
 	const edits: Edit[] = [];
 	for (const [path, { blob, rules }] of deferred) {

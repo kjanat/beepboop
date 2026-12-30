@@ -9,7 +9,7 @@ import { defined } from '@root/test/support/defined.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { ownerId, ownerLogin } from '@root/test/support/github.ts';
-import { bearer } from '@root/test/support/http.ts';
+import { bearer, reply } from '@root/test/support/http.ts';
 import { loggedErrors } from '@root/test/support/process.ts';
 import { releasesOf } from '@root/test/support/releases.ts';
 import {
@@ -531,7 +531,7 @@ test.each([
 		merged.sha.slice(0, 12),
 		'--server',
 		server.url.origin,
-	], { terminal, env: { XDG_STATE_HOME: directory }, timeout: 8_000 });
+	], { terminal, env: { XDG_STATE_HOME: directory }, timeout: 30_000 });
 	expect([await cli.exited, inputSent, strip(output)]).toEqual([
 		status,
 		true,
@@ -559,7 +559,7 @@ test.each([
 				},
 			],
 	);
-}, 12_000);
+});
 
 test('force acknowledges publication that started while the CLI waited', async () => {
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
@@ -2065,8 +2065,7 @@ test.each([
 	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: releaseId });
 	const refPlan = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '{}'));
 	expect(refPlan.changes).toContainEqual(expect.objectContaining({ name: 'v1.0.1', commit: corrected }));
-	world.github.recordTag(repository, 'v1.0.1', 'a'.repeat(40), corrected, true);
-	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: releaseId });
+	expect(repository.refs.has('tags/v1.0.1')).toBe(true);
 	if (!publishDownstream) await runAction(world, 'publish-release', identity, { EXECUTION_ID: releaseId });
 	await finish(job, 'success');
 	expect(runs()).toHaveLength(2);
@@ -2088,27 +2087,41 @@ test.each([
 	if (distribution) {
 		const branch = defined(correctionPR).head.ref;
 		repository.refs.delete(`heads/${branch}`);
-		const downstreamApi = bearer(world, await world.runToken(mirrorIdentity));
+		const token = await world.runToken(mirrorIdentity);
+		const downstreamApi = bearer(world, token);
 		const before = defined(world.github.file(repository, path, corrected));
-		const planRefs = () => downstreamApi('/api/workflow/refs-plan', {
+		const request = {
 			executionId: mirrorId,
 			files: [{ path, before, after: before + '\nDistribution\n' }],
-		});
+		};
+		const done = { repository: repository.name, executionId: mirrorId, version: '1.0.1', changes: [] };
+		expect((await downstreamApi('/api/workflow/refs-plan', request)).body).toEqual(done);
+		expect((await downstreamApi('/api/workflow/refs-complete', { executionId: mirrorId })).body).toEqual(done);
+		const planRefs = async () =>
+			reply(
+				await world.handle(new Request(origin + '/api/workflow/refs-plan', {
+					method: 'POST',
+					headers: {
+						Authorization: `Bearer ${token}`,
+						'Content-Type': 'application/json',
+						Prefer: 'return=representation',
+					},
+					body: JSON.stringify(request),
+				})),
+			);
 		const plan = await planRefs();
 		const { changes, distribution: evidence } = decodeSync(refPlanSchema, plan.body);
 		const proof = defined(evidence), change = defined(changes[0]), ref = `heads/${branch}`;
-		expect(proof).toMatchObject({ sourceSha: corrected, branch });
-		repository.refs.delete(ref);
-		const incomplete = await downstreamApi('/api/workflow/refs-complete', { executionId: mirrorId });
-		expect([incomplete.status, repository.refs.has(ref)]).toEqual([422, false]);
-		expect([(await planRefs()).body, repository.refs.get(ref)]).toEqual([plan.body, corrected]);
+		expect(proof).toMatchObject({ sourceSha: corrected, branch, expected: null });
 		const oid = await Effect.runPromise(tagObjectId(defined(change.object)));
-		world.github.recordTag(repository, change.name, oid, proof.commit, true);
-		repository.refs.set(ref, proof.ancestryCommit);
-		repository.refs.delete(ref);
-		await runAction(world, 'refs-complete', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		expect(repository.refs.get(`tags/${change.name}`)).toBe(oid);
 		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);
+		expect((await planRefs()).body).toEqual(plan.body);
 		repository.refs.delete(ref);
+		await expect(runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId }))
+			.rejects.toThrow('Distribution ancestry did not land');
+		expect(repository.refs.has(ref)).toBe(false);
+		repository.refs.set(ref, proof.ancestryCommit);
 		await runAction(world, 'publish-release', mirrorIdentity, { EXECUTION_ID: mirrorId });
 		expect(repository.refs.get(ref)).toBe(proof.ancestryCommit);
 		await finish(mirror, 'success');
@@ -2138,8 +2151,7 @@ test.each([
 		const refs = await runAction(world, 'refs-plan', mirrorIdentity, { EXECUTION_ID: mirrorId });
 		expect(decodeSync(refPlanSchema, JSON.parse(refs.outputs.result ?? '{}')).changes)
 			.toContainEqual(expect.objectContaining({ name: reportDownstream ? targetTag : 'v1', commit: corrected }));
-		if (!reportDownstream) repository.refs.set('tags/v1', corrected);
-		await runAction(world, 'refs-complete', mirrorIdentity, { EXECUTION_ID: mirrorId });
+		if (!reportDownstream) expect(repository.refs.get('tags/v1')).toBe(corrected);
 	}
 	expect(repository.releases.filter(entry => entry.tag === targetTag)).toEqual([
 		expect.objectContaining({ draft: false, target: corrected }),

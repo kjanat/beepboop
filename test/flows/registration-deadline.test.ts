@@ -46,17 +46,20 @@ test('identity verification consumes the response budget before registration sta
 });
 
 test('a stalled retry cannot bind the tag after begin times out, even when the read eventually succeeds', async () => {
-	setSystemTime();
 	const { run, historicalId, parentRun, trigger, repository } = await frozenTagRun(world);
 	const coordinator = world.coordinator(repository);
 	const registrations = spyOn(coordinator, 'register');
 	const release = Promise.withResolvers<void>();
-	world.registrationTiming = { pollMs: 25, observationMs: 200, workMs: 1000, responseMs: 1500 };
+	// Advance the observation window by one poll. The blocked read still races the real I/O timer.
+	const timing = { pollMs: 5000, observationMs: 5000, workMs: 6500, responseMs: 10_000 };
+	world.registrationTiming = timing;
+	world.onRegistrationPoll = ms => world.advance(ms);
 	let reads = 0;
 	world.network.serve('api.github.com', async request => {
 		if (new URL(request.url).pathname.endsWith(`/actions/runs/${trigger.runId}`) && ++reads === 2) {
 			parentRun.status = 'completed';
 			parentRun.conclusion = 'success';
+			world.advance(timing.workMs - timing.pollMs);
 			await release.promise;
 		}
 		return world.github.handle(request);

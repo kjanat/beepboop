@@ -34,6 +34,7 @@ import { parse } from 'yaml';
 import { withAutomation } from '@/automation/service.ts';
 import { reconcileSetupProposalAfterDiscovery } from '@/automation/setup-proposal-maintenance.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import { initialSetupBranch } from '@/domain/setup-branches.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -188,8 +189,6 @@ function unpublished() {
 	world.network.serve('proxy.golang.org', () => new Response(null, { status: 404 }));
 }
 
-const refPlan = mutableStruct({ changes: mutableArray(mutableStruct({ name: Schema.String, commit: Schema.String })) });
-
 test('one approval pushes the tags, then the tag workflow publishes, then the crates publish', async () => {
 	const published = new Map<string, string>();
 	world.network.serve('crates.io', request =>
@@ -311,7 +310,7 @@ cargo test --workspace --locked`,
 			parse(plan.edits.find(edit => edit.path === `.github/workflows/${file}`)?.after ?? ''),
 		)
 			.jobs[job]?.steps.flatMap(step => step.id?.startsWith('beepboop_') ? [step.id] : []);
-	expect(stepIds('release-lint.yml', 'release')).toEqual(['beepboop_token', 'beepboop_refs']);
+	expect(stepIds('release-lint.yml', 'release')).toEqual(['beepboop_refs']);
 	expect(stepIds('publish-crates.yml', 'crates')).toEqual(['beepboop_crates_auth', 'beepboop_publish']);
 	const source = (file: string) => plan.edits.find(edit => edit.path === `.github/workflows/${file}`)?.after ?? '';
 	expect(
@@ -322,7 +321,7 @@ cargo test --workspace --locked`,
 		.toEqual(['Release lint', 'Publish lint crates']);
 	expect(source('publish-crates.yml')).toContain('${{ steps.beepboop_crates_auth.outputs.token }}');
 	expect(source('publish-crates.yml')).not.toContain('actions/report');
-	expect(source('release-lint.yml')).toContain("fromJSON(steps.beepboop_token.outputs.git-identity || '{}')");
+	expect(source('release-lint.yml')).not.toContain('beepboop_token');
 	expect(source('release-lint.yml')).not.toContain('outputs.gitId');
 	const applied = await applySetup(api, repository.name, plan, plan.choices);
 	expect(applied.status).toBe(200);
@@ -395,12 +394,11 @@ cargo test --workspace --locked`,
 		const tags = runOf('release-lint.yml');
 		await begin(world, tags.identity, releaseExecution.id, stream.name, 'release');
 		const planned = await runAction(world, 'refs-plan', tags.identity, { EXECUTION_ID: releaseExecution.id });
-		const changes = decodeSync(refPlan, JSON.parse(planned.outputs.result ?? '')).changes;
+		const changes = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '')).changes;
 		expect(changes.map(change => change.name)).toEqual(['lint-v1.1.0', 'go/v1.1.0']);
-		for (const [index, change] of changes.entries()) {
-			world.github.recordTag(repository, change.name, String(index + 1).repeat(40), change.commit, true);
+		for (const change of changes) {
+			expect(repository.tagObjects.get(repository.refs.get(`tags/${change.name}`) ?? '')?.commit).toBe(change.commit);
 		}
-		await runAction(world, 'refs-complete', tags.identity, { EXECUTION_ID: releaseExecution.id });
 		published.set('go@v1.1.0', 'module');
 		await runAction(world, 'report', tags.identity, {
 			EXECUTION_ID: releaseExecution.id,

@@ -38,26 +38,28 @@ Pushes and pull requests made with the App token can trigger other workflows.
 
 ## Inputs
 
-Use either the individual `permission-*` inputs or a `permissions` JSON
-object such as `{"contents":"read","pull_requests":"read"}`. An explicit
+Action input and output names use hyphens. The `permissions` JSON object
+uses GitHub App API keys. For example, `permission-pull-requests: read`
+and `permissions: '{"pull_requests":"read"}'` request the same access.
+Use one form for all permissions in a step. An explicit
 request replaces the entire default permission set. With both forms omitted,
 the default for the calling repository is write access to contents and pull
 requests. For another repository the default is read access to contents only.
 
-| Input                      | Required                | Default                              | Description                                                                |
-| -------------------------- | ----------------------- | ------------------------------------ | -------------------------------------------------------------------------- |
-| `service`                  | No                      | `https://beepboop.kjanat.dev`        | HTTPS service origin and OIDC audience.                                    |
-| `repository`               | No                      | Calling repository                   | Target in `owner/name` form.                                               |
-| `execution-id`             | For Beepboop dispatches | `BEEPBOOP_EXECUTION_ID` from `begin` | Execution associated with this run.                                        |
-| `purpose`                  | No                      | Unset                                | `publish-actions` or `publish-tagged-release` for the special cases below. |
-| `permissions`              | No                      | See above                            | JSON object of GitHub App permissions, using underscore names.             |
-| `permission-contents`      | No                      | Unset                                | Contents access, `read` or `write`.                                        |
-| `permission-pull-requests` | No                      | Unset                                | Pull request access, `read` or `write`.                                    |
-| `permission-issues`        | No                      | Unset                                | Issue access, `read` or `write`.                                           |
-| `permission-checks`        | No                      | Unset                                | Check access, `read` or `write`.                                           |
-| `permission-statuses`      | No                      | Unset                                | Commit status access, `read` or `write`.                                   |
-| `permission-metadata`      | No                      | Unset                                | Repository metadata, `read` or `write` as approved for the App.            |
-| `permission-workflows`     | No                      | Unset                                | `write` for Actions publication only.                                      |
+| Input                      | Required                | Default                              | Description                                                     |
+| -------------------------- | ----------------------- | ------------------------------------ | --------------------------------------------------------------- |
+| `service`                  | No                      | `https://beepboop.kjanat.dev`        | HTTPS service origin and OIDC audience.                         |
+| `repository`               | No                      | Calling repository                   | Target in `owner/name` form.                                    |
+| `execution-id`             | For Beepboop dispatches | `BEEPBOOP_EXECUTION_ID` from `begin` | Execution associated with this run.                             |
+| `purpose`                  | No                      | Unset                                | `publish-tagged-release` for the special case below.            |
+| `permissions`              | No                      | See above                            | JSON object of GitHub App permissions, using underscore names.  |
+| `permission-contents`      | No                      | Unset                                | Contents access, `read` or `write`.                             |
+| `permission-pull-requests` | No                      | Unset                                | Pull request access, `read` or `write`.                         |
+| `permission-issues`        | No                      | Unset                                | Issue access, `read` or `write`.                                |
+| `permission-checks`        | No                      | Unset                                | Check access, `read` or `write`.                                |
+| `permission-statuses`      | No                      | Unset                                | Commit status access, `read` or `write`.                        |
+| `permission-metadata`      | No                      | Unset                                | Repository metadata, `read` or `write` as approved for the App. |
+| `permission-workflows`     | No                      | Unset                                | Deprecated. Beepboop rejects workflow write requests.           |
 
 ## Outputs
 
@@ -70,10 +72,10 @@ requests. For another repository the default is read access to contents only.
 | `git-identity` | JSON object with `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`. |
 | `gitId`        | Deprecated alias for `git-identity`.                                                                    |
 
-For commits or annotated tags, insert the bot identity into the Git step's
+For commits, insert the bot identity into the Git step's
 `env` with `${{ insert }}: ${{ fromJSON(steps.app.outputs.git-identity || '{}') }}`.
-The fallback handles a skipped token step. See [publish-refs](../publish-refs/README.md)
-for tag publication.
+The fallback handles a skipped token step. Release tags use
+[publish-refs](../publish-refs/README.md) without a token or Git identity.
 
 ## Read another repository
 
@@ -84,14 +86,16 @@ Only `contents: read` is allowed. The target must list the caller in
 owner-started manual runs on that branch and pull requests whose head
 belongs to the caller.
 
-## Publication purposes
+## Publication purpose
 
-- `publish-actions` requires exactly `contents: write` and `workflows: write`
-  from `.github/workflows/publish-actions.yml` on the default branch. The
-  owner can push or start it manually. A Beepboop App push also qualifies.
-  The publication workflow and its dependencies must match the current
-  default branch.
-- `publish-tagged-release` requires exactly `contents: write` on a tag.
-  The owner can start the run, or Beepboop can push a tag for a registered
-  release workflow. [Publish a tagged release](../publish-tagged-release/README.md)
-  requests this token automatically.
+The former `publish-actions` purpose no longer issues tokens. Remove
+`permission-workflows: write` and any `workflows` entry in `permissions`.
+For a step dedicated to publishing refs, remove the entire token step and
+use [publish-refs](../publish-refs/README.md) after `begin`. If another
+step still needs the App token, request only its required permissions,
+as in the read-only example above.
+
+`publish-tagged-release` requires exactly `contents: write` on a tag.
+The owner can start the run, or Beepboop can push a tag for a registered
+release workflow. [Publish a tagged release](../publish-tagged-release/README.md)
+requests this token automatically.

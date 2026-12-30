@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import type { Environment, Invalid } from '@/actions/protocol.ts';
-import { ActionFailure, attempt, fail, required, retried } from '@/actions/protocol.ts';
+import { ActionFailure, attempt, fail, modeRoutes, required, retried } from '@/actions/protocol.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { mask } from '@/host/workflow-commands.ts';
 import { errorMessage } from '@/kernel/errors/refusal.ts';
@@ -60,7 +60,10 @@ export function postJson(
 ): Effect.Effect<Response, ActionFailure> {
 	return Effect.suspend(() => post(new URL(path, origin), {
 		method: 'POST',
-		headers: bearerHeaders(token),
+		headers: {
+			...bearerHeaders(token),
+			...(path === modeRoutes['refs-plan'].path ? { Prefer: 'return=representation' } : {}),
+		},
 		body,
 		signal: AbortSignal.timeout(30000),
 	}));

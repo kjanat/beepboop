@@ -69,7 +69,7 @@ import {
 	workflowPublishesGitHubRelease,
 } from '@/setup/choices.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
-import { checkPublishing } from '@/setup/publishing.ts';
+import { checkPublishing, supportsRefPlan } from '@/setup/publishing.ts';
 import type {
 	ReleaseStreamAsWrittenInRepository,
 	RepositoryConfigurationDocumentAsWritten,
@@ -80,7 +80,7 @@ import { streamCredentialRequests } from '@/setup/stream-credential-requests.ts'
 import { evidence, requirablePackage, suggested } from '@/setup/suggest.ts';
 import { defaultPolicyNotes, movingRefRisk, streamSummary } from '@/setup/summary.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
-import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
+import { actionReleaseOffer, standardActionAliases } from '@/setup/workflows/action-release.ts';
 import type { ResolveAction } from '@/setup/workflows/actions.ts';
 import { workflowRenderer } from '@/setup/workflows/actions.ts';
 import {
@@ -773,8 +773,7 @@ function drafted(
 				const previousAlias = workflows.aliases, aliasRefs = previousAlias?.refs;
 				const ownedAlias = previousAlias?.file === file && aliasRefs?.phase === 'aliases'
 					&& previousAlias.needs?.length === 1 && previousAlias.needs[0] === releaseOperation
-					&& aliasRefs.aliases?.length === 2 && aliasRefs.aliases.includes('major')
-					&& aliasRefs.aliases.includes('minor');
+					&& standardActionAliases(aliasRefs.aliases);
 				if (
 					selectedFiles.has(file) || Object.keys(previousAlias ?? {}).length > 0 && !ownedAlias
 					|| snapshot.paths.includes(workflowPath(file)) && !ownedAlias
@@ -796,7 +795,12 @@ function drafted(
 						ref: snapshot.repository.defaultBranch,
 						needs: [releaseOperation],
 						publications: [],
-						refs: { phase: 'aliases', prefix: alias.tagPrefix, aliases: ['major', 'minor'] },
+						refs: {
+							...(ownedAlias ? aliasRefs : {}),
+							phase: 'aliases',
+							prefix: alias.tagPrefix,
+							aliases: ['major', 'minor'],
+						},
 					};
 					updated.workflows = bindings;
 					const generated = yield* render(actionRef =>
@@ -995,6 +999,36 @@ function drafted(
 		const revision = choices.actionsRevision ?? 'v1';
 		if (re2(/^v\d+(?:\.\d+)?$/).test(revision)) actionRefs.add(beepboopActionReference('publish', revision));
 		const usedRefs = new Set(edits.flatMap(edit => isWorkflowPath(edit.path) ? workflowActionRefs(edit.after) : []));
+		const refPrefix = beepboopActionReference('publish-refs', '');
+		const selectedRefs = new Set(usedRefs);
+		for (const { release, actionRelease, name } of choices.streams) {
+			if (!release) continue;
+			const files = [release.file];
+			if (actionRelease) files.push(actionAliasesWorkflowFile(name));
+			for (const file of files) {
+				const path = workflowPath(file);
+				if (edits.some(edit => edit.path === path)) continue;
+				for (const ref of workflowActionRefs(snapshot.files[path])) selectedRefs.add(ref);
+			}
+		}
+		for (const ref of selectedRefs) {
+			if (!ref.startsWith(refPrefix)) continue;
+			const pin = ref.slice(refPrefix.length);
+			if (pin === 'v1') continue;
+			const context = `Cannot verify server-side ref publication for ${ref}.`;
+			if (!baseline.publishing) {
+				blockers.push(`${context} Action metadata access is unavailable. Restore access and preview again.`);
+				continue;
+			}
+			const inspected = yield* Effect.result(supportsRefPlan(baseline.publishing.request, pin));
+			if (Result.isFailure(inspected)) {
+				blockers.push(`${context} ${inspected.failure.message}. Check metadata access and content before retrying.`);
+			} else if (!inspected.success) {
+				blockers.push(
+					`${context} Update the publish-refs pin to a revision that accepts artifact receipts and requires no token, then preview again.`,
+				);
+			}
+		}
 		const moving = [...actionRefs].filter(ref => usedRefs.has(ref)).sort();
 		if (moving.length) {
 			notes.push(

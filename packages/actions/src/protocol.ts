@@ -9,7 +9,6 @@ import { gitFileModeOf } from '@/domain/git-file-modes.ts';
 import { array, decode, record, text } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { publisherAuth, registryVariables } from '@/domain/publisher-auth.ts';
-import { refStateSchema } from '@/domain/refs.ts';
 import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
 import { tokenPurposes } from '@/domain/workflow-token-purposes.ts';
 import { attemptWith, awaitWith, errorMessage, failWith, rejectWith } from '@/kernel/errors/refusal.ts';
@@ -29,7 +28,6 @@ export const modes = [
 	'credentials',
 	'triage',
 	'refs-plan',
-	'refs-complete',
 	'publish-release',
 	'token',
 ] as const;
@@ -43,7 +41,6 @@ export const modeRoutes = {
 	credentials: routes.workflowCredentials,
 	triage: routes.workflowTriage,
 	'refs-plan': routes.workflowRefsPlan,
-	'refs-complete': routes.workflowRefsComplete,
 	'publish-release': routes.workflowPublishRelease,
 	token: routes.workflowToken,
 } as const satisfies Record<Mode, AnyRoute>;
@@ -98,15 +95,24 @@ function tokenPurpose(value: string): Result.Result<TokenPurpose, ActionFailure>
 function permissionInputs(environment: Environment): Result.Result<Record<string, unknown>, Invalid> {
 	return Result.gen(function*() {
 		const inputs = yield* record(yield* json(environment.INPUTS || '{}'));
-		const separate = Object.entries(inputs).flatMap(([input, level]) => {
+		const separate: [string, unknown][] = [];
+		for (const [input, level] of Object.entries(inputs)) {
+			if (!level || !(input.startsWith('permission-') || input.startsWith('permission_'))) continue;
 			const name = permissionInput.exec(input)?.[1];
-			return name && level ? [[name.replaceAll('-', '_'), level] as const] : [];
-		});
+			if (!name) return yield* refuse(`Invalid Action input ${input}. Use hyphens, as in permission-pull-requests`);
+			separate.push([name.replaceAll('-', '_'), level]);
+		}
 		if (separate.length && environment.PERMISSIONS) {
 			return yield* refuse('Set either permissions or the permission-* inputs');
 		}
 		if (separate.length) return Object.fromEntries(separate);
-		if (environment.PERMISSIONS) return yield* record(yield* json(environment.PERMISSIONS));
+		if (environment.PERMISSIONS) {
+			const permissions = yield* record(yield* json(environment.PERMISSIONS));
+			if (Object.hasOwn(permissions, 'pull-requests')) {
+				return yield* refuse('Use the GitHub App permission pull_requests in permissions JSON');
+			}
+			return permissions;
+		}
 		const { TOKEN_REPOSITORY, GITHUB_REPOSITORY } = environment;
 		return TOKEN_REPOSITORY && TOKEN_REPOSITORY.toLowerCase() !== GITHUB_REPOSITORY?.toLowerCase()
 			? { contents: 'read' }
@@ -200,7 +206,9 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 			case 'triage':
 				return {};
 			case 'refs-plan': {
+				const paths = yield* Result.all((yield* array(yield* json(environment.DISTRIBUTION_PATHS || '[]'))).map(text));
 				if (environment.DISTRIBUTION_ARTIFACT_ID || environment.DISTRIBUTION_ARTIFACT_DIGEST) {
+					if (paths.length) return yield* refuse('Use either distribution paths or an artifact');
 					const id = Number(yield* required(environment, 'DISTRIBUTION_ARTIFACT_ID'));
 					const digest = yield* required(environment, 'DISTRIBUTION_ARTIFACT_DIGEST');
 					if (!validDistributionArtifact(id, digest)) {
@@ -208,7 +216,6 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 					}
 					return { executionId, artifact: { id, digest } };
 				}
-				const paths = yield* Result.all((yield* array(yield* json(environment.DISTRIBUTION_PATHS || '[]'))).map(text));
 				if (paths.length === 0) return { executionId };
 				const root = yield* required(environment, 'GITHUB_WORKSPACE');
 				const files = yield* Result.all(paths.map(path => Result.gen(function*() {
@@ -241,13 +248,6 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 				})));
 				return { executionId, files };
 			}
-			case 'refs-complete':
-				return {
-					executionId,
-					...(environment.VERSION_TAG
-						? { versionTag: yield* decode(refStateSchema, yield* json(environment.VERSION_TAG)) }
-						: {}),
-				};
 			case 'publish-release':
 				return { executionId };
 			case 'token':

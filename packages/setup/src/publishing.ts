@@ -7,8 +7,11 @@ import type { CredentialPolicy } from '@/domain/credential-policy.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
+import { record } from '@/domain/parsing/schema-result.ts';
+import { githubActionsYamlDocument, yamlData } from '@/domain/parsing/yaml.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition } from '@/domain/problems/domain-error.ts';
+import { precondition, upstream } from '@/domain/problems/domain-error.ts';
+import { downloadFailure } from '@/domain/problems/download.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { PublishingCheck } from '@/domain/setup-plan.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -16,6 +19,52 @@ import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { cargoManager } from '@/publication/registries/cargo.ts';
 import { trustedPublisher } from '@/publication/setup/crates.ts';
+
+// Check both artifact support and the retired token requirement. Some runner-side
+// versions already supported artifact receipts.
+export const supportsRefPlan = Effect.fnUntraced(function*(request: Fetcher, revision: string) {
+	const url = `https://raw.githubusercontent.com/kjanat/beepboop/${
+		encodeURIComponent(revision)
+	}/actions/publish-refs/action.yml`;
+	const response = yield* Effect.tryPromise({
+		try: signal => request(url, { signal }),
+		catch: cause => downloadFailure(cause, upstream('github', `Could not fetch ${url}`)),
+	});
+	if (!response.ok) return yield* upstream('github', `GET ${url} returned HTTP ${response.status}`);
+	const text = yield* Effect.tryPromise({
+		try: () => response.text(),
+		catch: cause => downloadFailure(cause, upstream('github', `Could not read the response from ${url}`)),
+	});
+	const metadata = yield* Effect.try({
+		try: () => {
+			const document = githubActionsYamlDocument(text);
+			const issue = document.errors[0];
+			// YAML errors may quote source lines from the response. Keep only the reason and location.
+			if (issue) throw new Error(`${issue.code}: ${issue.message.split('\n')[0]}`);
+			return yamlData(document);
+		},
+		catch: cause => downloadFailure(cause, precondition(`Invalid YAML in ${url}`)),
+	});
+	const action = record(metadata);
+	if (Result.isFailure(action)) return yield* precondition(`Expected an Action metadata mapping in ${url}`);
+	const inputs = record(action.success.inputs === undefined ? {} : action.success.inputs);
+	if (Result.isFailure(inputs)) return yield* precondition(`Expected an inputs mapping in ${url}`);
+	let tokenRequired = false;
+	for (const name of ['artifact-id', 'artifact-digest', 'token']) {
+		if (!Object.hasOwn(inputs.success, name)) continue;
+		const input = record(inputs.success[name]);
+		if (Result.isFailure(input)) return yield* precondition(`Expected a mapping for inputs.${name} in ${url}`);
+		const required = input.success.required;
+		if (
+			required !== undefined && required !== true && required !== 'true' && required !== false && required !== 'false'
+		) {
+			return yield* precondition(`Expected true or false for inputs.${name}.required in ${url}`);
+		}
+		if (name === 'token') tokenRequired = required === true || required === 'true';
+	}
+	return Object.hasOwn(inputs.success, 'artifact-id') && Object.hasOwn(inputs.success, 'artifact-digest')
+		&& !tokenRequired;
+});
 
 export interface PublishingAccess {
 	request: Fetcher;

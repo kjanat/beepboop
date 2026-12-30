@@ -19,7 +19,7 @@ import {
 import { jobObstacles } from '@/discovery/domain/workflow-analysis/workflow-evidence.ts';
 import type { Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
-import { checkoutSource, checksOutSource, identityOutput, tokenStep } from '@/domain/parsing/workflow-expression.ts';
+import { checkoutSource, checksOutSource, identityStep, tokenStep } from '@/domain/parsing/workflow-expression.ts';
 import {
 	githubActionsYaml,
 	githubActionsYamlDocument,
@@ -53,8 +53,7 @@ import {
 	binaryJobs,
 	buildJobId,
 	expression,
-	gitIdentity,
-	refSteps,
+	refStep as publicationRefStep,
 	releaseSteps,
 } from '@/setup/workflows/binaries.ts';
 import {
@@ -107,7 +106,7 @@ function npmPackNotes(
 			: [];
 	});
 }
-const runName = expression('inputs.beepboop_title || github.workflow');
+const runName = expression(`inputs.${titleInput} || github.workflow`);
 
 function managedPublishSteps(steps: Record<string, unknown>[]): Record<string, unknown>[] {
 	return steps.filter(step => actionRole(step.uses) === 'publish' && !disabled(step));
@@ -311,7 +310,7 @@ function acrossJobs(
 		problems.push(`workflow_dispatch needs the required string input ${executionIdInput}`);
 	}
 	if (title.type !== 'string' || title.required === true) {
-		problems.push('workflow_dispatch needs the optional string input beepboop_title');
+		problems.push(`workflow_dispatch needs the optional string input ${titleInput}`);
 	}
 	for (const [name, value] of Object.entries(inputs)) {
 		const own = name === executionIdInput || name === titleInput;
@@ -384,7 +383,7 @@ function acrossJobs(
 				}
 			}
 			if (
-				distributionFiles?.length && action === 'publish-refs'
+				distributionFiles?.length && action === 'publish-refs' && !artifactReceipt(step)
 				&& !isDeepStrictEqual(
 					safeDecode(distributionFilesInput, String(object(step.with).files)).data,
 					distributionFiles,
@@ -851,6 +850,45 @@ function setSteps(
 	});
 	return 'rewritten';
 }
+function artifactReceipt(step: Record<string, unknown>): boolean {
+	const inputs = object(step.with);
+	return !!inputs['artifact-id'] && !!inputs['artifact-digest'] && inputs.files === undefined;
+}
+function migrateRefSteps(
+	steps: Record<string, unknown>[],
+	job: Record<string, unknown>,
+	fail: (problem: string) => void,
+) {
+	// Retire the old tag push credentials without removing a shared token or custom environment.
+	const issuers = new Set<string>();
+	steps = steps.map(step => {
+		if (beepboopAction(step.uses) !== 'publish-refs') return step;
+		const { token, ...inputs } = object(step.with);
+		if (('artifact-id' in inputs || 'artifact-digest' in inputs) && !artifactReceipt(step)) {
+			fail('pass artifact-id and artifact-digest together without files to publish-refs');
+		}
+		if (token === undefined) return step;
+		const source = tokenStep(token);
+		if (source) issuers.add(source);
+		const { with: _with, env, ...rest } = step;
+		const kept = typeof env === 'string'
+			? (source && identityStep(env) === source ? undefined : env)
+			: Object.fromEntries(
+				Object.entries(object(env)).filter(([key, value]) =>
+					!source || !isGithubActionsInsertDirectiveKeyText(key) || identityStep(value) !== source
+				),
+			);
+		return {
+			...rest,
+			...(kept && Object.keys(kept).length ? { env: kept } : {}),
+			...(Object.keys(inputs).length ? { with: inputs } : {}),
+		};
+	});
+	return steps.filter(step =>
+		typeof step.id !== 'string' || !issuers.has(step.id) || beepboopAction(step.uses) !== 'token'
+		|| readsStep([{ ...job, steps: undefined }, steps.filter(other => other !== step)], step.id)
+	);
+}
 function integrate(
 	actionRef: ActionRef,
 	document: Document.Parsed,
@@ -891,15 +929,30 @@ function integrate(
 				`setup preserves this multi-job workflow. ${alternative} To keep this workflow, edit the credential steps in ${target} and the ${stream} stream’s ${operation} credential mappings in .github/beepboop.json together.`,
 			);
 		}
+		const migrated: string[] = [];
 		if (!blockers.length) {
-			notes.push(`${choice.file}: runs Beepboop in jobs ${wired.join(', ')}; setup leaves the workflow unchanged.`);
 			const skipped = skippedJobs(jobs);
 			for (const name of wired) {
+				const job = object(jobs[name]);
+				const steps = migrateRefSteps(stepsOf(job), job, fail);
+				if (!isDeepStrictEqual(steps, job.steps)) {
+					if (setSteps(document, name, steps, job.steps, targets) === 'refusedToDropRepeatedInsertDirectiveKeys') {
+						fail(repeatedInsertStepBlocker(name));
+					}
+					migrated.push(name);
+				}
 				if (skipped.has(name)) continue;
 				for (const publish of managedPublishSteps(stepsOf(jobs[name]))) {
 					notes.push(...npmPackNotes(snapshot, packages, choice, name, publish));
 				}
 			}
+		}
+		if (!blockers.length && migrated.length) {
+			notes.push(`${choice.file}: removed legacy publish-refs credentials in ${migrated.join(', ')}.`);
+			return { content: matchEnding(renderWorkflow(document), original), blockers, notes };
+		}
+		if (!blockers.length) {
+			notes.push(`${choice.file}: runs Beepboop in jobs ${wired.join(', ')}; setup leaves the workflow unchanged.`);
 		}
 		return { content: original ?? '', blockers, notes };
 	}
@@ -1325,7 +1378,7 @@ function integrate(
 			}
 		}
 		if (binaries) steps.push(...releaseSteps(actionRef, id, action));
-		else if (choice.tagPrefix) steps.push(...refSteps(id, action));
+		else if (choice.tagPrefix) steps.push(publicationRefStep(action));
 		const tagged = (pkg: Package) => pkg.manager === 'go' && (binaries !== undefined || choice.tagPrefix !== undefined);
 		const recorded = (pkg: Package) =>
 			ledger && !choice.publicationSteps[packageId(pkg)] && ledgerManagers.some(manager => manager === pkg.manager);
@@ -1369,28 +1422,9 @@ function integrate(
 		&& !steps.some(step => beepboopAction(step.uses) === 'publish-refs')
 	) {
 		const reportIndex = steps.findIndex(step => actionRole(step.uses) === 'report');
-		steps.splice(reportIndex < 0 ? steps.length : reportIndex, 0, ...refSteps(id, action));
+		steps.splice(reportIndex < 0 ? steps.length : reportIndex, 0, publicationRefStep(action));
 	}
-	steps = steps.map(step => {
-		if (beepboopAction(step.uses) !== 'publish-refs') return step;
-		const env = object(step.env);
-		const source = tokenStep(object(step.with).token);
-		const issuer = steps.find(entry => entry.id === source && beepboopAction(entry.uses) === 'token');
-		if (!source || !issuer) return step;
-		const stale = (key: string) => {
-			if (!isGithubActionsInsertDirectiveKeyText(key)) return false;
-			const identity = identityOutput(env[key]);
-			return identity?.step === source
-				&& (identity.name === 'git-identity'
-					|| issuer.uses === beepboopActionReference('token', undefined));
-		};
-		const identified = Object.keys(env).some(key =>
-			(isGithubActionsInsertDirectiveKeyText(key) && !stale(key)) || key === 'GIT_COMMITTER_NAME'
-		);
-		if (identified) return step;
-		const kept = Object.fromEntries(Object.entries(env).filter(([key]) => !stale(key)));
-		return { ...step, env: { ...kept, ...gitIdentity(source, issuer.uses) } };
-	});
+	steps = migrateRefSteps(steps, job, fail);
 	const refStep = (step: Record<string, unknown>) => beepboopAction(step.uses) === 'publish-refs';
 	const beforeRefs = steps.findIndex(refStep);
 	if (
@@ -1420,12 +1454,11 @@ function integrate(
 	const refs = steps.findIndex(refStep);
 	if (refs >= 0 && distributionFiles) {
 		const step = steps[refs];
-		if (step) {
-			const { files: _files, ...inputs } = object(step.with);
-			steps[refs] = {
-				...step,
-				with: { ...inputs, ...(distributionFiles.length ? { files: JSON.stringify(distributionFiles) } : {}) },
-			};
+		if (step && !artifactReceipt(step)) {
+			const { with: previousInputs, ...rest } = step;
+			const { files: _files, ...inputs } = object(previousInputs);
+			if (distributionFiles.length) inputs.files = JSON.stringify(distributionFiles);
+			steps[refs] = Object.keys(inputs).length ? { ...rest, with: inputs } : rest;
 		}
 	}
 	if (

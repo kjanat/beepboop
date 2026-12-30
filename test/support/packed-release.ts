@@ -1,8 +1,7 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-	actionOutputs,
 	begin,
 	commitAll,
 	gitOutput,
@@ -15,14 +14,14 @@ import type { Repository } from '@root/test/support/github.ts';
 import { filesAt } from '@root/test/support/github.ts';
 import { bearer, text } from '@root/test/support/http.ts';
 import { one } from '@root/test/support/lists.ts';
-import type { Exchange } from '@root/test/support/network.ts';
 import { approveRelease, prepareRelease } from '@root/test/support/releases.ts';
 import { jsonFile, passChecks, widget, widgetConfiguration } from '@root/test/support/repositories.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
 import type { World } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { ExecutionId } from '@/domain/execution-id.ts';
-import type { TagSignerBinding } from '@/domain/refs.ts';
+import type { RefPlan, TagSignerBinding } from '@/domain/refs.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -53,19 +52,7 @@ jobs:
 `;
 
 const contextFields = mutableStruct({ id: Schema.String, sourceSha: Schema.String });
-const refPlan = mutableStruct({
-	changes: mutableArray(mutableStruct({
-		name: Schema.String,
-		expected: Schema.NullOr(Schema.String),
-		commit: Schema.String,
-		annotated: Schema.Boolean,
-		signed: Schema.Boolean,
-		object: Schema.optional(Schema.String),
-		replaces: Schema.optional(Schema.Boolean),
-	})),
-	publicKey: Schema.optional(Schema.String),
-});
-export type PackedRefPlan = Decoded<typeof refPlan>;
+export type PackedRefPlan = RefPlan;
 
 export interface PackedSigning {
 	key: SigningKey;
@@ -77,7 +64,6 @@ export interface PackedRelease {
 	releaseExecutionId: ExecutionId;
 	plan: PackedRefPlan;
 	tags: Record<string, string>;
-	refsCompletion: Exchange[];
 }
 
 export async function packedRelease(
@@ -109,7 +95,7 @@ export async function packedRelease(
 		phase: 'version',
 		prefix: 'v',
 		aliases: [],
-		signed: signing !== undefined && signing.signer === undefined,
+		signed: signing !== undefined,
 	};
 	if (signing?.signer) world.env.SIGNER = signing.signer;
 	if (packageTags) configuration.streams.main.packageTags = ['pkg:npm/widget'];
@@ -147,8 +133,6 @@ go 1.26
 	}, 'Prepare in the workflow');
 	const checkout = materialize(filesAt(repository, pushed.sha));
 	const scratch = mkdtempSync(join(tmpdir(), 'beepboop-refs-'));
-	const origin = join(scratch, 'origin.git');
-	const gitconfig = join(scratch, 'gitconfig');
 	try {
 		world.github.relabel(repository, pushed.sha, checkout.sha);
 		passChecks(repository, checkout.sha);
@@ -217,29 +201,15 @@ go 1.26
 		await begin(world, releaseRunIdentity, releaseExecutionId, 'main', 'release');
 		if (beforeRefs) await beforeRefs(releaseExecutionId);
 		const planned = await runAction(world, 'refs-plan', releaseRunIdentity, { EXECUTION_ID: releaseExecutionId });
-		const planBody = decodeSync(refPlan, JSON.parse(planned.outputs.result ?? ''));
-		const local = signing && !signing.signer ? signing.key : undefined;
-		writeFileSync(
-			gitconfig,
-			`\
-[url "${origin}"]
-\tinsteadOf = https://github.com/${repository.name}.git
-${
-	local
-		? `\
-[user]
-\tsigningkey = ${local.fingerprint}
-`
-		: ''
-}`,
-		);
-		gitOutput(scratch, ['init', '--bare', origin]);
-		// Mirror tags already published through the fake GitHub API into its Git transport.
+		const planBody = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? ''));
+		const tags: Record<string, string> = {};
 		for (const change of planBody.changes) {
-			if (!change.annotated || change.expected === null || change.replaces) continue;
-			const ref = `tags/${change.name}`;
-			const oid = repository.refs.get(ref);
-			if (oid !== change.expected) throw new Error(`Tag ${change.name} differs from its planned published ref`);
+			const oid = repository.refs.get(`tags/${change.name}`);
+			if (!oid) throw new Error(`Missing tag ${change.name}`);
+			if (!change.annotated) {
+				if (oid !== change.commit) throw new Error(`Tag ${change.name} points at ${oid}`);
+				continue;
+			}
 			const raw = repository.tagObjects.get(oid)?.raw;
 			if (!raw) throw new Error(`Missing GitHub tag object for ${change.name}`);
 			const file = join(scratch, 'api-tag');
@@ -247,42 +217,14 @@ ${
 			if (gitOutput(checkout.dir, ['hash-object', '-t', 'tag', '-w', file]) !== oid) {
 				throw new Error(`Tag ${change.name} differs from its GitHub object`);
 			}
-			gitOutput(checkout.dir, ['push', origin, `${oid}:refs/${ref}`]);
-		}
-		const refsTemp = join(scratch, 'refs-temp');
-		mkdirSync(refsTemp);
-		const output = join(scratch, 'refs-output');
-		writeFileSync(output, '');
-		await runRuntime('refs', {
-			GITHUB_OUTPUT: output,
-			REF_PLAN: planned.outputs.result ?? '',
-			REF_TOKEN: 'destination-token',
-			GITHUB_WORKSPACE: checkout.dir,
-			GIT_CONFIG_GLOBAL: gitconfig,
-			RUNNER_TEMP: refsTemp,
-			...(local ? { GNUPGHOME: local.home } : {}),
-		});
-		const tags: Record<string, string> = {};
-		for (const change of planBody.changes) {
-			const oid = gitOutput(origin, ['rev-parse', `refs/tags/${change.name}`]);
-			const commit = gitOutput(origin, ['rev-parse', `refs/tags/${change.name}^{commit}`]);
-			if (commit !== change.commit) throw new Error(`Tag ${change.name} points at ${commit}`);
-			if (!change.annotated) continue;
-			tags[change.name] = gitOutput(origin, ['cat-file', '-p', oid]);
-			const verified = signing?.key.verifies(origin, `refs/tags/${change.name}`) ?? false;
-			if (repository.refs.get(`tags/${change.name}`) === oid) {
-				if (change.signed && !verified) throw new Error(`Published tag ${change.name} has an invalid signature`);
-			} else {
-				world.github.recordTag(repository, change.name, oid, commit, verified);
+			if (gitOutput(checkout.dir, ['rev-parse', `${oid}^{commit}`]) !== change.commit) {
+				throw new Error(`Tag ${change.name} resolved to a different commit`);
 			}
+			if (change.signed && !signing?.key.verifies(checkout.dir, oid)) {
+				throw new Error(`Published tag ${change.name} has an invalid signature`);
+			}
+			tags[change.name] = raw.trimEnd();
 		}
-		if (readdirSync(refsTemp).length) throw new Error('The refs runtime left files in RUNNER_TEMP');
-		const refsCompletionStart = world.network.mark();
-		await runAction(world, 'refs-complete', releaseRunIdentity, {
-			EXECUTION_ID: releaseExecutionId,
-			VERSION_TAG: actionOutputs(output)['version-tag'] ?? '',
-		});
-		const refsCompletion = world.network.since(refsCompletionStart);
 		if (githubRelease) {
 			await runAction(world, 'publish-release', releaseRunIdentity, { EXECUTION_ID: releaseExecutionId });
 		}
@@ -297,7 +239,7 @@ ${
 		releaseWorkflowRun.conclusion = 'success';
 		await world.workflowRun(repository, releaseWorkflowRun, 'success', 'workflow_dispatch');
 		await world.wait(2_000);
-		return { repository, releaseExecutionId, plan: planBody, tags, refsCompletion };
+		return { repository, releaseExecutionId, plan: planBody, tags };
 	} finally {
 		rmSync(checkout.dir, { recursive: true, force: true });
 		rmSync(scratch, { recursive: true, force: true });

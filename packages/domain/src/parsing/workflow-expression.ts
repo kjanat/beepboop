@@ -50,21 +50,27 @@ export function tokenStep(value: unknown) {
 	if (ref?.name === 'token') return ref.id;
 }
 
-export function identityOutput(value: unknown) {
+export function identityStep(value: unknown) {
 	const expr = expression(value);
-	let input = expr && fromJsonArgument(expr);
+	const input = expr && fromJsonArgument(expr);
+	if (!input) return;
+	const candidates = input instanceof Logical ? input.args.slice(0, -1) : [input];
 	if (input instanceof Logical) {
-		const [first, fallback] = input.args;
-		if (input.operator.type !== TokenType.OR || input.args.length !== 2 || !first || !fallback) return;
+		const fallback = input.args.at(-1);
+		if (input.operator.type !== TokenType.OR || !fallback) return;
 		const literal = ungroup(fallback);
 		if (!(literal instanceof Literal && literal.literal instanceof data.StringData && literal.literal.value === '{}')) {
 			return;
 		}
-		input = ungroup(first);
 	}
-	const ref = input && output(input, 'steps');
-	const name = ref?.name.toLowerCase();
-	if (ref && (name === 'gitid' || name === 'git-identity')) return { step: ref.id, name };
+	// Older generated steps may fall back from git-identity to gitId on the same token step.
+	let step: string | undefined;
+	for (const candidate of candidates) {
+		const ref = output(ungroup(candidate), 'steps');
+		if (!ref || !['gitid', 'git-identity'].includes(ref.name.toLowerCase()) || (step && ref.id !== step)) return;
+		step = ref.id;
+	}
+	return step;
 }
 
 export function checkoutSource(value: unknown) {

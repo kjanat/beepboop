@@ -22,7 +22,7 @@ import { adoptionChoices } from '@/setup/adoption.ts';
 import { preparationWorkflowOf } from '@/setup/choices.ts';
 import { addGeneratedWorkflowsToObservedTagStreams } from '@/setup/observed-tag-stream-workflows.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
-import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
+import { actionReleaseOffer, standardActionAliases } from '@/setup/workflows/action-release.ts';
 
 export function requirablePackage(pkg: Package | undefined): boolean {
 	return !!pkg && publishable(pkg)
@@ -156,7 +156,7 @@ export function suggested(
 		const policy = current?.release.workflow?.refs;
 		const aliasPolicy = current?.workflows.aliases?.refs;
 		const actionRelease = actionReleaseOffer(snapshot) && policy?.immutable === true && policy.signed
-				&& aliasPolicy?.aliases.includes('major') && aliasPolicy.aliases.includes('minor')
+				&& standardActionAliases(aliasPolicy?.aliases)
 			? policy.distribution
 				? { kind: 'distribution' as const, files: policy.distribution.files }
 				: { kind: 'source' as const }

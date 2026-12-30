@@ -37,6 +37,37 @@ export const assertTargetsCurrent: Effect.Effect<void, ToolFailure> = Effect.gen
 	}
 });
 
+// Effect can project the same named schema through different codecs. Definitions are
+// emitted dependency-first, so compare parents after canonicalizing their references.
+// Distinct shapes with the same requested name must keep their separate definitions.
+function sharedDefinitions(definitions: Readonly<Record<string, unknown>>) {
+	const references = new Map<string, string>();
+	const shapes = new Map<string, string>();
+	function resolve(node: unknown): unknown {
+		if (Array.isArray(node)) return node.map(resolve);
+		if (!isRecord(node)) return node;
+		return Object.fromEntries(
+			Object.entries(node).map(([key, value]) => [
+				key,
+				key === '$ref' && typeof value === 'string' ? references.get(value) ?? value : resolve(value),
+			]),
+		);
+	}
+	const shared: Record<string, unknown> = {};
+	for (const [name, definition] of Object.entries(definitions)) {
+		const normalized = resolve(definition);
+		const shape = JSON.stringify(normalized);
+		const existing = shapes.get(shape);
+		if (existing) {
+			references.set(`#/$defs/${name}`, existing);
+		} else {
+			shapes.set(shape, `#/$defs/${name}`);
+			shared[name] = normalized;
+		}
+	}
+	return { shared, resolve };
+}
+
 function withDeprecatedKeys(node: unknown): unknown {
 	if (Array.isArray(node)) return node.map(withDeprecatedKeys);
 	if (!isRecord(node)) return node;
@@ -56,7 +87,13 @@ function withDeprecatedKeys(node: unknown): unknown {
 }
 
 function jsonSchema(schema: Schema.Constraint) {
-	const representation = SchemaRepresentation.toRepresentation(Schema.toEncoded(schema).ast);
+	const representation = SchemaRepresentation.toRepresentation(Schema.toEncoded(schema).ast, {
+		// Strict structs carry a final check. Keep the name of the underlying encoded struct.
+		referencePolicy: ({ identifier, ast }) => {
+			const name = identifier ?? ast.annotations?.identifier;
+			return typeof name === 'string' ? name : undefined;
+		},
+	});
 	const document = SchemaRepresentation.toJsonSchemaDocument({
 		...representation,
 		representation: jsonValues(representation.representation),
@@ -64,10 +101,12 @@ function jsonSchema(schema: Schema.Constraint) {
 			Object.entries(representation.references).map(([key, value]) => [key, jsonValues(value)]),
 		),
 	});
+	const { shared, resolve } = sharedDefinitions(document.definitions);
+	const root = resolve(document.schema);
 	return {
 		$schema: 'https://json-schema.org/draft/2020-12/schema',
-		...document.schema,
-		...(Object.keys(document.definitions).length ? { $defs: document.definitions } : {}),
+		...(isRecord(root) ? root : {}),
+		...(Object.keys(shared).length ? { $defs: shared } : {}),
 	};
 }
 

@@ -5,6 +5,7 @@ import { bindingModes } from '@/domain/configuration/schema.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { fromJson, toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { refPolicyOverrides } from '@/domain/ref-policy.ts';
 import { releaseStarts } from '@/domain/release-start.ts';
 import { publishWhenSchema, versionLandingSchema, versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { versionFileSchema } from '@/domain/version-files.ts';
@@ -14,17 +15,6 @@ import type { Decoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mutableArray, mutableRecord } from '@/kernel/schema/structs.ts';
 
 const textList = mutableArray(Schema.String);
-const workflowBindingRefsAsWritten = looseStruct({
-	phase: Schema.optional(Schema.Literals(['version', 'aliases'])),
-	prefix: Schema.optional(Schema.String),
-	aliases: Schema.optional(mutableArray(Schema.Literals(['major', 'minor']))),
-	signed: Schema.optional(Schema.Boolean),
-	immutable: Schema.optional(Schema.Boolean),
-	distribution: Schema.optional(looseStruct({
-		files: Schema.optional(textList),
-		ancestry: Schema.optional(Schema.Literal('ours')),
-	})),
-});
 const workflowBindingAsWritten = looseStruct({
 	file: Schema.optional(Schema.String),
 	ref: Schema.optional(Schema.String),
@@ -33,7 +23,7 @@ const workflowBindingAsWritten = looseStruct({
 	needs: Schema.optional(textList),
 	publications: Schema.optional(textList),
 	inputs: Schema.optional(mutableRecord(Schema.String, Schema.Union([Schema.String, Schema.Boolean, Schema.Finite]))),
-	refs: Schema.optional(workflowBindingRefsAsWritten),
+	refs: Schema.optional(refPolicyOverrides),
 	setup: Schema.optional(looseStruct({ commands: Schema.optional(commandsInput) })),
 });
 const prepareStageAsWritten = looseStruct({

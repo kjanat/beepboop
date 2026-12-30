@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { Clock, Effect, Result } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
-import { issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
+import { authorizeActionsPublication, issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
 import type { AutomationService } from '@/automation/service.ts';
 import { routes } from '@/contract/routes.ts';
@@ -20,6 +20,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
+import type { RefPlan } from '@/domain/refs.ts';
 import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
@@ -183,6 +184,7 @@ function observed(context: EnrolledContext, stream: StreamName, operation?: stri
 const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	service: AutomationService,
 	identity: RunIdentity,
+	purpose: 'token' | 'promotion',
 	id?: ExecutionId,
 ) {
 	const mismatch = 'Tagged release publication requires a registered run for the approved release';
@@ -209,7 +211,8 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 				&& (id === undefined || execution.id === id)
 				&& execution.repository === identity.repository && execution.runId === identity.runId
 				&& execution.runAttempt === identity.runAttempt && execution.workflowSha === identity.workflowSha
-				&& execution.sourceSha === identity.sha && publishesGithubRelease(execution)
+				&& execution.sourceSha === identity.sha
+				&& (purpose === 'token' ? publishesGithubRelease(execution) : execution.workflow?.refs?.promotionJob)
 				&& execution.workflow?.mode === 'observe'
 				&& workflowRef(identity.repository, execution.workflow.file, identity.ref) === identity.workflowRef
 				&& matchesRef(execution.workflow.ref, identity.ref)
@@ -221,13 +224,20 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	const tag = identity.ref.slice(tagRefPrefix.length);
 	const parents = (yield* Effect.forEach(execution.dependencies, read)).filter(parent =>
 		parent?.state === 'succeeded' && managedReleaseForObservedTag(execution, parent)
+		&& (purpose === 'promotion' || parent.sourceSha === identity.sha)
 		&& githubRelease(parent)?.tag === tag
 	);
 	if (parents.length !== 1) return yield* forbidden(mismatch);
 	const { gateway } = service;
 	const token = yield* gateway.token(identity.repository, identity.repositoryId, { contents: 'read' });
 	const ref = yield* readGitRef(gateway, identity.repository, 'tags', tag, token);
-	if (ref?.object.type !== 'tag') return yield* forbidden('Release tag must exist and be annotated');
+	const policy = parents[0]?.workflow?.refs;
+	const lightweight = purpose === 'promotion' && policy?.phase === 'version' && policy.annotated === false;
+	if (ref?.object.type !== (lightweight ? 'commit' : 'tag')) {
+		return yield* forbidden(
+			lightweight ? 'Expected a lightweight release tag' : 'Release tag must exist and be annotated',
+		);
+	}
 	const target = yield* gateway.peelTag(identity.repository, ref.object, token);
 	if (target.type !== 'commit' || target.sha !== identity.sha) {
 		return yield* forbidden('Release tag points to another commit');
@@ -262,6 +272,18 @@ export const registerWhileParentRuns = Effect.fnUntraced(
 	},
 );
 
+// Pinned Actions interpret the response as pending Git work. Their decoder cannot represent
+// an absent branch lease and their verification step requires a public key. After the server
+// has verified the frozen plan, report no remaining work in these cases.
+function legacyRefResult(plan: RefPlan): RefPlan {
+	const { distribution, publicKey, repository, executionId, version } = plan;
+	if (
+		(distribution && distribution.expected !== distribution.sourceSha)
+		|| (!publicKey && (distribution || plan.changes.some(change => change.signed)))
+	) return { repository, executionId, version, changes: [] };
+	return plan;
+}
+
 export const workflowEndpoints = {
 	workflowToken: verifiedWorkflow(
 		routes.workflowToken,
@@ -293,7 +315,7 @@ export const workflowEndpoints = {
 					env.ownerId,
 					service.gateway,
 					log,
-					() => requireTaggedReleaseRun(service, identity, body.executionId),
+					() => requireTaggedReleaseRun(service, identity, 'token', body.executionId),
 				);
 			}),
 	),
@@ -374,29 +396,45 @@ export const workflowEndpoints = {
 				force: registered.started?.force === true,
 			};
 		})),
+	workflowPromoteRefs: workflow(
+		routes.workflowPromoteRefs,
+		(input, { identity, service, env }) => Effect.gen(function*() {
+			if (input.kind === 'actions') {
+				if (identity.repository !== 'kjanat/beepboop' || identity.deploymentEnvironment !== 'tag') {
+					return yield* forbidden('Expected the Beepboop Actions publication environment');
+				}
+				yield* authorizeActionsPublication(identity, env.ownerId, service.gateway);
+				return yield* service.coordinators.promote(identity, input.artifact);
+			}
+			if (
+				!identity.ref.startsWith(tagRefPrefix) || identity.reusableWorkflowSha !== null
+				|| identity.workflowSha !== identity.sha
+			) return yield* forbidden('Promotion requires the release tag workflow');
+			if (identity.event === 'push') yield* requireTaggedReleaseRun(service, identity, 'promotion');
+			else if (identity.event !== 'workflow_dispatch' || identity.actorId !== env.ownerId) {
+				return yield* forbidden('Only the owner can resume promotion');
+			}
+			return yield* service.coordinators.promote(identity);
+		}),
+	),
 	workflowRefsPlan: workflow(
 		routes.workflowRefsPlan,
-		(input, { identity, service }) =>
+		(input, { identity, service, request }) =>
 			service.coordinators.refs(
 				identity.repositoryId,
 				input.executionId,
 				identity,
-				false,
 				input.files ?? [],
 				input.artifact,
+			).pipe(
+				Effect.map(plan => request.headers.get('Prefer') === 'return=representation' ? plan : legacyRefResult(plan)),
 			),
 	),
 	workflowRefsComplete: workflow(
 		routes.workflowRefsComplete,
 		(input, { identity, service }) =>
-			service.coordinators.refs(
-				identity.repositoryId,
-				input.executionId,
-				identity,
-				true,
-				[],
-				undefined,
-				input.versionTag,
+			service.coordinators.confirmRefs(identity.repositoryId, input.executionId, identity, input.versionTag).pipe(
+				Effect.map(legacyRefResult),
 			),
 	),
 	workflowPublishRelease: workflow(

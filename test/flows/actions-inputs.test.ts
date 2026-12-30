@@ -35,15 +35,32 @@ test('a begin with an execution ID sends only that ID, from the input or the job
 	expect(executionIdFrom({ EXECUTION_ID: '', BEEPBOOP_EXECUTION_ID: '' })).toBeUndefined();
 });
 
-test('credential aliases and the version tag receipt are parsed before the request', () => {
+test('credential aliases are parsed before the request', () => {
 	expect(Result.isFailure(requestBody('credentials', { EXECUTION_ID: 'e1', ALIASES: '[1]' }, 0))).toBe(true);
 	expect(Result.getOrThrow(requestBody('credentials', { EXECUTION_ID: 'e1', ALIASES: '["npm-token"]' }, 0)))
 		.toEqual({ executionId: 'e1', aliases: ['npm-token'] });
-	const tag = { name: 'v1.2.3', oid: 'a'.repeat(40), commit: 'b'.repeat(40) };
-	expect(Result.getOrThrow(requestBody('refs-complete', { EXECUTION_ID: 'e1', VERSION_TAG: JSON.stringify(tag) }, 0)))
-		.toEqual({ executionId: 'e1', versionTag: tag });
-	expect(Result.isFailure(requestBody('refs-complete', { EXECUTION_ID: 'e1', VERSION_TAG: '{"name":1}' }, 0)))
-		.toBe(true);
+});
+
+test('ref publication sends only the bound execution for source releases', () => {
+	expect(Result.getOrThrow(requestBody('refs-plan', {
+		BEEPBOOP_EXECUTION_ID: 'e1',
+		VERSION_TAG: '{"name":"v2"}',
+		REF_PLAN: '{"changes":[{}]}',
+	}, 0))).toEqual({ executionId: 'e1' });
+});
+
+test('artifact publication forwards the receipt without reading a checkout', () => {
+	const env = {
+		BEEPBOOP_EXECUTION_ID: 'e1',
+		DISTRIBUTION_ARTIFACT_ID: '73',
+		DISTRIBUTION_ARTIFACT_DIGEST: 'a'.repeat(64),
+	};
+	expect(Result.getOrThrow(requestBody('refs-plan', env, 0))).toEqual({
+		executionId: 'e1',
+		artifact: { id: 73, digest: env.DISTRIBUTION_ARTIFACT_DIGEST },
+	});
+	expect(Result.isFailure(requestBody('refs-plan', { ...env, DISTRIBUTION_PATHS: '["dist/index.js"]' }, 0))).toBe(true);
+	expect(Result.isFailure(requestBody('refs-plan', { ...env, DISTRIBUTION_ARTIFACT_DIGEST: '' }, 0))).toBe(true);
 });
 
 test('registry authentication defaults to the current job and accepts an explicit execution ID', () => {

@@ -14,9 +14,9 @@ import {
 } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Schema } from 'effect';
+import { refPlanSchema } from '@/domain/refs.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
-import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 let world: World;
@@ -122,10 +122,6 @@ function dispatched(repository: Repository) {
 		.map(dispatch => dispatch.inputs.beepboop_execution_id);
 }
 
-const refPlanSchema = mutableStruct({
-	changes: mutableArray(mutableStruct({ name: Schema.String, commit: Schema.String })),
-});
-
 function refPlan(planned: { outputs: Record<string, string | undefined> }) {
 	return decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '')).changes.map(({ name, commit }) => ({
 		name,
@@ -142,8 +138,7 @@ async function publishTagged(repository: Repository, api: Api, releaseExecution:
 	const identity = runIdentity(repository, run, 'publish.yml');
 	await begin(world, identity, releaseExecution.id, releaseExecution.stream, 'release');
 	const planned = refPlan(await runAction(world, 'refs-plan', identity, { EXECUTION_ID: releaseExecution.id }));
-	for (const change of planned) repository.refs.set(`tags/${change.name}`, change.commit);
-	await runAction(world, 'refs-complete', identity, { EXECUTION_ID: releaseExecution.id });
+	for (const change of planned) expect(repository.refs.has(`tags/${change.name}`)).toBe(true);
 	world.npm.publish('widget', '1.0.1');
 	await runAction(world, 'report', identity, {
 		EXECUTION_ID: releaseExecution.id,
@@ -202,7 +197,7 @@ test('a commit after the merged version PR leaves one release, which publishes a
 	expect((await releaseExecutions(api)).map(entry => [entry.id, entry.sourceSha, entry.state])).toEqual([
 		[waiting.id, merged.sha, 'succeeded'],
 	]);
-	expect(repository.refs.get('tags/v1.0.1')).toBe(merged.sha);
+	expect(repository.tagObjects.get(repository.refs.get('tags/v1.0.1') ?? '')?.commit).toBe(merged.sha);
 });
 
 test('publishing the version commit in Beepboop works after the default branch moved on', async () => {
@@ -223,7 +218,7 @@ test('publishing the version commit in Beepboop works after the default branch m
 		merged.sha,
 		'succeeded',
 	]]);
-	expect(repository.refs.get('tags/v1.0.1')).toBe(merged.sha);
+	expect(repository.tagObjects.get(repository.refs.get('tags/v1.0.1') ?? '')?.commit).toBe(merged.sha);
 });
 
 test('releasing a version the default branch already carries pins the version commit', async () => {
@@ -259,7 +254,7 @@ test('a pushed version commit publishes itself although a later commit landed be
 		version.sha,
 		'succeeded',
 	]]);
-	expect(repository.refs.get('tags/v1.0.1')).toBe(version.sha);
+	expect(repository.tagObjects.get(repository.refs.get('tags/v1.0.1') ?? '')?.commit).toBe(version.sha);
 });
 
 test('a later commit that edits the manifest gets its own release, which supersedes the earlier one', async () => {

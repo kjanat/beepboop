@@ -8,7 +8,6 @@ import { stoppedStates } from '@/domain/execution-state-groups.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { semVer } from '@/domain/version.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { releaseNotes } from '@/github/release-notes.ts';
 import {
@@ -22,7 +21,6 @@ import {
 	updateRelease,
 } from '@/github/release-resources.ts';
 import type { GitHubRelease } from '@/github/resources.ts';
-import { decodeSync } from '@/kernel/schema/structs.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { observedDistribution } from '@/release/distribution/observation.ts';
 import {
@@ -35,7 +33,7 @@ import {
 import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseTarget } from '@/release/domain/github-release.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
-import { refsLanded, releasePublicationCommit, versionTagged } from '@/release/domain/refs.ts';
+import { refsLanded, releasePublicationCommit } from '@/release/domain/refs.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 
@@ -92,7 +90,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				});
 				// Asset transfers and note generation can outlive the tag we validated.
 				const current = yield* readGitRef(automation.gateway, execution.repository, 'tags', tag, token);
-				if (current?.object.type !== 'tag' || current.object.sha !== tagOid) {
+				if (!current || current.object.sha !== tagOid) {
 					return yield* precondition('Release tag changed before GitHub publication');
 				}
 				return releaseNotes(notes);
@@ -182,11 +180,15 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					return input;
 				}
 				const commit = releasePublicationCommit(execution, completed);
-				if (
-					!refs.some(ref => ref.name === tag && ref.commit === commit && (native || ref.oid !== ref.commit))
-				) {
-					return input;
-				}
+				const versionTag = refs.find(ref => ref.name === tag && ref.commit === commit);
+				if (!versionTag) return input;
+				if (policy?.phase === 'aliases') {
+					// Alias kinds are independent of the version tag pinned during promotion.
+					const approved = execution.refPlan?.versionTag;
+					if (!approved || approved.name !== tag || approved.commit !== commit || approved.oid !== versionTag.oid) {
+						return input;
+					}
+				} else if (policy?.annotated !== false && versionTag.oid === commit) return input;
 				const read = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
 				const release = yield* readReleaseByTag(gateway, execution.repository, tag, read);
 				if (!release || release.tag_name !== tag || release.draft !== false || release.prerelease !== prerelease) {
@@ -194,37 +196,43 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				}
 				yield* verifyImmutableRelease(release, execution.workflow?.refs?.immutable);
 				const fresh = yield* readGitRef(gateway, execution.repository, 'tags', tag, read);
-				if (!fresh || !refs.some(ref => ref.name === tag && ref.oid === fresh.object.sha)) return input;
+				if (fresh?.object.sha !== versionTag.oid) return input;
 				if (execution.draftRelease?.tagOid && execution.draftRelease.tagOid !== fresh.object.sha) return input;
+				if (execution.confirmedTagOid && execution.confirmedTagOid !== fresh.object.sha) return input;
 				const pinned = yield* gateway.peelTag(execution.repository, fresh.object, read);
 				if (pinned.type !== 'commit' || pinned.sha !== commit) return input;
-				if (native) {
-					for (const change of execution.refPlan?.changes ?? []) {
-						if (change.name === tag) continue;
-						const companion = yield* readGitRef(gateway, execution.repository, 'tags', change.name, read);
-						if (!companion || companion.object.sha !== change.expected) return input;
-						const pinnedCompanion = yield* gateway.peelTag(execution.repository, companion.object, read);
-						if (pinnedCompanion.type !== 'commit' || pinnedCompanion.sha !== commit) return input;
-					}
-				}
 				yield* archives.verify(execution, release, read);
 				let next = yield* released(execution, release, tag, commit);
-				const landed = !policy || (native
-					? versionTagged(
-						policy,
-						yield* fromSync(() => decodeSync(semVer, version)),
-						commit,
-						refs,
-						modulePrefixes,
-					)
-					: (yield* refsLanded(
-						policy,
-						version,
-						commit,
-						refs,
-						modulePrefixes,
-					)));
+				// An observed tag alone cannot prove that the configured registry promotion ran.
+				if (policy?.promotionJob && !tagged) return input;
+				const landed = !policy || (yield* refsLanded(
+					policy,
+					version,
+					commit,
+					refs,
+					modulePrefixes,
+					(path, sha) => gateway.file(execution.repository, path, sha, read),
+					(ref, signed) => Effect.gen(function*() {
+						if (ref.name !== tag) {
+							const current = yield* readGitRef(gateway, execution.repository, 'tags', ref.name, read);
+							if (current?.object.sha !== ref.oid) {
+								return yield* precondition(`Tag ${ref.name} changed during reconciliation`);
+							}
+						}
+						if (ref.oid !== ref.commit) {
+							yield* gateway.verifyTag(
+								execution.repository,
+								execution.repositoryId,
+								ref.oid,
+								ref.name,
+								ref.commit,
+								signed,
+							);
+						}
+					}),
+				));
 				if (!landed) return native ? input : next;
+				if (policy?.phase === 'version') next = { ...next, confirmedTagOid: fresh.object.sha };
 				if (policy && !tagged) {
 					next = {
 						...next,
@@ -259,21 +267,21 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					if (!completed) {
 						return yield* precondition('Release operation requires a completed release');
 					}
-					if (
-						workflow.refs?.distribution
-						&& (!execution.refPlan?.distribution
-							|| !execution.publications.some(publication =>
-								publication.id === `refs:${execution.operation}` && publication.outcome === 'succeeded'
-							))
-					) {
-						return yield* precondition('Confirm distribution refs and ancestry before publishing the release');
+					if (workflow.refs?.phase === 'version') {
+						const confirmed = execution.refPlan && execution.publications.some(
+							publication => publication.id === `refs:${execution.operation}` && publication.outcome === 'succeeded',
+						);
+						if (workflow.refs.distribution && (!confirmed || !execution.refPlan?.distribution)) {
+							return yield* precondition('Confirm distribution refs and ancestry before publishing the release');
+						}
+						if (!confirmed) return yield* precondition('Confirm version refs before publishing the release');
 					}
 					const target = yield* fromSync(() => githubRelease(execution));
 					if (!target) return yield* precondition('Release operation has no version');
 					const { tag, prerelease } = target;
 					const commit = releasePublicationCommit(execution, completed);
 					const gateway = automation.gateway;
-					if (execution.refPlan?.distribution) {
+					if (execution.refPlan) {
 						const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
 						const problem = yield* refPublication.distributionProblem(execution, execution.refPlan, refs);
 						if (problem) return yield* precondition(problem);
@@ -288,10 +296,25 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					const ref = yield* readGitRef(gateway, execution.repository, 'tags', tag, read);
 					if (ref === undefined) return yield* precondition('Publish the release tag before the release');
 					const object = ref.object;
-					if (execution.draftRelease?.tagOid && execution.draftRelease.tagOid !== object.sha) {
+					if (
+						(execution.confirmedTagOid && execution.confirmedTagOid !== object.sha)
+						|| (execution.draftRelease?.tagOid && execution.draftRelease.tagOid !== object.sha)
+					) {
 						return yield* precondition('Release tag changed before GitHub publication');
 					}
-					if (object.type !== 'tag') return yield* precondition('Release tag must be annotated');
+					if (object.type !== 'tag' && workflow.refs?.annotated !== false) {
+						return yield* precondition('Release tag must be annotated');
+					}
+					if (workflow.refs?.phase === 'version' && object.type === 'tag') {
+						yield* gateway.verifyTag(
+							execution.repository,
+							execution.repositoryId,
+							object.sha,
+							tag,
+							commit,
+							workflow.refs.signed,
+						);
+					}
 					const pinned = yield* gateway.peelTag(execution.repository, object, read);
 					if (pinned.type !== 'commit' || pinned.sha !== commit) {
 						return yield* precondition('Release tag points to another commit');

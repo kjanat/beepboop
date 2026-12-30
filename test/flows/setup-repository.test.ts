@@ -420,9 +420,9 @@ test('a shared release workflow gates its binary jobs, uploads before the tag an
 	const order = (jobs.publish?.steps ?? []).map(step => step.id ?? step.uses ?? '');
 	const index = (name: string) => order.findIndex(entry => entry.includes(name));
 	expect(index('beepboop_publish')).toBeLessThan(index('beepboop_binaries'));
-	expect(index('beepboop_binaries')).toBeLessThan(index('beepboop_token'));
-	expect(index('beepboop_token')).toBeLessThan(index('publish-release'));
-	expect(source).toContain("fromJSON(steps.beepboop_token.outputs.git-identity || '{}')");
+	expect(index('beepboop_binaries')).toBeLessThan(index('beepboop_refs'));
+	expect(index('beepboop_refs')).toBeLessThan(index('publish-release'));
+	expect(source).not.toContain('beepboop_token');
 	expect(source).not.toContain('outputs.gitId');
 	expect((await previewSetup(api, repository.name)).edits).toEqual([]);
 
@@ -450,8 +450,8 @@ test('binaries added to an existing shared ledger workflow upload after the crat
 	const order = (jobs.publish?.steps ?? []).map(step => step.id ?? step.uses ?? '');
 	const index = (name: string) => order.findIndex(entry => entry.includes(name));
 	expect(index('download-artifact')).toBeGreaterThan(index('beepboop_publish'));
-	expect(index('beepboop_binaries')).toBeLessThan(index('beepboop_token'));
-	expect(index('beepboop_token')).toBeLessThan(index('publish-release'));
+	expect(index('beepboop_binaries')).toBeLessThan(index('beepboop_refs'));
+	expect(index('beepboop_refs')).toBeLessThan(index('publish-release'));
 });
 
 const releaseMode = mutableStruct({

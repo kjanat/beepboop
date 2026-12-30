@@ -79,6 +79,7 @@ export interface Route<Q extends Contract = Contract, R extends Contract = Contr
 	method: Method;
 	path: `/api/${string}`;
 	deprecatedPath?: `/api/${string}`;
+	replacedBy?: `/api/${string}`;
 	auth: Auth;
 	idempotent: boolean;
 	request: Q;
@@ -738,6 +739,17 @@ export const routes = {
 		request: mutableStruct({}),
 		response: mutableStruct({ key: Schema.NonEmptyString }),
 	}),
+	workflowPromoteRefs: route({
+		method: 'POST',
+		path: '/api/workflow/promote-refs',
+		auth: 'workflow',
+		idempotent: true,
+		request: Schema.Union([
+			mutableStruct({ kind: Schema.Literal('actions'), artifact: mutableStruct({ id, digest: text }) }),
+			mutableStruct({ kind: Schema.Literal('aliases') }),
+		]),
+		response: Schema.NullOr(refPlanSchema),
+	}),
 	workflowRefsPlan: route({
 		method: 'POST',
 		path: '/api/workflow/refs-plan',
@@ -759,11 +771,12 @@ export const routes = {
 	workflowRefsComplete: route({
 		method: 'POST',
 		path: '/api/workflow/refs-complete',
+		replacedBy: '/api/workflow/refs-plan',
 		auth: 'workflow',
 		idempotent: true,
-		request: mutableStruct({
+		request: strictStruct({
 			executionId: executionIdentifier,
-			versionTag: Schema.optional(mutableStruct({ name: text, oid: sha, commit: sha })),
+			versionTag: Schema.optional(strictStruct({ name: text, oid: sha, commit: sha })),
 		}),
 		response: refPlanSchema,
 	}),

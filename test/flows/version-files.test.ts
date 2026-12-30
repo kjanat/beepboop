@@ -7,6 +7,7 @@ import { preparationArtifacts } from '@/automation/preparation-artifacts.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { applyVersionFiles } from '@/discovery/domain/editing/version-files.ts';
+import { versionReader } from '@/discovery/domain/version-fields/read.ts';
 import { compactEdit, expandEdit, matchesOutput, reviewEdit } from '@/domain/compact-edit.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import { requireReady } from '@/domain/repository.ts';
@@ -448,6 +449,51 @@ async function update(original: string, rules: unknown[], current = original) {
 	);
 	return { result, content: files['README.md'] };
 }
+
+test('YAML version fields distinguish property names from typed keys and array indexes', async () => {
+	const source = '"1": ["1.0.0"]\n1: ["2.0.0"]\n';
+	const rule = { format: 'yaml' as const, path: 'README.md', key: ['1', 0] };
+	const reader = versionReader(source);
+	expect(await Effect.runPromise(reader.read(rule))).toBe('1.0.0');
+	const { content, result } = await update(source, [rule]);
+	expect(Result.isSuccess(result)).toBe(true);
+	expect(content).toBe('"1": ["1.1.0"]\n1: ["2.0.0"]\n');
+	for (const key of [['1', '0'], [1, 0]]) {
+		expect((await Effect.runPromise(Effect.flip(reader.read({ ...rule, key })))).message).toContain('missing');
+	}
+});
+
+test.each(['json', 'yaml'] as const)('duplicate %s fields are not readable or editable', async format => {
+	const source = '{\n  "version": "private",\n  "version": "1.0.0"\n}';
+	const rule = { format, path: 'README.md', key: ['version'] };
+	const failure = await Effect.runPromise(Effect.flip(versionReader(source).read(rule)));
+	expect(failure.message).toContain('line 3, column 3');
+	expect(failure.message).toContain('DUPLICATE_KEY');
+	expect(failure.message).not.toContain('private');
+	expect(failure.cause).toMatchObject({ code: 'DUPLICATE_KEY' });
+	const { result, content } = await update(source, [rule]);
+	expect(Result.isFailure(result)).toBe(true);
+	expect(content).toBe(source);
+});
+
+test('a YAML-compatible document still needs strict JSON syntax for a JSON selector', async () => {
+	const reader = versionReader('version: 1.0.0\n');
+	const selector = { path: 'README.md', key: ['version'] };
+	expect(await Effect.runPromise(reader.read({ ...selector, format: 'yaml' }))).toBe('1.0.0');
+	const failure = await Effect.runPromise(Effect.flip(reader.read({ ...selector, format: 'json' })));
+	expect(failure.message).toContain('Invalid JSON');
+	expect(failure.cause).toBeDefined();
+});
+
+test('a text read can stop at the second match while edits validate the entire file', async () => {
+	const source = 'version="1" version="2" version="unfinished';
+	const rule = { ...literal, format: 'text' as const };
+	const failure = await Effect.runPromise(Effect.flip(versionReader(source).read(rule)));
+	expect(failure.message).toContain('exactly one');
+	const { result, content } = await update(source, [rule]);
+	expect(Result.isFailure(result) && result.failure.message).toContain('suffix is missing');
+	expect(content).toBe(source);
+});
 
 test('TOML versions can select a quoted key inside an array of tables', async () => {
 	const path = 'versions.toml';

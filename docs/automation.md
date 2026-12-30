@@ -7,8 +7,9 @@ setup, its first release, and recovery when a publication needs attention.
 ## Set up a repository
 
 1. Install the [Beepboop GitHub App](https://github.com/apps/beepboop-by-kjanat)
-   on the repository. Approve **Workflows: write** if Beepboop will propose
-   changes under `.github/workflows/`.
+   on the repository. Approve **Contents: write** and **Workflows: write**
+   for the App to publish release refs. Beepboop also needs **Workflows: write**
+   to propose changes under `.github/workflows/`.
 2. In [Beepboop](https://beepboop.kjanat.dev), select **Inspect**. Beepboop
    reads the default branch and finds packages, workflows, and release tags.
 3. Select **Configure releases**. A *release stream* groups packages and jobs
@@ -17,7 +18,7 @@ setup, its first release, and recovery when a publication needs attention.
    publication schedules.
 4. Preview the changes and open the setup PR. Review the package destinations,
    version files, and workflow steps. For a repository with an existing
-   tag-triggered release, check which workflow pushes the tag and which
+   tag-triggered release, check which operation creates the tag and which
    workflows it starts. Setup keeps existing triggers unless you choose to
    replace them.
 5. Merge the setup PR and inspect the repository again. The release
@@ -46,6 +47,14 @@ planned Cargo, npm, PyPI, or NuGet publications. A workflow with its own publish
 send each package result through
 [`actions/report`](../packages/actions/actions/report/README.md). Mark the
 destinations required for completion with `mustPublish` in the stream.
+
+Call [`actions/publish-refs`](../packages/actions/actions/publish-refs/README.md)
+after `begin` to publish the version tags. Beepboop verifies the OIDC request,
+creates the configured tag objects and updates all refs in a single transaction.
+A distribution can supply built files or an artifact ID and digest. Request
+moving aliases in a separate operation after its required publications succeed.
+Remove any `actions/token` step used only to push refs, along with its token
+and Git identity inputs. Keep credentials needed by other steps.
 
 ## Give the workflow access
 

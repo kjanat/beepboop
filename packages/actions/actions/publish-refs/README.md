@@ -1,45 +1,37 @@
 # Publish release refs
 
-Use this action to publish the version tag or move the major and minor aliases
-authorized by the execution's ref plan. Give the job `id-token: write` and run
-[begin](../begin/README.md) in the same job. Then get a repository token with
-[token](../token/README.md) and pass its Git identity to the push step.
+Run [begin](../begin/README.md) in the same job and grant `id-token: write`.
+The action uses GitHub OIDC to request publication for the bound execution.
+Beepboop prepares the tag objects, updates the authorized refs together and
+verifies the result before the step succeeds. A retry reuses the frozen plan.
 
 ```yaml
-- uses: kjanat/beepboop/actions/token@v1
-  id: token
-  with:
-    permission-contents: write
 - uses: kjanat/beepboop/actions/publish-refs@v1
-  env:
-    ${{ insert }}: ${{ fromJSON(steps.token.outputs.git-identity) }}
-  with:
-    token: ${{ steps.token.outputs.token }}
 ```
 
-A job that publishes source-only refs needs no checkout. Without a Git
-repository in the workspace, the action fetches the release commit into a
-temporary repository and removes it afterwards. Distribution through `files`
-reads the built files from a checkout.
+The Beepboop GitHub App installation needs `contents: write` and
+`workflows: write` to publish refs. These permissions stay on the server.
+For source tags and aliases the job needs no checkout, Git identity or
+repository token. A distribution submitted through `files` needs a checkout
+with `contents: read` to compare the build with the approved source.
 
-Git takes the tagger of an annotated tag from `GIT_COMMITTER_NAME` and
-`GIT_COMMITTER_EMAIL`. Insert the `git-identity` output of `actions/token` into the
-step environment. A rerun of the same plan reuses a published tag object that
-already names the planned commit.
+When upgrading a pinned action, select a release that supports server-side
+publication before removing credentials. Delete `with.token` and the
+`git-identity` environment entry from the publication step. Remove its
+`actions/token` step if no other step uses it.
 
 ## Inputs
 
 | Input             | Purpose                                                                                 |
 | ----------------- | --------------------------------------------------------------------------------------- |
-| `token`           | Required. Repository token with `contents: write`.                                      |
+| `token`           | Deprecated and ignored. Remove this input from existing workflows.                      |
 | `files`           | JSON array of configured distribution paths relative to the checkout. Defaults to `[]`. |
 | `artifact-id`     | GitHub Actions artifact ID for a built distribution. Supply it with `artifact-digest`.  |
 | `artifact-digest` | SHA-256 digest returned by `actions/upload-artifact`. Supply it with `artifact-id`.     |
 | `service`         | Beepboop service origin. Defaults to `https://beepboop.kjanat.dev`.                     |
 
 Use either `files` or the artifact inputs for a distribution. Omit both for
-a source-only release. The action confirms the push with Beepboop and
-declares no step outputs.
+a source-only release. The action declares no step outputs.
 
 ## Uploading a distribution artifact
 
@@ -66,8 +58,7 @@ would produce `main.mjs` and `post.mjs` and is rejected. No attestation file is
 needed to establish the archive root.
 
 Run these steps from the repository root, after building the distribution. The
-paths must match the distribution configuration. `token` below is the existing
-`actions/token` step's ID.
+paths must match the distribution configuration.
 
 ```yaml
 - uses: kjanat/actions-shells@v0.2.1
@@ -105,10 +96,7 @@ paths must match the distribution configuration. `token` below is the existing
       dist/main.mjs
       dist/post.mjs
 - uses: kjanat/beepboop/actions/publish-refs@v1
-  env:
-    ${{ insert }}: ${{ fromJSON(steps.token.outputs.git-identity) }}
   with:
-    token: ${{ steps.token.outputs.token }}
     artifact-id: ${{ steps.distribution.outputs.artifact-id }}
     artifact-digest: ${{ steps.distribution.outputs.artifact-digest }}
 ```

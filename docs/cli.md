@@ -360,8 +360,8 @@ beepboop adopt owner/repository --release-file release.yml \
   when the proposal has several groups, and a new name adds a group.
 - `--package` and `--must-publish` take a package name or PURL and repeat.
   `--must-publish` defaults to the `--package` list.
-- `--companion-module` takes a Go module name or PURL and repeats. The release
-  also pushes that module's version tag on the release commit.
+- `--companion-module` takes a Go module name or PURL and repeats. Beepboop
+  also publishes that module's version tag on the release commit.
 - `--version-scope`, `--start-from` (`action` only), `--version-lands`,
   `--version-pr-merge` and `--publish-when` take the values of `versionScope`,
   `startFrom`, `versionLands`, `prepare.versionPrMerge` and `publishWhen` in
@@ -455,7 +455,7 @@ A workflow choice has these fields:
   them. A workflow that already reports through Beepboop needs no new mappings.
 - `credentials`, which maps environment variable names to secret aliases for
   the commands step.
-- `tagPrefix`, the prefix of the version tag the workflow pushes, such as `v`.
+- `tagPrefix`, the prefix of the version tag Beepboop publishes, such as `v`.
 - `binaries`, Go or Cargo builds for the release assets.
 
 A preview with unresolved trigger conflicts stays blocked until you choose

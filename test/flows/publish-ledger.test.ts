@@ -905,13 +905,13 @@ test('a retry after the branch moved finishes a published release whose run left
 	const { execution, identity } = started(begun, 'main');
 	const run = repository.runs.find(entry => entry.id === identity.runId);
 	if (!run || !execution.draftRelease) throw new Error('Expected a dispatched run with a draft release');
-	const draft = execution.draftRelease.id, tag = 'a'.repeat(40);
+	const draft = execution.draftRelease.id;
 	await withIdentity(world, identity, async () => {
 		await Effect.runPromise(workflowCall(world, '/api/workflow/refs-plan', { executionId: execution.id }));
-		world.github.recordTag(repository, 'v1.1.0', tag, execution.sourceSha, false);
-		await Effect.runPromise(workflowCall(world, '/api/workflow/refs-complete', { executionId: execution.id }));
 		await Effect.runPromise(workflowCall(world, '/api/workflow/release', { executionId: execution.id }));
 	});
+	const tag = repository.refs.get('tags/v1.1.0');
+	expect(tag).toBeDefined();
 	const published = () => repository.releases.map(release => [release.id, release.tag, release.draft]);
 	expect(published()).toEqual([[draft, 'v1.1.0', false]]);
 	const state: Cargo = { commands: [], outcomes: { lint: ['fail'] } };

@@ -1,6 +1,10 @@
 import { RE2 } from '@kjanat/re2-wasm';
 import { Result, Schema } from 'effect';
-import { maximumTextVersionPatternLength, versionFileRulesWithPattern } from '@/domain/version-file-rules.ts';
+import {
+	maximumTextVersionPatternLength,
+	versionFields,
+	versionFileRulesWithPattern,
+} from '@/domain/version-file-rules.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
 
 function compiledTextVersionPattern(pattern: string) {
@@ -31,6 +35,12 @@ export type Re2Pattern = typeof re2Pattern.Type;
 export function textVersionPattern(pattern: Re2Pattern) {
 	return compiledTextVersionPattern(pattern);
 }
+
+export const versionFieldSchema = Schema.Union(versionFields(re2Pattern, {})).annotate({
+	identifier: 'versionField',
+	description: 'Read one string from a JSON, YAML, TOML or text file at a repository-relative path.',
+});
+export type VersionField = Decoded<typeof versionFieldSchema>;
 
 export const versionFileSchema = versionFileRulesWithPattern(re2Pattern);
 export type VersionFile = Decoded<typeof versionFileSchema>;

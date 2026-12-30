@@ -33,7 +33,7 @@ import {
 import { registry } from '@/domain/package-publication.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { packageIdentity, parsePackageIdentity, purlDefinitions } from '@/domain/purl/index.ts';
-import { refPolicyValue } from '@/domain/refs.ts';
+import { refPolicyValue } from '@/domain/ref-policy.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import type { ReleaseStart } from '@/domain/release-start.ts';
 import { storedReleaseStarts } from '@/domain/release-start.ts';
@@ -934,6 +934,71 @@ test('the parser and schema agree on tag prefixes with directories', () => {
 	}
 });
 
+test('the published schema reuses one workflow and ref policy through every binding', async () => {
+	const document = Result.getOrThrow(record(await Bun.file(schemaPath).json()));
+	const definitions = Result.getOrThrow(record(document.$defs));
+	for (const name of ['workflow', 'refPolicy', 'refAlias', 'versionField']) {
+		expect(Object.keys(definitions).filter(key => key === name || key.startsWith(`${name}_`))).toEqual([name]);
+	}
+	expect(definitions.workflow).toMatchObject({ properties: { refs: { $ref: '#/$defs/refPolicy' } } });
+	expect(definitions.releaseStage).toMatchObject({ properties: { workflow: { $ref: '#/$defs/workflow' } } });
+
+	const published = new Validator(document, '2020-12', false);
+	const metadata = { format: 'toml', path: 'tools.toml', key: ['tools', 0, 'version'] };
+	const refs = { phase: 'aliases', aliases: [{ prefix: 'upstream-', metadata }] };
+	for (const stage of ['prepare', 'release', 'promote', 'workflows']) {
+		const validate = (policy: unknown) => {
+			const workflow = { file: 'publish.yml', refs: policy };
+			const binding = stage === 'workflows' ? { publish: workflow } : { workflow };
+			return published.validate({ streams: { main: { [stage]: binding } } });
+		};
+		expect(validate(refs).errors).toEqual([]);
+		expect(validate({ ...refs, signed: true, annotated: false }).valid).toBe(false);
+	}
+});
+
+test.each([
+	{
+		reason: 'a path outside the repository',
+		policy: {
+			phase: 'aliases',
+			aliases: [{ prefix: 'upstream-', metadata: { file: '../tools.json', key: 'version' } }],
+		},
+	},
+	{
+		reason: 'a Git directory selector',
+		policy: {
+			phase: 'aliases',
+			aliases: [{ prefix: 'upstream-', metadata: { path: 'a/.GiT/config', format: 'toml', key: ['version'] } }],
+		},
+	},
+	{ reason: 'duplicate selectors', policy: { phase: 'aliases', aliases: ['major', 'major'] } },
+	{ reason: 'a version-only promotion job', policy: { phase: 'version', promotionJob: 'Promote' } },
+	{ reason: 'signing a lightweight tag', policy: { phase: 'version', signed: true, annotated: false } },
+	{
+		reason: 'a write template in a read selector',
+		policy: {
+			phase: 'aliases',
+			aliases: [{
+				prefix: 'upstream-',
+				metadata: { path: 'tool.yml', format: 'yaml', key: ['v'], template: '{version}' },
+			}],
+		},
+	},
+	{
+		reason: 'an empty key path',
+		policy: {
+			phase: 'aliases',
+			aliases: [{ prefix: 'upstream-', metadata: { path: 'tool.json', format: 'json', key: [] } }],
+		},
+	},
+])('configuration and the published schema reject $reason', async ({ policy }) => {
+	const published = new Validator(Result.getOrThrow(record(await Bun.file(schemaPath).json())), '2020-12', false);
+	const document = { streams: { main: { workflows: { publish: { file: 'publish.yml', refs: policy } } } } };
+	expect(safeDecode(configurationSchema, document).success).toBe(false);
+	expect(published.validate(document).valid).toBe(false);
+});
+
 test('distribution refs require signed immutable version publication in every configuration decoder', async () => {
 	const published = new Validator(Result.getOrThrow(record(await Bun.file(schemaPath).json())), '2020-12', false);
 	for (
@@ -964,6 +1029,7 @@ test('distribution refs require signed immutable version publication in every co
 		distribution: { files: ['dist/main.mjs', 'dist/main.mjs'], ancestry: 'ours' },
 	};
 	const document = { streams: { main: { release: { workflow: { file: 'publish.yml', refs: repeated } } } } };
+	expect(published.validate(document).valid).toBe(false);
 	const decoded = safeDecode(configurationSchema, document);
 	expect(decoded.success ? [] : schemaIssues(decoded.error).map(issueMessage)).toContain(
 		'streams.main.release.workflow.refs.distribution.files: Use distinct, non-overlapping repository-relative distribution file paths outside Git and workflows',

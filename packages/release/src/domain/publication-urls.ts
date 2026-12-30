@@ -19,6 +19,7 @@ type TargetExecution = Pick<
 	| 'release'
 	| 'draftRelease'
 	| 'moduleTags'
+	| 'refPlan'
 	| 'discoveredPublicationIds'
 >;
 
@@ -60,7 +61,11 @@ export function plannedPublicationUrls(execution: TargetExecution): {
 		execution.release?.tag ?? execution.draftRelease?.tag,
 	);
 	const urls = new Map<string, string>();
-	if (refTag) urls.set(refId, githubHref(execution.repository, 'tree', refTag));
+	const plannedAlias = policy?.phase === 'aliases' && execution.refPlan?.changes.length === 1
+		? execution.refPlan.changes[0]?.name
+		: undefined;
+	const name = plannedAlias ?? refTag;
+	if (name) urls.set(refId, githubHref(execution.repository, 'tree', name));
 	for (const id of targets) {
 		const target = resolvePublicationTarget(id, execution.publications, execution.version);
 		const url = target && publicationTargetHref(target, execution.repository, releaseTag);

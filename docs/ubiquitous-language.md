@@ -105,10 +105,10 @@ configuration file model and the schemas of the API contract.
   `replace-with-dispatch` or `keep-and-block-conflicts`.
   - *Code* `setup.existingTriggers`, `ExistingTriggersChoice`, `existingTriggersChoices`
   - *Do not use* `triggers`, `review`, `dispatchOnly`, `preserve` (deprecated aliases)
-- **ref policy** The tags that a binding pushes: `phase: version` for the version tag,
+- **ref policy** The tags that a binding authorizes: `phase: version` for the version tag,
   `phase: aliases` for moving alias tags. The name `phase` is undecided, see
   [Undecided terms](#undecided-terms).
-  - *Code* `RefPolicy`, `refPolicyValue` (`refs.ts`), `binding.refs`
+  - *Code* `RefPolicy`, `refPolicy`, `refPolicyValue` (`ref-policy.ts`), `binding.refs`
 - **tag prefix** The text before the version in a version tag, such as `v` or `cli-v`.
   - *Code* `tagPrefixPattern`, `validTagPrefix` (`catalog.ts`), `tagPrefix(source)`
     (`version-tags.ts`)
@@ -116,8 +116,8 @@ configuration file model and the schemas of the API contract.
   an optional key.
   - *Code* `VersionSource`, `versionSourceSchema`, `parseVersionSource` (`version-tags.ts`)
 - **version file** A file and pattern that hold a version for managed preparation.
-  - *Code* `versionFileSchema`, `Re2Pattern` (`version-files.ts`)
-- **companion module** A Go module whose version tag a stream pushes on its release commit beside
+  - *Code* `versionFileSchema`, `versionFieldSchema`, `Re2Pattern` (`version-files.ts`)
+- **companion module** A Go module whose version tag Beepboop publishes on the release commit beside
   its own tag.
   - *Code* `companionModules`, `companionModulesSentence`
 - **module move** The change of a Go module path to a later major version, such as `/v2` to `/v3`,
@@ -279,7 +279,7 @@ configuration file model and the schemas of the API contract.
 - **secret delivery state** Whether copying a credential version to a GitHub secret `succeeded` or
   `failed`.
   - *Code* `SecretDeliveryState`, `secretDeliveryStates`
-- **token purpose** Why a workflow asks for an App token, such as `publish-actions`.
+- **token purpose** Why a workflow asks for an App token, such as `publish-tagged-release`.
   - *Code* `TokenPurpose`, `tokenPurposes`, `publishActionsPurpose` (`workflow-token-purposes.ts`)
 - **notification kind** What a notification destination posts to.
   - *Code* `NotificationKind`, `notificationKinds`, `notificationKindLabels`
@@ -767,7 +767,7 @@ raw file reads.
 `packages/actions` holds the GitHub Actions client and the Beepboop actions.
 
 - **action mode** What one call of the Actions client does: `start`, `begin`, `prepared`, `report`,
-  `credentials`, `triage`, `refs-plan`, `refs-complete`, `publish-release` or `token`.
+  `credentials`, `triage`, `refs-plan`, `publish-release` or `token`.
   - *Code* `Mode`, `modes`, `modeRoutes`, `parseMode` (`protocol.ts`)
 - **begin** The step that binds a workflow run to its execution and returns its context.
   - *Code* mode `begin`, `actions/begin`
@@ -779,8 +779,8 @@ raw file reads.
 - **publish-release** The step that publishes the GitHub release of a release execution.
   - *Code* mode `publish-release`, route `workflowPublishRelease`
   - *Do not use* `/api/workflow/release` (deprecated alias)
-- **publish refs** The steps that plan, push and complete the version and alias tags.
-  - *Code* `publishRefs` (`refs.ts`), modes `refs-plan`, `refs-complete`
+- **publish refs** An authenticated request for the service to plan, update and verify release refs.
+  - *Code* `RefPublication` (`ref-publication.ts`), mode `refs-plan`
 - **registry authentication** The credentials supplied to a registry command. `actions/publish`
   resolves a write token separately for each claimed npm package or crate. `actions/credentials`
   returns an `auth` environment for other commands using the bound execution's targets, a uniquely

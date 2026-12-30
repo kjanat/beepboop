@@ -2,17 +2,16 @@ import { Buffer } from 'node:buffer';
 import type { Hash } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { Effect, Result } from 'effect';
+import type { TextField, TextRule } from '@/discovery/domain/version-fields/text.ts';
+import { textField, textMatches } from '@/discovery/domain/version-fields/text.ts';
 import { excerpt, maxVersionFileBytes, replacement, reviewEdit } from '@/domain/compact-edit.ts';
 import type { Edit, VersionBlob } from '@/domain/inventory.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
-import { textVersionPattern } from '@/domain/version-files.ts';
-import type { RE2 } from '@/kernel/text/re2.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
-type Rule = Extract<VersionFile, { format: 'text' }>;
-export type TextEdit = { path: string; target: string } & ({ pattern: RE2 } | { prefix: string; suffix: string });
+export type TextEdit = TextField & { target: string };
 
 // Conservative subset of multiline RE2. Neither the match nor its replacement
 // can cross LF. All other expressions retain whole-document semantics.
@@ -22,52 +21,8 @@ export function linePattern(rule: VersionFile): boolean {
 	return rule.format === 'text' && 'pattern' in rule && !rule.template.includes('\n') && local.test(rule.pattern);
 }
 
-export function textEdit(rule: Rule, target: string): Result.Result<TextEdit, DomainError> {
-	const path = rule.path;
-	return 'pattern' in rule
-		? textVersionPattern(rule.pattern).pipe(
-			Result.map(pattern => ({ path, target, pattern })),
-			Result.mapError(() => precondition('Invalid text version pattern')),
-		)
-		: Result.succeed({ path, target, prefix: rule.prefix, suffix: rule.suffix });
-}
-
-function textMatches(source: string, rule: TextEdit) {
-	return Result.gen(function*() {
-		const spans: { from: number; to: number; value: string }[] = [];
-		if ('pattern' in rule) {
-			const { pattern } = rule;
-			pattern.lastIndex = 0;
-			for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
-				const span = match.indices?.groups?.version;
-				if (!span || span[0] === span[1]) {
-					return yield* Result.fail(
-						precondition('Text pattern must capture a nonempty named version group in every match'),
-					);
-				}
-				const [from, to] = span;
-				const previous = spans.at(-1);
-				if (previous && from < previous.to) return yield* Result.fail(precondition('Text version captures overlap'));
-				spans.push({ from, to, value: source.slice(from, to) });
-			}
-		} else {
-			let cursor = 0;
-			while (cursor < source.length) {
-				const start = source.indexOf(rule.prefix, cursor);
-				if (start < 0) break;
-				const from = start + rule.prefix.length;
-				const to = source.indexOf(rule.suffix, from);
-				if (to < 0) return yield* Result.fail(precondition('Text suffix is missing'));
-				const next = source.indexOf(rule.prefix, from);
-				if (next >= 0 && next < to) {
-					return yield* Result.fail(precondition('Text prefix appears before the preceding suffix'));
-				}
-				spans.push({ from, to, value: source.slice(from, to) });
-				cursor = to + rule.suffix.length;
-			}
-		}
-		return spans;
-	});
+export function textEdit(rule: TextRule, target: string): Result.Result<TextEdit, DomainError> {
+	return Result.map(textField(rule), field => ({ ...field, target }));
 }
 
 const missing = 'Text version rule must match at least once';

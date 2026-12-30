@@ -59,14 +59,14 @@ export interface CoordinatorRpc {
 	reserveUploads(id: ExecutionId, identity: RunIdentity, uploads: ArtifactUpload[]): Promise<unknown>;
 	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<unknown>;
 	report(id: ExecutionId, identity: RunIdentity, publications: Publication[], artifacts: Artifact[]): Promise<unknown>;
+	promote(identity: RunIdentity, artifact?: DistributionArtifact): Promise<unknown>;
 	refs(
 		id: ExecutionId,
 		identity: RunIdentity,
-		complete?: boolean,
 		suppliedFiles?: DistributionFile[],
 		artifact?: DistributionArtifact,
-		versionTag?: RefState,
 	): Promise<unknown>;
+	confirmRefs(id: ExecutionId, identity: RunIdentity, versionTag?: RefState): Promise<unknown>;
 	publishRelease(id: ExecutionId, identity: RunIdentity): Promise<unknown>;
 	releasePublished(tag: string): Promise<unknown>;
 	packagePublished(manager: ManagerName, name: string, version: string): Promise<unknown>;
@@ -178,13 +178,21 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		publications: Publication[],
 		artifacts: Artifact[],
 	) => Effect.Effect<Execution, DomainError>;
+	readonly promote: (
+		identity: RunIdentity,
+		artifact?: DistributionArtifact,
+	) => Effect.Effect<RefPlan | null, DomainError>;
 	readonly refs: (
 		repositoryId: number,
 		id: ExecutionId,
 		identity: RunIdentity,
-		complete: boolean,
 		suppliedFiles?: DistributionFile[],
 		artifact?: DistributionArtifact,
+	) => Effect.Effect<RefPlan, DomainError>;
+	readonly confirmRefs: (
+		repositoryId: number,
+		id: ExecutionId,
+		identity: RunIdentity,
 		versionTag?: RefState,
 	) => Effect.Effect<RefPlan, DomainError>;
 	readonly publishRelease: (
@@ -390,8 +398,12 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 				call(preparationResultSchema, repositoryId, rpc => rpc.prepared(id, identity, edits)),
 			report: (repositoryId, id, identity, publications, artifacts) =>
 				call(executionSchema, repositoryId, rpc => rpc.report(id, identity, publications, artifacts)),
-			refs: (repositoryId, id, identity, complete, suppliedFiles, artifact, versionTag) =>
-				call(refPlanSchema, repositoryId, rpc => rpc.refs(id, identity, complete, suppliedFiles, artifact, versionTag)),
+			promote: (identity, artifact) =>
+				call(Schema.NullOr(refPlanSchema), identity.repositoryId, rpc => rpc.promote(identity, artifact)),
+			refs: (repositoryId, id, identity, suppliedFiles, artifact) =>
+				call(refPlanSchema, repositoryId, rpc => rpc.refs(id, identity, suppliedFiles, artifact)),
+			confirmRefs: (repositoryId, id, identity, versionTag) =>
+				call(refPlanSchema, repositoryId, rpc => rpc.confirmRefs(id, identity, versionTag)),
 			publishRelease: (repositoryId, id, identity) =>
 				call(executionSchema, repositoryId, rpc => rpc.publishRelease(id, identity)),
 			releasePublished: (repositoryId, tag) => send(repositoryId, rpc => rpc.releasePublished(tag)),

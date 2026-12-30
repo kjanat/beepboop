@@ -1,15 +1,19 @@
 import { expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
 import type { Repository } from '@root/test/support/github.ts';
+import { bearer } from '@root/test/support/http.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld, origin } from '@root/test/support/world.ts';
-import { Effect, Schema } from 'effect';
+import { zip } from '@root/test/support/zip.ts';
+import { Effect } from 'effect';
 import { build } from 'tsdown';
-import { parse } from 'yaml';
+
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { TokenIssuer } from '@/auth/workflow-token.ts';
-import { issueWorkflowToken } from '@/auth/workflow-token.ts';
+import { authorizeActionsPublication } from '@/auth/workflow-token.ts';
+import { Automation } from '@/automation/service.ts';
 import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
 import { publishActionsPurpose } from '@/domain/workflow-token-purposes.ts';
 import { revisionFiles } from '@/github/contents.ts';
@@ -101,7 +105,7 @@ function listing(files: Files) {
 	return [...blobs, ...trees];
 }
 
-function issuedFor(trees: Record<string, Files>, truncated = false): Promise<boolean> {
+function authorizedFor(trees: Record<string, Files>, truncated = false): Promise<boolean> {
 	const identity: RunIdentity = {
 		repositoryId: 41,
 		repository: 'octo/widget',
@@ -136,13 +140,7 @@ function issuedFor(trees: Record<string, Files>, truncated = false): Promise<boo
 		freshInstallationToken: () => Effect.succeed('minted'),
 		workflowRun: () => Effect.succeed({ title: '', path: '' }),
 	};
-	const log = { audit: () => Effect.void, execution: () => Effect.undefined };
-	const body = {
-		purpose: publishActionsPurpose,
-		permissions: { contents: 'write', workflows: 'write' },
-		includeBotIdentity: false,
-	} as const;
-	return Effect.runPromise(issueWorkflowToken(identity, body, 7, issuer, log).pipe(Effect.isSuccess));
+	return Effect.runPromise(authorizeActionsPublication(identity, 7, issuer).pipe(Effect.isSuccess));
 }
 
 function file(content: string, mode = '100644'): readonly [string, string] {
@@ -151,7 +149,7 @@ function file(content: string, mode = '100644'): readonly [string, string] {
 
 const codeFiles: Files = Object.fromEntries(Object.entries(code).map(([path, text]) => [path, file(text)]));
 
-test('the publication token compares modes and refuses local uses it cannot resolve', async () => {
+test('Actions publication compares modes and refuses local uses it cannot resolve', async () => {
 	const script = { 'actions/deps/bun/action.yml': file(bun), 'actions/deps/bun/setup.sh': file('echo\n') };
 	const at = (uses: string, extra: Files = script): Files => ({
 		...codeFiles,
@@ -163,8 +161,8 @@ jobs:
 `),
 		...extra,
 	});
-	expect(await issuedFor({ [run]: at('$/actions/deps/bun'), [head]: at('$/actions/deps/bun') })).toBe(true);
-	expect(await issuedFor({ [run]: at('$/actions/deps/bun'), [head]: at('$/actions/deps/bun') }, true)).toBe(false);
+	expect(await authorizedFor({ [run]: at('$/actions/deps/bun'), [head]: at('$/actions/deps/bun') })).toBe(true);
+	expect(await authorizedFor({ [run]: at('$/actions/deps/bun'), [head]: at('$/actions/deps/bun') }, true)).toBe(false);
 	const insertDirectives = {
 		'actions/deps/bun/action.yml': file(
 			`\
@@ -179,33 +177,35 @@ runs:
 		),
 	};
 	expect(
-		await issuedFor({
+		await authorizedFor({
 			[run]: at('$/actions/deps/bun', insertDirectives),
 			[head]: at('$/actions/deps/bun', insertDirectives),
 		}),
 	).toBe(true);
 	expect(
-		await issuedFor({
+		await authorizedFor({
 			[run]: at('$/actions/deps/bun'),
 			[head]: at('$/actions/deps/bun', { ...script, 'actions/deps/bun/setup.sh': file('echo\n', '100755') }),
 		}),
 	).toBe(false);
-	expect(await issuedFor({ [run]: at('./${{ matrix.action }}'), [head]: at('./${{ matrix.action }}') })).toBe(false);
-	expect(await issuedFor({ [run]: at('$/actions/missing'), [head]: at('$/actions/missing') })).toBe(false);
+	expect(await authorizedFor({ [run]: at('./${{ matrix.action }}'), [head]: at('./${{ matrix.action }}') })).toBe(
+		false,
+	);
+	expect(await authorizedFor({ [run]: at('$/actions/missing'), [head]: at('$/actions/missing') })).toBe(false);
 	const broken = { 'actions/deps/bun/action.yml': file('runs: [\n') };
-	expect(await issuedFor({ [run]: at('$/actions/deps/bun', broken), [head]: at('$/actions/deps/bun', broken) }))
+	expect(await authorizedFor({ [run]: at('$/actions/deps/bun', broken), [head]: at('$/actions/deps/bun', broken) }))
 		.toBe(false);
 	expect(
-		await issuedFor({
+		await authorizedFor({
 			[run]: at('./', { 'action.yml': file(bun), 'README.md': file('one\n') }),
 			[head]: at('./', { 'action.yml': file(bun), 'README.md': file('two\n') }),
 		}),
 	).toBe(false);
 	const { 'src/tooling/runtime.ts': _, ...withoutRuntime } = at('$/actions/deps/bun');
-	expect(await issuedFor({ [run]: withoutRuntime, [head]: withoutRuntime })).toBe(false);
+	expect(await authorizedFor({ [run]: withoutRuntime, [head]: withoutRuntime })).toBe(false);
 });
 
-test('an older run gets the publication token while only code outside the publish job changed', async () => {
+test('the Actions workflow cannot obtain an App ref write token', async () => {
 	const repository = widget(world.github);
 	const run = publishable(repository);
 	world.github.push(repository, {
@@ -217,7 +217,7 @@ Moved on.
 		'src/automation/service.ts': 'export {};\n',
 		'packages/cli/src/index.ts': 'export {};\n',
 	}, 'Change server code');
-	expect(await publicationToken(repository, run)).toBe(200);
+	expect(await publicationToken(repository, run)).toBe(403);
 });
 
 test('an unknown token purpose is refused at the request boundary', async () => {
@@ -225,34 +225,24 @@ test('an unknown token purpose is refused at the request boundary', async () => 
 	expect(await publicationToken(repository, publishable(repository), 'publish-everything')).toBe(400);
 });
 
-test('an older run is refused once the publish workflow changes', async () => {
-	const repository = widget(world.github);
-	const run = publishable(repository);
-	world.github.push(repository, {
-		'.github/workflows/publish-actions.yml': workflow.replace('bun src', 'bun --smol src'),
-	}, 'Change the publish workflow');
-	expect(await publicationToken(repository, run)).toBe(403);
-});
-
-test('an older run is refused once a local action that the publish workflow uses changes', async () => {
-	const repository = widget(world.github);
-	const run = publishable(repository);
-	world.github.push(repository, { 'actions/deps/bun/action.yml': `${bun}# changed\n` }, 'Change a nested action');
-	expect(await publicationToken(repository, run)).toBe(403);
-});
-
-test('an older run is refused once the reusable workflow that the publish workflow calls changes', async () => {
-	const repository = widget(world.github);
-	const run = publishable(repository);
-	world.github.push(repository, { '.github/workflows/ci.yml': 'name: CI\n' }, 'Change the reusable workflow');
-	expect(await publicationToken(repository, run)).toBe(403);
-});
-
-test('an older run is refused once a script that the publish job runs changes', async () => {
-	const repository = widget(world.github);
-	const run = publishable(repository);
-	world.github.push(repository, { 'src/tooling/actions/distribute.ts': 'export {};\n' }, 'Change the distribution');
-	expect(await publicationToken(repository, run)).toBe(403);
+test('an older source is authorized only while its workflow, nested actions and build inputs still match', async () => {
+	const source: Files = {
+		...codeFiles,
+		'.github/workflows/publish-actions.yml': file(workflow),
+		'.github/workflows/ci.yml': file('jobs: {}'),
+		'actions/token/action.yml': file(token),
+		'actions/deps/bun/action.yml': file(bun),
+	};
+	const allowed = (edits: Files) => authorizedFor({ [run]: source, [head]: { ...source, ...edits } });
+	expect(await allowed({ 'README.md': file('Moved on.') })).toBe(true);
+	for (const path of [
+		'.github/workflows/publish-actions.yml',
+		'.github/workflows/ci.yml',
+		'actions/deps/bun/action.yml',
+		'src/tooling/actions/distribute.ts',
+	]) {
+		expect(await allowed({ [path]: file(`${source[path]?.[1]}\n# changed\n`) }), path).toBe(false);
+	}
 });
 
 test('the publish code covers every module the publish job runs or bundles', async () => {
@@ -281,18 +271,97 @@ test('the publish code covers every module the publish job runs or bundles', asy
 		local.filter(path => !actionsPublicationSourcePaths.some(code => path === code || path.startsWith(`${code}/`))),
 	)
 		.toEqual([]);
-	const publishSteps = Schema.Struct({
-		jobs: Schema.Struct({
-			publish: Schema.Struct({
-				steps: Schema.Array(Schema.Struct({
-					env: Schema.optional(Schema.Struct({ PUBLISH_CODE: Schema.optional(Schema.String) })),
-				})),
-			}),
-		}),
+	const workflow = await Bun.file(join(root, '.github/workflows/publish-actions.yml')).text();
+	expect(workflow).not.toContain('actions/token');
+	expect(workflow).toContain('actions/upload-artifact');
+	expect(workflow).toContain('id-token: write');
+});
+
+test('the Actions workflow publishes only the current attempt’s verified runtime artifact and freezes it for retry', async () => {
+	const signatures: string[] = [];
+	world.env.SIGNER = {
+		identity: async () => ({ publicKey: 'fixture', userId: 'Release Bot <release@example.com>' }),
+		sign: async payload => {
+			signatures.push(payload);
+			return '-----BEGIN PGP SIGNATURE-----\nmock\n-----END PGP SIGNATURE-----\n';
+		},
+	};
+	const repository = world.github.create('kjanat/beepboop', {
+		'.github/workflows/publish-actions.yml': workflow,
+		'packages/actions/actions/begin/action.yml': 'runs: { using: composite, steps: [] }',
+		'packages/actions/actions/README.md': 'release notes',
 	});
-	const { jobs } = Schema.decodeUnknownSync(publishSteps)(
-		parse(await Bun.file(join(root, '.github/workflows/publish-actions.yml')).text()),
-	);
-	const declared = jobs.publish.steps.flatMap(step => step.env?.PUBLISH_CODE?.split(/\s+/) ?? []);
-	expect(declared).toEqual(['.github', ...actionsPublicationSourcePaths]);
+	await world.run(Automation.use(service => service.catalog.discover(repository.name, repository.id)));
+	const sha = world.github.head(repository), runId = 700;
+	repository.runs.push({
+		id: runId,
+		path: '.github/workflows/publish-actions.yml',
+		event: 'push',
+		headSha: sha,
+		headBranch: repository.defaultBranch,
+		status: 'in_progress',
+		conclusion: null,
+		attempt: 1,
+		title: 'Publish Actions',
+		inputs: {},
+		jobs: [],
+	});
+	const runtime = {
+		previous: null,
+		files: entrypoints.map(name => ({
+			path: `actions/runtime/${name}.ts`,
+			mode: '100644',
+			content: Buffer.from(name).toString('base64'),
+		})),
+	};
+	const bytes = zip({ 'actions.json': Buffer.from(JSON.stringify(runtime)) });
+	const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+	let downloads = 0;
+	world.network.serve('api.github.com', request => {
+		const path = new URL(request.url).pathname;
+		if (path.endsWith('/actions/artifacts/456/zip')) {
+			downloads++;
+			return new Response(new Uint8Array(bytes));
+		}
+		if (path.endsWith('/actions/artifacts/456')) {
+			return Response.json({
+				id: 456,
+				name: 'actions-1',
+				expired: false,
+				size_in_bytes: bytes.byteLength,
+				digest,
+				created_at: '2026-11-17T12:01:00Z',
+				workflow_run: { id: runId, repository_id: repository.id, head_sha: sha },
+			});
+		}
+		if (path.endsWith('/attempts/1')) return Response.json({ run_started_at: '2026-11-17T12:00:00Z' });
+		return world.github.handle(request);
+	});
+	const promote = async (receipt = digest, environment = 'tag') =>
+		bearer(
+			world,
+			await world.runToken({
+				repository,
+				runId,
+				sha,
+				file: 'publish-actions.yml',
+				event: 'push',
+				environment,
+			}),
+		)('/api/workflow/promote-refs', { kind: 'actions', artifact: { id: 456, digest: receipt } });
+	const other = 'sha256:' + '0'.repeat(64);
+	expect((await promote(digest, 'different')).status).toBe(403);
+	expect((await promote(other)).status).toBe(422);
+	expect(repository.refs.has('heads/actions')).toBe(false);
+	const published = await promote();
+	expect(published.status, JSON.stringify(published.body)).toBe(200);
+	expect((await promote()).body).toEqual(published.body);
+	expect((await promote(other)).status).toBe(422);
+	expect(signatures).toHaveLength(2);
+	expect(downloads).toBe(1);
+	const commit = repository.refs.get('heads/actions');
+	expect(commit).toBeDefined();
+	expect(repository.refs.get('tags/v1')).toBe(commit);
+	expect(repository.refs.get('tags/v1.0')).toBe(commit);
+	expect(world.github.file(repository, 'actions/README.md', commit)).toBe('release notes');
 });

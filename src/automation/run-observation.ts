@@ -1,4 +1,5 @@
 import { Context, DateTime, Effect, Layer } from 'effect';
+import { promotionRelease } from '@/automation/promote-refs.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
@@ -42,12 +43,13 @@ import {
 	deriveExecution,
 	inState,
 	isBranchRun,
+	mergePublications,
 	unreported,
 	withPublications,
 } from '@/release/domain/execution/execution.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
+import { releaseTagTarget, resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { refShape, taggedVersion } from '@/release/domain/observation/classify.ts';
 import { versionBeingReleased } from '@/release/domain/observation/release-commit.ts';
 import { observedVersion, placeholderVersion } from '@/release/domain/planning/managers.ts';
@@ -198,10 +200,19 @@ export class RunObservation extends Context.Service<RunObservation, {
 						}
 						const usesManifestTargets = !tagged
 							&& (run.event === 'workflow_dispatch' || (binding.publications?.length ?? 0) > 0);
+						const all = yield* executions.all;
+						const dispatch = tagged && run.event === 'workflow_dispatch';
+						const release = dispatch && record
+							? promotionRelease(all, repository.id, repository.name, run.head_sha, branch)
+							: undefined;
+						const approved = release?.configuration.streams[streamName]?.workflows[operation];
+						// A later edit to the default branch cannot remove the approved release's job gate.
+						const promotion = dispatch && (approved?.refs?.promotionJob ?? binding.refs?.promotionJob);
+						const parent = promotion ? release : undefined;
 						const version = tagged
 							? taggedVersion(stream, pattern, branch)
 							: usesManifestTargets
-							? versionBeingReleased(yield* executions.all, repository.id, streamName, run.head_sha)
+							? versionBeingReleased(all, repository.id, streamName, run.head_sha)
 							: undefined;
 						const trigger: ExecutionTrigger = { kind: 'observed', runId: run.id };
 						const { id, existing } = yield* resolveObservedExecution(
@@ -211,15 +222,35 @@ export class RunObservation extends Context.Service<RunObservation, {
 							operation,
 							trigger,
 						);
+						// A delayed completion event can resolve to a newer, still-running attempt.
+						// Its release binding must come from the owner-authorized promotion request.
+						if (promotion && record && run.status !== 'completed') continue;
 						if (
 							existing
 							&& (existing.releaseCancelledBy || existing.recoveryTag || existing.state === 'succeeded'
+								|| (promotion && existing.state === 'cancelled')
 								|| (existing.runAttempt ?? 0) >= run.run_attempt)
 						) {
 							continue;
 						}
+						if (promotion && record) {
+							if (
+								!parent || parent.stream !== streamName || parent.version !== version
+								|| approved?.mode !== 'observe' || approved.file !== binding.file
+								|| !approved.refs?.promotionJob || !matchesRef(approved.ref ?? '', ref)
+								|| (existing && (existing.configurationSha !== parent.configurationSha
+									|| existing.dependencies.length !== 1 || existing.dependencies[0] !== parent.id))
+							) continue;
+							// Successful single-registry retries and packaging checks need no alias receipt.
+							if (run.conclusion === 'success') {
+								const jobs = yield* runJobs(gateway, repository.name, run, token);
+								if (!jobs.some(job => job.name === approved.refs?.promotionJob && job.conclusion === 'success')) {
+									continue;
+								}
+							}
+						}
 						const snapshot = yield* repositorySnapshot(gateway, repository.name, repository.id, run.head_sha);
-						const created = yield* createExecution(repository, {
+						const request = {
 							stream: streamName,
 							operation,
 							trigger,
@@ -227,12 +258,18 @@ export class RunObservation extends Context.Service<RunObservation, {
 							version,
 							observed: true,
 							observedIdentity: { id, read: executions.stored },
-						});
+						};
+						const created = parent
+							? existing ?? (yield* deriveExecution(parent, repository, request))
+							: yield* createExecution(repository, request);
 						if (!usesManifestTargets && (yield* executions.releaseStopped(created))) continue;
-						const dependencies = (yield* executions.all).filter(other =>
-							other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'
-							&& version !== undefined && other.version === version && other.sourceSha === snapshot.sha
-						).map(other => other.id);
+						const dependencies = parent
+							? [parent.id]
+							: all.filter(other =>
+								other.stream === streamName && other.operation === releaseOperation && other.state === 'succeeded'
+								&& version !== undefined && other.version === version
+								&& (tagged ? releaseTagTarget(other) : other.sourceSha) === snapshot.sha
+							).map(other => other.id);
 						const execution = inState({
 							...created,
 							runId: run.id,
@@ -257,7 +294,10 @@ export class RunObservation extends Context.Service<RunObservation, {
 								continue;
 							}
 						}
-						const inventory = discover(snapshot, repository.configuration.managers);
+						const configuration = parent?.configuration ?? repository.configuration;
+						const observedStream = configuration.streams[streamName] ?? stream;
+						const publicationsForRun = created.workflow?.publications;
+						const inventory = discover(snapshot, configuration.managers);
 						if (
 							inventory.diagnostics.some(d =>
 								d.severity === 'blocking'
@@ -266,17 +306,17 @@ export class RunObservation extends Context.Service<RunObservation, {
 						) {
 							return yield* precondition('Producer inventory is incomplete');
 						}
-						const observed = publishablePackages(inventory.packages, stream.packages).filter(
+						const observed = publishablePackages(inventory.packages, observedStream.packages).filter(
 							(p) =>
 								(Boolean(version) || (usesManifestTargets && tagPrefix(p.versionSource) === undefined))
-								&& (binding.publications === undefined
-									|| binding.publications.some(reference => matchesPackage(reference, p))),
+								&& (publicationsForRun === undefined
+									|| publicationsForRun.some(reference => matchesPackage(reference, p))),
 						);
 						if (usesManifestTargets) {
 							execution.manifestTargets = manifestTargets(observed);
 							if (yield* executions.releaseStopped(execution)) continue;
 						}
-						const mismatched = tagged && version !== undefined && stream.versionScope === 'one-for-stream'
+						const mismatched = tagged && version !== undefined && observedStream.versionScope === 'one-for-stream'
 							? observed.filter(p =>
 								tagPrefix(p.versionSource) === undefined && p.version !== undefined && !placeholderVersion(p.version)
 								&& p.version !== version
@@ -323,10 +363,15 @@ export class RunObservation extends Context.Service<RunObservation, {
 							);
 						}
 						const releaseKey = selectorKey(githubReleaseId(repository.name));
-						if (tagged && binding.publications?.some(id => selectorKey(id) === releaseKey)) {
+						if (tagged && publicationsForRun?.some(id => selectorKey(id) === releaseKey)) {
 							publications.push(yield* tagRelease(gateway, repository.name, branch, token));
 						}
-						const reported = withPublications(execution, [...execution.publications, ...publications]);
+						const reported = withPublications(
+							execution,
+							execution.publications.length
+								? yield* mergePublications(execution.publications, publications)
+								: publications,
+						);
 						// An earlier attempt of this run can be listed already. Its replacement takes it off the list.
 						const routine = isBranchRun(reported) && run.conclusion === 'success' && !reported.publications.length
 							&& unreported(reported).length > 0;

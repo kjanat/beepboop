@@ -1,22 +1,13 @@
 import { dirname, join, relative, resolve } from 'node:path';
 import type { Effect } from 'effect';
 import { build } from 'tsdown';
+import { actionsRuntimeEntrypoints } from '@/domain/beepboop-repository-layout.ts';
 import type { ToolFailure } from '@/tooling/runtime.ts';
 import { attemptPromise } from '@/tooling/runtime.ts';
 
 const root = resolve(import.meta.dir, '../../..');
-export const entrypoints = [
-	'changelog-notes',
-	'client',
-	'generate-homebrew',
-	'generate-scoop',
-	'generate-winget',
-	'prepare',
-	'publish',
-	'pull-request',
-	'refs',
-	'upload-release-assets',
-] as const;
+
+export const entrypoints = actionsRuntimeEntrypoints;
 
 export function runtimeEnvironment(home: string) {
 	const { PATH, HTTPS_PROXY, NODE_EXTRA_CA_CERTS, BUN_INSTALL_CACHE_DIR } = process.env;

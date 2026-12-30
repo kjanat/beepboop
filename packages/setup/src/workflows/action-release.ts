@@ -6,6 +6,11 @@ import type { SetupPlan } from '@/domain/setup-plan.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { rootPackageManifestFields } from '@/setup/workflows/root-package-manifest.ts';
 
+/** Setup only owns the standard pair. User-defined selectors must survive reconfiguration. */
+export function standardActionAliases(aliases: readonly unknown[] | undefined): boolean {
+	return aliases?.length === 2 && aliases.includes('major') && aliases.includes('minor');
+}
+
 /** Entry points are a starting list; owners add chunks, licenses and runtime assets. */
 export function actionReleaseOffer(snapshot: Snapshot): SetupPlan['actionReleaseOffer'] {
 	const manifests = snapshot.paths.filter(path => re2(/(?:^|\/)action\.ya?ml$/).test(path)).sort();

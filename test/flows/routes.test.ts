@@ -71,6 +71,7 @@ const legacy = [
 	'POST /api/workflow/report',
 	'POST /api/workflow/credentials',
 	'POST /api/workflow/triage',
+	'POST /api/workflow/promote-refs',
 	'POST /api/workflow/refs-plan',
 	'POST /api/workflow/refs-complete',
 	'POST /api/workflow/publish-release',
@@ -181,10 +182,15 @@ test('the old hook update path answers like the new one and warns that it is dep
 test('every deprecated path logs route.deprecated with its replacement', async () => {
 	const token = await world.cliSession();
 	const deprecated = routeIds.flatMap(id => {
-		const { method, path, deprecatedPath } = routes[id];
+		const { method, path, deprecatedPath, replacedBy } = routes[id];
+		if (replacedBy) return [{ method, path, replacement: replacedBy }];
 		return deprecatedPath ? [{ method, path: deprecatedPath, replacement: path }] : [];
 	});
-	expect(deprecated.map(entry => entry.path)).toEqual(['/api/releases/update-references', '/api/workflow/release']);
+	expect(deprecated.map(entry => entry.path)).toEqual([
+		'/api/releases/update-references',
+		'/api/workflow/refs-complete',
+		'/api/workflow/release',
+	]);
 	for (const { method, path, replacement } of deprecated) {
 		const logs = loggedErrors();
 		const response = await world.handle(
@@ -572,7 +578,6 @@ test('the Actions request builders produce bodies the server parses', async () =
 		credentials: 'workflowCredentials',
 		triage: 'workflowTriage',
 		'refs-plan': 'workflowRefsPlan',
-		'refs-complete': 'workflowRefsComplete',
 		'publish-release': 'workflowPublishRelease',
 		token: 'workflowToken',
 	} as const satisfies Record<(typeof modes)[number], keyof typeof routes>;
@@ -642,6 +647,14 @@ test('the token action reads permission-* inputs, the permissions JSON, or neith
 		permissions: '',
 	});
 	expect(Result.getOrThrow(permissions({ INPUTS: inputs }))).toEqual({ contents: 'write', pull_requests: 'read' });
+	expect(Result.getOrThrow(permissions({ PERMISSIONS: '{"contents":"write","pull_requests":"read"}' })))
+		.toEqual(Result.getOrThrow(permissions({ INPUTS: inputs })));
+	for (const input of ['permission_contents', 'permission-pull_requests']) {
+		const invalid = permissions({ INPUTS: JSON.stringify({ [input]: 'read' }) });
+		expect(Result.isFailure(invalid) && invalid.failure.message).toContain(`Invalid Action input ${input}`);
+	}
+	const invalidJson = permissions({ PERMISSIONS: '{"pull-requests":"read"}' });
+	expect(Result.isFailure(invalidJson) && invalidJson.failure.message).toContain('pull_requests');
 	expect(Result.getOrThrow(permissions({ PERMISSIONS: '{"issues":"write"}' }))).toEqual({ issues: 'write' });
 	expect(Result.getOrThrow(permissions({ INPUTS: '{"permission-checks":""}' }))).toEqual({
 		contents: 'write',

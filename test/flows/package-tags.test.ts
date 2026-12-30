@@ -236,6 +236,53 @@ test('a backfill creates signed tags only for the versions each package publishe
 	}
 }, 30_000);
 
+test('concurrent backfills reuse one frozen package tag object', async () => {
+	const key = signingKey('Release Bot (CI) <release@example.com>');
+	try {
+		const signer = fakeSigner(key);
+		world.env.SIGNER = signer;
+		const { tags } = await released();
+		const ready = Promise.withResolvers<void>();
+		let reads = 0;
+		world.network.serve('registry.npmjs.org', async request => {
+			if (new URL(request.url).pathname.endsWith('/1.0.0')) {
+				if (++reads === 2) ready.resolve();
+				await ready.promise;
+			}
+			return world.npm.handle(request);
+		});
+		const results = await Promise.all([tags(true), tags(true)]);
+		expect(results.map(page => page.at(-1)?.outcome)).toEqual(['created', 'created']);
+		expect(signer.calls).toHaveLength(1);
+		expect((await tags(false)).at(-1)?.outcome).toBe('exists');
+	} finally {
+		key.dispose();
+	}
+}, 30_000);
+
+test('a backfill checks the frozen object and signature even on the same commit', async () => {
+	const key = signingKey('Release Bot (CI) <release@example.com>');
+	try {
+		const signer = fakeSigner(key);
+		world.env.SIGNER = signer;
+		const { repository, second, tags } = await released();
+		const name = 'widget-v1.0.0';
+		expect((await tags(true)).at(-1)?.outcome).toBe('created');
+		const created = tagObject(repository, name);
+		if (!created) throw new Error('Missing package tag');
+		created.verified = false;
+		expect((await tags(false)).at(-1)).toMatchObject({ outcome: 'failed', reason: expect.stringContaining('verify') });
+		world.github.recordTag(repository, name, '3'.repeat(40), second, true);
+		expect((await tags(false)).at(-1)?.outcome).toBe('conflict');
+		repository.refs.set(`tags/${name}`, second);
+		expect((await tags(true)).at(-1)?.outcome).toBe('conflict');
+		expect(repository.refs.get(`tags/${name}`)).toBe(second);
+		expect(signer.calls).toHaveLength(1);
+	} finally {
+		key.dispose();
+	}
+}, 30_000);
+
 test('a backfill never moves a package tag that targets another commit', async () => {
 	const key = signingKey('Release Bot (CI) <release@example.com>');
 	try {
@@ -349,7 +396,7 @@ test('a tag GitHub cannot verify gets no ref', async () => {
 	const key = signingKey('Release Bot (CI) <release@example.com>');
 	try {
 		world.env.SIGNER = fakeSigner(key);
-		world.github.verifiesTags = false;
+		world.github.verifiesTag = () => false;
 		const { repository, second, tags } = await released();
 		expect(await tags(true)).toContainEqual({
 			tag: 'widget-v1.0.0',

@@ -1,12 +1,11 @@
 import { expect, test } from 'bun:test';
-import { chmodSync, cpSync, mkdirSync, mkdtempDisposableSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempDisposableSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { commitAll, gitOutput, materialize } from '@root/test/support/actions.ts';
-import { Effect, Exit } from 'effect';
+import { gitOutput, materialize } from '@root/test/support/actions.ts';
+import { Effect } from 'effect';
+import { actionManifest } from '@/automation/actions-manifest.ts';
 import { git } from '@/host/git.ts';
-import { publishDistribution } from '@/tooling/actions/distribute.ts';
-import { releaseLevel } from '@/tooling/actions/release.ts';
 
 const begin = `\
 name: Begin
@@ -23,23 +22,6 @@ runs:
     - shell: bash
       run: echo $/packages/actions/actions/token
 `;
-const token = `\
-runs:
-  using: composite
-  steps:
-    - uses: $/actions/deps/bun
-`;
-const manifests = {
-	'actions/begin/action.yml': begin,
-	'actions/token/action.yaml': token,
-	'actions/deps/bun/action.yml': `\
-runs:
-  using: composite
-  steps: []
-`,
-	'actions/publish-refs/README.md': 'The source tree names $/packages/actions/actions/token.\n',
-	'actions/token/my-action.yml': 'uses: $/packages/actions/actions/deps/bun\n',
-};
 const moving = (text: string) => text.replaceAll('$/actions/', '$/packages/actions/actions/');
 const branch = 'refs/heads/actions';
 
@@ -57,55 +39,12 @@ function checkout(origin: string, files: Record<string, string>) {
 	};
 }
 
-test('distribution reproduces the published actions tree from packages/actions and moves it on change', async () => {
-	using work = mkdtempDisposableSync(join(tmpdir(), 'beepboop-actions-'));
-	using repo = checkout(join(work.path, 'origin'), manifests);
-	const { dir } = repo;
-	const bundles = join(work.path, 'bundles');
-	mkdirSync(join(bundles, 'shared'), { recursive: true });
-	writeFileSync(join(bundles, 'client.ts'), 'import "./shared/client.js";\n');
-	writeFileSync(join(bundles, 'shared/client.js'), 'console.log("client");\n');
-	writeFileSync(join(bundles, 'shared/data.json'), '{"value":1}\n');
-	writeFileSync(join(bundles, 'generate-winget.ts'), '#!/usr/bin/env bun\nconsole.log(1);\n', { mode: 0o755 });
-
-	chmodSync(join(dir, 'actions/token/action.yaml'), 0o755);
-	const source = commitAll(dir, 'Make the token manifest executable');
-	cpSync(bundles, join(dir, 'actions/runtime'), { recursive: true });
-	const legacy = commitAll(dir, 'Publish Actions');
-	gitOutput(dir, ['push', '-q', 'origin', `${legacy}:${branch}`]);
-	gitOutput(dir, ['checkout', '--detach', source]);
-
-	mkdirSync(join(dir, 'packages/actions'), { recursive: true });
-	gitOutput(dir, ['mv', 'actions', 'packages/actions/actions']);
-	const manifest = join(dir, 'packages/actions/actions/begin/action.yml');
-	writeFileSync(manifest, moving(begin));
-	writeFileSync(join(dir, 'packages/actions/actions/token/action.yaml'), moving(token));
-	const moved = commitAll(dir, 'Move actions into packages/actions');
-	const publish = (sha: string) => publishDistribution(dir, sha, bundles);
-	expect(await Effect.runPromise(publish(moved))).toEqual({ _tag: 'Unchanged', commit: legacy });
-	expect(repo.published()).toBe(legacy);
-
-	const versioned = begin.replace('inputs:\n', 'inputs:\n  version:\n    default: ""\n');
-	writeFileSync(manifest, moving(versioned));
-	const changed = commitAll(dir, 'Add a version input');
-	const published = await Effect.runPromise(publish(changed));
-	const commit = repo.published();
-	expect(published).toEqual({ _tag: 'Published', commit });
-	expect(gitOutput(dir, ['show', '-s', '--format=%P', commit])).toBe(`${changed} ${legacy}`);
-	expect(await Effect.runPromise(releaseLevel(dir, legacy, commit))).toBe('minor');
-	const stale = await Effect.runPromiseExit(publish(moved));
-	expect(Exit.isFailure(stale) && String(stale.cause)).toContain(`which is not an ancestor of ${moved}`);
-	expect(repo.published()).toBe(commit);
-
-	// Everything outside actions/ matches the new source. Inside it, only the input changed.
-	expect(gitOutput(dir, ['diff', '--name-only', changed, commit, '--', ':(exclude)actions/'])).toBe('');
-	gitOutput(dir, ['checkout', '--detach', legacy]);
-	writeFileSync(join(dir, 'actions/begin/action.yml'), versioned);
-	gitOutput(dir, ['add', 'actions/begin/action.yml']);
-	expect(gitOutput(dir, ['diff', '--cached', '--name-status', commit, '--', 'actions/'])).toBe('');
+test('the server rewrites only local composite uses in approved Actions manifests', async () => {
+	const { content } = await Effect.runPromise(actionManifest('actions/begin/action.yml', moving(begin)));
+	expect(content).toBe(begin);
 });
 
-test('the publish step bundles the runtime, pushes the first distribution and reports it', async () => {
+test('the publish step bundles the runtime, builds an upload without writing refs', async () => {
 	using work = mkdtempDisposableSync(join(tmpdir(), 'beepboop-actions-'));
 	using repo = checkout(join(work.path, 'origin'), {
 		'packages/actions/actions/begin/action.yml': begin,
@@ -119,7 +58,7 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		HOME: process.env.HOME ?? dir,
 		TMPDIR: scratch,
 		GIT_INDEX_FILE: index,
-		GITHUB_OUTPUT: output,
+		ACTIONS_ARCHIVE: output,
 		GITHUB_STEP_SUMMARY: summary,
 		GITHUB_SERVER_URL: 'https://github.com',
 		GITHUB_REPOSITORY: 'octo/widget',
@@ -155,8 +94,6 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 		expect(changes).toMatchObject({ ok: true, stdout: '' });
 		return { code, output: stdout + stderr };
 	};
-	const link = (commit: string) => `[\`${commit}\`](https://github.com/octo/widget/commit/${commit})`;
-
 	expect(await distribute('main')).toEqual({ code: 1, output: expect.stringContaining('GITHUB_SHA') });
 	writeFileSync(readme, 'edited\n');
 	expect(await distribute()).toEqual({ code: 1, output: `The checkout differs from ${sha}\n` });
@@ -164,34 +101,11 @@ test('the publish step bundles the runtime, pushes the first distribution and re
 
 	const published = await distribute();
 	expect(published.code, published.output).toBe(0);
-	const commit = repo.published();
-	expect(gitOutput(dir, ['show', '-s', '--format=%P', commit])).toBe(sha);
-	expect(gitOutput(dir, ['show', `${commit}:README.md`])).toBe('one');
-	const tree = gitOutput(dir, ['ls-tree', '-r', '--format=%(objectmode) %(path)', `${commit}:actions`]).split('\n');
-	expect(tree).toContain('100644 begin/action.yml');
-	const scripts = ['client', 'prepare', 'publish', 'pull-request', 'refs', 'upload-release-assets'];
-	for (const name of [...scripts, 'generate-homebrew', 'generate-scoop', 'generate-winget']) {
-		const mode = name.startsWith('generate-') ? '100755' : '100644';
-		expect(tree).toContain(`${mode} runtime/${name}.ts`);
-		expect(tree).toContain(`100644 runtime/${name}.ts.map`);
-	}
-	expect(await Bun.file(output).text()).toMatch(new RegExp(`^commit<<(value_[0-9a-f-]+)\\n${commit}\\n\\1\\n$`));
-	expect(await Bun.file(summary).text()).toBe(
-		`Source commit: ${link(sha)}\nPublished Actions commit: ${link(commit)}\n`,
-	);
-
-	writeFileSync(summary, '');
-	const unchanged = await distribute();
-	expect(unchanged.code, unchanged.output).toBe(0);
-	expect(await Bun.file(summary).text()).toBe(`Actions are unchanged since ${link(commit)}.\n`);
-	expect(repo.published()).toBe(commit);
-
-	gitOutput(dir, ['checkout', '--detach', commit]);
-	const probe = Bun.spawnSync([
-		'bun',
-		'-e',
-		'import { run } from "./actions/runtime/client.ts"; await run("invalid", {});',
-	], { cwd: dir });
-	expect(probe.exitCode).toBe(1);
-	expect(probe.stderr.toString()).toContain(join(dir, 'packages/actions/src/protocol.ts:'));
-}, 30_000);
+	const archive = await Bun.file(output).json() as { files: { path: string; mode: string }[]; previous: string | null };
+	expect(archive.previous).toBeNull();
+	expect(archive.files.every(file => file.path.startsWith('actions/runtime/'))).toBe(true);
+	expect(archive).not.toHaveProperty('level');
+	expect(archive.files.some(f => f.path === 'actions/runtime/client.ts')).toBe(true);
+	expect(archive.files.some(f => f.path === 'actions/runtime/refs.ts')).toBe(false);
+	expect(gitOutput(dir, ['ls-remote', 'origin', branch])).toBe('');
+}, 120000);

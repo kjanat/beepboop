@@ -2,8 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Effect, Schema } from 'effect';
-import { GraphQL } from 'effect/graphql';
+import { Effect } from 'effect';
+import type { GraphQL } from 'effect/graphql';
 import type { ActionFailure, Environment, Invalid } from '@/actions/protocol.ts';
 import { attempt, fail, required } from '@/actions/protocol.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
@@ -19,6 +19,7 @@ import {
 } from '@/github/resources.ts';
 import type { ArgumentsOf, Route } from '@/github/transport.ts';
 import { githubEndpoint, restRepository } from '@/github/transport.ts';
+import { UpdateRefs } from '@/github/update-refs.ts';
 import type { OutputFailure } from '@/host/github-output.ts';
 import { writeOutput } from '@/host/github-output.ts';
 import { runMain } from '@/host/main.ts';
@@ -77,24 +78,6 @@ function run(
 		return result.stdout;
 	});
 }
-
-const UpdateRefs = GraphQL.mutation('UpdateRefs', {
-	document: `mutation UpdateRefs($input: UpdateRefsInput!) {
-		updateRefs(input: $input) { clientMutationId }
-	}`,
-	variables: {
-		input: Schema.Struct({
-			repositoryId: Schema.String,
-			refUpdates: Schema.Array(Schema.Struct({
-				name: Schema.String,
-				beforeOid: Schema.String,
-				afterOid: Schema.String,
-				force: Schema.Boolean,
-			})),
-		}),
-	},
-	result: Schema.Struct({ updateRefs: Schema.Struct({ clientMutationId: Schema.NullOr(Schema.String) }) }),
-});
 
 export interface PullRequestGitHub {
 	read<S extends Contract, R extends Route>(

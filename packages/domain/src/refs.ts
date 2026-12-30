@@ -1,79 +1,47 @@
-import type { Effect } from 'effect';
-import { Schema } from 'effect';
-import { stringsSchema } from '@/domain/parsing/schema-result.ts';
+import { Effect, Schema } from 'effect';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { digestHex } from '@/kernel/crypto/digest.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { mutableArray, mutableStruct, refined } from '@/kernel/schema/structs.ts';
+import { mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 
-export const refPolicyValue = refined(
-	mutableStruct({
-		phase: Schema.Literals(['version', 'aliases']),
-		prefix: Schema.String,
-		aliases: mutableArray(Schema.Literals(['major', 'minor'])),
-		signed: Schema.Boolean,
-		immutable: Schema.optional(Schema.Boolean),
-		distribution: Schema.optional(mutableStruct({ files: stringsSchema, ancestry: Schema.Literal('ours') })),
-	}),
-	value => !value.distribution || (value.phase === 'version' && value.signed && value.immutable === true),
-	'Distribution publication requires signed version refs and immutable Releases',
-);
-export type RefPolicy = Decoded<typeof refPolicyValue>;
-export interface RefState {
-	name: string;
-	oid: string;
-	commit: string;
-}
-export interface RefChange {
-	name: string;
-	expected: string | null;
-	commit: string;
-	annotated: boolean;
-	signed: boolean;
-	object?: string;
-	replaces?: boolean;
-}
-export interface DistributionEvidence {
-	sourceSha: string;
-	commit: string;
-	tree: string;
-	ancestryCommit: string;
-	branch: string;
-	expected: string;
-}
-export interface RefPlan {
-	distribution?: DistributionEvidence;
-	repository: string;
-	executionId: string;
-	version: string;
-	changes: RefChange[];
-	publicKey?: string;
-}
-export const refPlanSchema: Schema.Codec<RefPlan, unknown> = mutableStruct({
-	distribution: Schema.optional(mutableStruct({
-		sourceSha: Schema.String,
-		commit: Schema.String,
-		tree: Schema.String,
-		ancestryCommit: Schema.String,
-		branch: Schema.String,
-		expected: Schema.String,
-	})),
+export type { RefPolicy } from '@/domain/ref-policy.ts';
+
+export const refStateSchema = mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String });
+export type RefState = Decoded<typeof refStateSchema>;
+
+const refChangeSchema = mutableStruct({
+	name: Schema.String,
+	expected: Schema.NullOr(Schema.String),
+	commit: Schema.String,
+	annotated: Schema.Boolean,
+	signed: Schema.Boolean,
+	object: Schema.optional(Schema.String),
+	replaces: Schema.optional(Schema.Boolean),
+});
+export type RefChange = Decoded<typeof refChangeSchema>;
+
+const distributionEvidenceSchema = mutableStruct({
+	sourceSha: Schema.String,
+	commit: Schema.String,
+	tree: Schema.String,
+	ancestryCommit: Schema.String,
+	branch: Schema.String,
+	expected: Schema.NullOr(Schema.String),
+});
+export type DistributionEvidence = Decoded<typeof distributionEvidenceSchema>;
+
+export const refPlanSchema = mutableStruct({
+	versionTag: Schema.optional(refStateSchema),
+	distribution: Schema.optional(distributionEvidenceSchema),
 	repository: Schema.String,
 	executionId: Schema.String,
 	version: Schema.String,
-	changes: mutableArray(mutableStruct({
-		name: Schema.String,
-		expected: Schema.NullOr(Schema.String),
-		commit: Schema.String,
-		annotated: Schema.Boolean,
-		signed: Schema.Boolean,
-		object: Schema.optional(Schema.String),
-		replaces: Schema.optional(Schema.Boolean),
-	})),
+	changes: mutableArray(refChangeSchema),
 	publicKey: Schema.optional(Schema.String),
 });
-export const refStateSchema = mutableStruct({ name: Schema.String, oid: Schema.String, commit: Schema.String });
+export type RefPlan = Decoded<typeof refPlanSchema>;
+
 export interface SigningIdentity {
 	publicKey: string;
 	userId: string;
@@ -103,3 +71,19 @@ export function tagObjectId(object: string): Effect.Effect<string, DomainError> 
 	data.set(bytes, header.length);
 	return fromPromise(() => digestHex('SHA-1', data));
 }
+
+/** A replacement's lease names the old object. Only a preserved tag can use
+ * that lease as its target. Older runners pinned the primary tag separately. */
+export const plannedTagOid = Effect.fnUntraced(function*(change: RefChange, confirmed?: string) {
+	if (!change.annotated) {
+		if (change.signed || change.object !== undefined) return undefined;
+		return confirmed === undefined || confirmed === change.commit ? change.commit : undefined;
+	}
+	const oid = change.object !== undefined
+		? yield* tagObjectId(change.object)
+		: change.replaces
+		? confirmed
+		: change.expected ?? confirmed;
+	if (oid === change.commit || (confirmed !== undefined && confirmed !== oid)) return undefined;
+	return oid;
+});
