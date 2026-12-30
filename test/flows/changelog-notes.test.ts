@@ -103,6 +103,16 @@ test.each([
 		'Example: <pre>\nfirst\n\n</pre>\n\nA wrapped line.',
 	],
 	[
+		'text after a quote with a pre element without an end',
+		'> Example: <pre>\n> first\n\nA wrapped\nline.',
+		'> Example: <pre>\n> first\n\nA wrapped line.',
+	],
+	[
+		'text after a pre element inside another element',
+		'<details>\n<pre>\nfirst\n\nsecond\nthird</pre>\n</details>\n\nA wrapped\nline.',
+		'<details>\n<pre>\nfirst\n\nsecond\nthird</pre>\n</details>\n\nA wrapped line.',
+	],
+	[
 		'text after a pre element in its own block',
 		'<pre>\nfirst\n</pre>\n\nA wrapped\nline.',
 		'<pre>\nfirst\n</pre>\n\nA wrapped line.',
@@ -157,6 +167,9 @@ test.each([
 	['a pre element in a paragraph without an end', 'Example: <pre>\nfirst\nsecond'],
 	['a pre element with a blank line after other text', 'Example: <pre>\nfirst\n\nsecond\nthird</pre>'],
 	['a pre element that contains a tag with a similar name', 'Example: <pre>\nfirst</prefix>\nsecond</pre>'],
+	['a second pre element on the same line', '<pre>first</pre> <pre>second\n\nthird\nfourth</pre>'],
+	['a pre element with its end tag in an attribute', 'Example: <pre title="</pre>">\nfirst\nsecond</pre>'],
+	['a self-closed pre element', 'Example: <pre/>\nfirst'],
 	['a textarea element after other text', 'Example: <textarea>\nfirst\nsecond</textarea>'],
 	['a textarea element', '<textarea>\n### Example\nfirst\nsecond\n</textarea>'],
 ])('publishes %s as written', (_name, notes) => {
