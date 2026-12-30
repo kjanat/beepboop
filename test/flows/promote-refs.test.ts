@@ -25,7 +25,17 @@ const version = '3.0.0', prefix = 'rshellcheck-v', tag = prefix + version;
 const alias = 'upstream-0.12.0', promotionJob = 'Promote all stable registry aliases';
 const approved = 'd'.repeat(40);
 
-async function fixture(event = 'workflow_dispatch', moving = false) {
+async function fixture(
+	event = 'workflow_dispatch',
+	source:
+		| 'default'
+		| 'moving alias'
+		| 'correction'
+		| 'unrelated correction'
+		| 'mismatched head'
+		| 'unapproved branch'
+		| 'diverged base' = 'default',
+) {
 	const signatures: string[] = [];
 	world.env.SIGNER = {
 		identity: async () => ({ publicKey: 'fixture', userId: 'Release Bot <release@example.com>' }),
@@ -85,12 +95,32 @@ async function fixture(event = 'workflow_dispatch', moving = false) {
 		}),
 	});
 	const previous = world.github.head(repository);
-	if (moving) {
+	if (source === 'moving alias') {
 		world.github.recordTag(repository, prefix + '2.9.9', 'a'.repeat(40), previous, true);
 		world.github.recordTag(repository, alias, 'b'.repeat(40), previous, true);
 		world.github.push(repository, { 'README.md': '# New release' }, 'Prepare a new release');
 	}
-	const sourceSha = world.github.head(repository);
+	const base = source === 'diverged base'
+		? world.github.push(repository, { 'README.md': 'Proposed release' }, 'Release base').sha
+		: world.github.head(repository);
+	let sourceSha = base;
+	const pullRequestBranch = 'release/changelog-correction';
+	if (source !== 'default' && source !== 'moving alias') {
+		repository.refs.set('heads/' + pullRequestBranch, base);
+		sourceSha = world.github.push(
+			repository,
+			{ 'CHANGELOG.md': '## 3.0.0' },
+			'Correct release notes',
+			pullRequestBranch,
+		).sha;
+	}
+	const changelogCorrection = sourceSha === base || source === 'unapproved branch' ? undefined : {
+		base: source === 'unrelated correction'
+			? world.github.push(repository, { 'README.md': 'Other changes' }, 'Advance default branch').sha
+			: base,
+		head: source === 'mismatched head' ? base : sourceSha,
+		pullRequestBranch,
+	};
 	const ready = await world.run(
 		Automation.use(service =>
 			service.catalog.discover(repository.name, repository.id).pipe(Effect.flatMap(requireReady))
@@ -101,7 +131,7 @@ async function fixture(event = 'workflow_dispatch', moving = false) {
 		createExecution(ready, {
 			stream,
 			operation: 'release',
-			trigger: { kind: 'release', sourceSha, version },
+			trigger: { kind: 'release', sourceSha: changelogCorrection?.base ?? sourceSha, version },
 			sourceSha,
 			version,
 		}),
@@ -111,6 +141,7 @@ async function fixture(event = 'workflow_dispatch', moving = false) {
 	await coordinator.storage.put(Keys.execution.prefix + parent.id, {
 		...inAnyState(parent, 'succeeded'),
 		dependencies: [],
+		changelogCorrection,
 		confirmedTagOid: approved,
 		refPlan: {
 			repository: repository.name,
@@ -130,6 +161,7 @@ async function fixture(event = 'workflow_dispatch', moving = false) {
 		body: '',
 		assets: ['rshellcheck.zip'],
 	});
+	if (source === 'diverged base') repository.refs.set('heads/' + repository.defaultBranch, previous);
 	const job = { name: promotionJob, status: 'completed', conclusion: 'success' };
 	const runId = 9001;
 	const observerId = await Effect.runPromise(
@@ -286,6 +318,30 @@ test('a resume requires the owner, current attempt, successful promotion and ori
 	expect(scenario.signatures).toHaveLength(0);
 });
 
+test.each(['push', 'workflow_dispatch'])('%s can promote an unmerged approved correction', async event => {
+	const scenario = await fixture(event, 'correction');
+	world.github.push(scenario.repository, { 'tools/oracle.json': '{"version":"0.13.0"}' }, 'Advance default branch');
+	if (event === 'push') await scenario.register();
+	const result = await scenario.promote();
+	expect(result.status, JSON.stringify(result.body)).toBe(200);
+	const plan = decodeSync(refPlanSchema, result.body);
+	expect(plan.versionTag).toEqual({ name: tag, oid: approved, commit: scenario.sourceSha });
+	expect(plan.changes[0]).toMatchObject({ name: alias, commit: scenario.sourceSha, signed: true });
+	expect(scenario.writes()).toBe(1);
+});
+
+test.each(['unapproved branch', 'unrelated correction', 'mismatched head', 'diverged base'] as const)(
+	'promotion rejects invalid ancestry (%s)',
+	async source => {
+		const scenario = await fixture('workflow_dispatch', source);
+		const result = await scenario.promote();
+		expect(result.status).toBe(403);
+		expect(JSON.stringify(result.body)).toContain('ancestry');
+		expect(scenario.writes()).toBe(0);
+		expect(scenario.signatures).toHaveLength(0);
+	},
+);
+
 test('a tag push requires a registered run for the approved release', async () => {
 	const scenario = await fixture('push');
 	expect((await scenario.promote()).status).toBe(403);
@@ -300,7 +356,7 @@ test('a tag push requires a registered run for the approved release', async () =
 });
 
 test('a signed alias moves conditionally and a different object at the same target cannot pass a retry', async () => {
-	const scenario = await fixture('workflow_dispatch', true);
+	const scenario = await fixture('workflow_dispatch', 'moving alias');
 	const response = await scenario.promote();
 	expect(response.status).toBe(200);
 	const change = decodeSync(refPlanSchema, response.body).changes[0];

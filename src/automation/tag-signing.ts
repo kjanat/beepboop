@@ -2,7 +2,7 @@ import { Clock, Context, Effect, Layer, Option } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 import type { RefChange, RefPlan } from '@/domain/refs.ts';
-import { tagObjectId, tagPayload } from '@/domain/refs.ts';
+import { plannedTagOid, tagObjectId, tagPayload } from '@/domain/refs.ts';
 import { compareCommits } from '@/github/commit-resources.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Signer } from '@/github/signing.ts';
@@ -117,11 +117,7 @@ export class TagSigning extends Context.Service<TagSigning, {
 					const targets = yield* Effect.forEach(
 						plan.changes,
 						Effect.fnUntraced(function*(change) {
-							const oid = change.object !== undefined
-								? yield* tagObjectId(change.object)
-								: change.annotated
-								? change.expected
-								: change.commit;
+							const oid = yield* plannedTagOid(change);
 							if (!oid || change.annotated === (oid === change.commit) || (change.signed && !change.annotated)) {
 								return yield* precondition(`Invalid tag object for ${change.name}`);
 							}

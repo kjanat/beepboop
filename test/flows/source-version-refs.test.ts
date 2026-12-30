@@ -248,7 +248,10 @@ test('confirmation of an in-flight signed plan verifies the stored bytes and rec
 	expect(scenario.calls).toHaveLength(1);
 });
 
-test('an old unsigned plan requires a stored tag OID even when the runner supplies an exact receipt', async () => {
+test.each([
+	{ operation: 'creation', lease: { expected: null } },
+	{ operation: 'replacement', lease: { expected: 'a'.repeat(40), replaces: true } },
+])('replaying old unsigned tag $operation requires the exact stored tag OID', async ({ lease }) => {
 	const scenario = await fixture(false, false);
 	const { executionId, repository, run, source } = scenario;
 	const api = bearer(world, await world.runToken(run));
@@ -259,16 +262,37 @@ test('an old unsigned plan requires a stored tag OID even when the runner suppli
 		repository: repository.name,
 		executionId,
 		version: '1.2.3',
-		changes: [{ name: receipt.name, commit: source, expected: null, annotated: true, signed: false }],
+		changes: [{ name: receipt.name, commit: source, ...lease, annotated: true, signed: false }],
 	};
 	world.github.recordTag(repository, receipt.name, receipt.oid, source, false);
 	await storage.put(`execution:${executionId}`, { ...execution, refPlan });
+	const replay = () => api('/api/workflow/refs-plan', { executionId });
+	expect((await replay()).status).toBe(422);
 	expect((await api(completePath, { executionId, versionTag: receipt })).status).toBe(422);
 	expect((await world.coordinator(repository).execution(executionId))?.confirmedTagOid).toBeUndefined();
 	await storage.put(`execution:${executionId}`, { ...execution, refPlan, confirmedTagOid: receipt.oid });
+	const replayed = await replay();
+	expect(replayed.status).toBe(200);
+	expect(replayed.body).toEqual(refPlan);
+	expect((await world.coordinator(repository).execution(executionId))?.publications).toContainEqual(
+		expect.objectContaining({ id: 'refs:release', outcome: 'succeeded' }),
+	);
 	const result = await api(completePath, { executionId, versionTag: receipt });
 	expect(result.status).toBe(200);
 	expect(result.body).toEqual(refPlan);
+	const published = await api('/api/workflow/publish-release', { executionId });
+	expect(published.status, JSON.stringify(published.body)).toBe(200);
+	expect(repository.releases).toContainEqual(expect.objectContaining({ tag: receipt.name, draft: false }));
+	repository.tagObjects.set(receipt.oid, { name: 'v1.2.4', commit: source, verified: false });
+	expect((await replay()).status).toBe(422);
+	world.github.recordTag(repository, receipt.name, 'e'.repeat(40), source, false);
+	expect((await replay()).status).toBe(422);
+	repository.refs.delete(`tags/${receipt.name}`);
+	expect((await replay()).status).toBe(422);
+	expect(await world.coordinator(repository).execution(executionId)).toMatchObject({
+		refPlan,
+		confirmedTagOid: receipt.oid,
+	});
 	expect(scenario.counts()).toEqual({ tags: 0, refs: 0 });
 	expect(scenario.calls).toHaveLength(0);
 });

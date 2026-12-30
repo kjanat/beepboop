@@ -2,13 +2,14 @@ import { Effect, Option, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { prepareActions } from '@/automation/actions-distribution.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
+import { releaseAncestryProblem } from '@/automation/release-ancestry.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { TagSigning } from '@/automation/tag-signing.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef, tagRefPrefix } from '@/domain/ref-pattern.ts';
-import { tagObjectId } from '@/domain/refs.ts';
+import { plannedTagOid } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
 import { readReleaseByTag } from '@/github/release-resources.ts';
@@ -71,11 +72,11 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 		|| run.status !== 'in_progress' || run.head_sha !== sha || run.event !== identity.event
 		|| identity.workflowRef !== `${repository}/${run.path}@${identity.ref}`
 	) return yield* forbidden('Promotion workflow attempt changed');
-	const head = yield* gateway.defaultRevision(repository, repositoryId);
-	if (head.sha !== sha && !(yield* gateway.contains(repository, repositoryId, sha, head.sha))) {
-		return yield* forbidden('Promotion source is outside default branch ancestry');
-	}
 	if (artifact) {
+		const head = yield* gateway.defaultRevision(repository, repositoryId);
+		if (head.sha !== sha && !(yield* gateway.contains(repository, repositoryId, sha, head.sha))) {
+			return yield* forbidden('Promotion source is outside default branch ancestry');
+		}
 		const key = `actions:${runId}:${runAttempt}`;
 		let frozen = yield* storage.get(Keys.promotion, key);
 		if (!frozen) {
@@ -110,6 +111,11 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 	const executions = yield* Executions;
 	const release = promotionRelease(yield* executions.all, repositoryId, repository, sha, tag);
 	if (!release?.version) return yield* forbidden('Expected one approved release for this tag');
+	const ancestry = yield* releaseAncestryProblem(gateway, release, sha);
+	if (ancestry === 'source') return yield* forbidden('Promotion source is outside default branch ancestry');
+	if (ancestry === 'correction') {
+		return yield* forbidden('Changelog correction is outside the approved release ancestry');
+	}
 	const stream = release.configuration.streams[release.stream];
 	const bindings = Object.entries(stream?.workflows ?? {}).filter(([, binding]) =>
 		binding.mode === 'observe' && binding.needs?.length === 1 && binding.needs[0] === releaseOperation
@@ -201,8 +207,8 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 	) {
 		return yield* precondition('Missing approved version tag object');
 	}
-	const oid = primary.object ? yield* tagObjectId(primary.object) : primary.expected ?? release.confirmedTagOid;
-	if (!oid || oid === sha || (release.confirmedTagOid && release.confirmedTagOid !== oid)) {
+	const oid = yield* plannedTagOid(primary, release.confirmedTagOid);
+	if (!oid || oid === sha) {
 		return yield* precondition('Missing approved version tag object');
 	}
 	const refs = yield* gateway.tagRefs(repository, repositoryId);

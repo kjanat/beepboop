@@ -1,6 +1,7 @@
 import { Context, Effect, Layer, Option, Semaphore } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { requireImmutableReleases } from '@/automation/immutable-release.ts';
+import { releaseAncestryProblem } from '@/automation/release-ancestry.ts';
 import { Automation } from '@/automation/service.ts';
 import { containsAncestry, TagSigning } from '@/automation/tag-signing.ts';
 import type { PackageTagPage } from '@/contract/views.ts';
@@ -18,7 +19,7 @@ import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import type { RefChange, RefPlan, RefState } from '@/domain/refs.ts';
-import { tagObjectId } from '@/domain/refs.ts';
+import { plannedTagOid, tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { semVer, tagFor } from '@/domain/version.ts';
@@ -159,13 +160,14 @@ export class RefPublication extends Context.Service<RefPublication, {
 			) {
 				const evidence = plan.distribution;
 				if (!evidence) {
-					for (const change of plan.changes) {
-						const oid = !change.annotated
-							? change.commit
-							: change.object
-							? yield* tagObjectId(change.object)
-							: change.expected ?? execution.confirmedTagOid;
-						if (oid && !refs.some(ref => ref.name === change.name && ref.oid === oid && ref.commit === change.commit)) {
+					for (const [index, change] of plan.changes.entries()) {
+						const confirmed = index === 0 && execution.workflow?.refs?.phase === 'version'
+							? execution.confirmedTagOid
+							: undefined;
+						const oid = yield* plannedTagOid(change, confirmed);
+						if (
+							!oid || !refs.some(ref => ref.name === change.name && ref.oid === oid && ref.commit === change.commit)
+						) {
 							return `Tag ${change.name} differs from the frozen plan`;
 						}
 					}
@@ -179,13 +181,9 @@ export class RefPublication extends Context.Service<RefPublication, {
 					|| plan.changes.some(change => change.commit !== evidence.commit)
 				) return 'Distribution refs differ from the authorized source and target';
 				for (const change of plan.changes) {
-					const expected = !change.annotated
-						? change.commit
-						: change.object
-						? yield* tagObjectId(change.object)
-						: change.expected;
+					const expected = yield* plannedTagOid(change);
 					const ref = refs.find(ref => ref.name === change.name);
-					if (expected && ref?.oid !== expected) return 'Distribution tag object differs from the signed plan';
+					if (!expected || ref?.oid !== expected) return 'Distribution tag object differs from the signed plan';
 					if (!ref || ref.commit !== change.commit || change.annotated !== (ref.oid !== ref.commit)) {
 						return 'Distribution refs did not land';
 					}
@@ -526,15 +524,11 @@ export class RefPublication extends Context.Service<RefPublication, {
 					) return yield* precondition(`Tag ${target.name} differs from the authorized ref plan`);
 					const isPrimary = versionPhase && index === 0;
 					const confirmed = isPrimary ? execution.confirmedTagOid : undefined;
-					const oid = !change.annotated
-						? change.commit
-						: change.object
-						? yield* tagObjectId(change.object)
-						: (!change.replaces && change.expected) || confirmed;
+					const oid = yield* plannedTagOid(change, confirmed);
 					const current = refs.find(ref => ref.name === change.name);
 					if (
 						!oid || current?.oid !== oid || current.commit !== change.commit
-						|| (confirmed && confirmed !== oid) || change.annotated !== (oid !== change.commit)
+						|| change.annotated !== (oid !== change.commit)
 					) return yield* precondition(`Tag ${change.name} differs from the frozen plan or lacks a pinned object`);
 					if (change.annotated) {
 						yield* automation.gateway.verifyTag(
@@ -583,19 +577,9 @@ export class RefPublication extends Context.Service<RefPublication, {
 					return yield* precondition('Ref operation requires a completed release');
 				}
 				const gateway = automation.gateway;
-				const head = yield* gateway.defaultRevision(execution.repository, execution.repositoryId);
-				// A correction PR can be unmerged. Its approved base must still belong to the default branch.
-				const correction = release.changelogCorrection;
-				const base = correction?.pullRequestBranch ? correction.base : release.sourceSha;
-				if (
-					base !== head.sha && !(yield* gateway.contains(execution.repository, execution.repositoryId, base, head.sha))
-				) {
-					return yield* precondition('Release source is outside default branch ancestry');
-				}
-				if (
-					correction?.pullRequestBranch && (correction.head !== release.sourceSha
-						|| !(yield* gateway.contains(execution.repository, execution.repositoryId, base, release.sourceSha)))
-				) {
+				const ancestry = yield* releaseAncestryProblem(gateway, release);
+				if (ancestry === 'source') return yield* precondition('Release source is outside default branch ancestry');
+				if (ancestry === 'correction') {
 					return yield* precondition('Changelog correction is outside the approved release ancestry');
 				}
 				const files = yield* Effect.gen(function*() {
@@ -647,11 +631,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 							}
 							const versionChange = dependencyPlan?.changes.find(change => change.name === versionName);
 							if (versionChange && dependency.workflow?.refs?.phase === 'version') {
-								const oid = !versionChange.annotated
-									? versionChange.commit
-									: versionChange.object
-									? yield* tagObjectId(versionChange.object)
-									: dependency.confirmedTagOid ?? versionChange.expected;
+								const confirmed = versionChange === dependencyPlan?.changes[0] ? dependency.confirmedTagOid : undefined;
+								const oid = yield* plannedTagOid(versionChange, confirmed);
 								if (!oid || !versionTag || oid !== versionTag.oid || versionChange.commit !== versionTag.commit) {
 									return yield* precondition(`Version tag ${versionName} differs from the approved release`);
 								}
@@ -692,7 +673,14 @@ export class RefPublication extends Context.Service<RefPublication, {
 					token: read,
 					required: policy.immutable,
 				});
-				if (request._tag === 'ConfirmRefs') {
+				// Old runners created unsigned annotated tags without freezing their bytes.
+				// Only a previously confirmed object can prove that such a plan landed.
+				const frozen = plan?.changes[0];
+				const legacyReplay = !execution.tagMoves && policy.phase === 'version' && !policy.distribution
+					&& frozen?.annotated && !frozen.signed && frozen.object === undefined
+					&& (frozen.expected === null || frozen.replaces);
+				if (request._tag === 'ConfirmRefs' || legacyReplay) {
+					if (files.length) return yield* precondition('No distribution files are configured');
 					if (
 						!plan || execution.tagMoves || plan.repository !== execution.repository
 						|| plan.executionId !== id || plan.version !== version || !!policy.distribution !== !!plan.distribution
@@ -706,7 +694,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 						[],
 						(path, sha) => gateway.file(execution.repository, path, sha, read),
 					);
-					return yield* confirmLanded(execution, plan, required, refs, versionTag, request.versionTag);
+					const receipt = request._tag === 'ConfirmRefs' ? request.versionTag : undefined;
+					return yield* confirmLanded(execution, plan, required, refs, versionTag, receipt);
 				}
 				if (plan && policy.phase === 'aliases') {
 					// Newer versions can disqualify a pending promotion. Never refresh the stored leases.
@@ -850,7 +839,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 				}
 				const primary = plan.changes[0];
 				const oid = policy.phase === 'version' && primary
-					? !primary.annotated ? primary.commit : primary.object ? yield* tagObjectId(primary.object) : primary.expected
+					? yield* plannedTagOid(primary)
 					: undefined;
 				yield* recordPublished(execution, plan, oid);
 				return plan;

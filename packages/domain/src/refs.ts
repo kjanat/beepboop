@@ -1,5 +1,4 @@
-import type { Effect } from 'effect';
-import { Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { digestHex } from '@/kernel/crypto/digest.ts';
@@ -72,3 +71,16 @@ export function tagObjectId(object: string): Effect.Effect<string, DomainError> 
 	data.set(bytes, header.length);
 	return fromPromise(() => digestHex('SHA-1', data));
 }
+
+/** A replacement's lease names the old object. Only a preserved tag can use
+ * that lease as its target. Older runners pinned the primary tag separately. */
+export const plannedTagOid = Effect.fnUntraced(function*(change: RefChange, confirmed?: string) {
+	const oid = change.object !== undefined
+		? yield* tagObjectId(change.object)
+		: !change.annotated
+		? change.commit
+		: change.replaces
+		? confirmed
+		: change.expected ?? confirmed;
+	return confirmed !== undefined && confirmed !== oid ? undefined : oid;
+});
