@@ -54,6 +54,7 @@ async function scratch<T>(work: (directory: string) => Promise<T>): Promise<T> {
 	}
 }
 
+// Wrangler and the Node backfill worker each start a local D1 runtime in sequence.
 test.concurrent('local migration applies the schema through wrangler and backfills legacy rows through the node worker', async () => {
 	await scratch(async directory => {
 		const migrations = join(directory, 'migrations');
@@ -87,7 +88,7 @@ test.concurrent('local migration applies the schema through wrangler and backfil
 			sqlite.close();
 		}
 	});
-});
+}, 120_000);
 
 test('backfill resumes idempotently', async () => {
 	const db = new TestD1();

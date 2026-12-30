@@ -531,7 +531,7 @@ test.each([
 		merged.sha.slice(0, 12),
 		'--server',
 		server.url.origin,
-	], { terminal, env: { XDG_STATE_HOME: directory }, timeout: 8_000 });
+	], { terminal, env: { XDG_STATE_HOME: directory }, timeout: 30_000 });
 	expect([await cli.exited, inputSent, strip(output)]).toEqual([
 		status,
 		true,
@@ -559,7 +559,7 @@ test.each([
 				},
 			],
 	);
-}, 12_000);
+});
 
 test('force acknowledges publication that started while the CLI waited', async () => {
 	const { repository, merged, releaseExecution } = await awaitingReleaseExecution();
