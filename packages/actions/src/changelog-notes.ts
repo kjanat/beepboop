@@ -1,7 +1,7 @@
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
-import type { Break, Nodes, Paragraph } from 'mdast';
+import type { Nodes, Paragraph } from 'mdast';
 import { remark } from 'remark';
 import remarkGfm from 'remark-gfm';
 import type { Environment } from '@/actions/protocol.ts';
@@ -14,12 +14,27 @@ import { re2 } from '@/kernel/text/re2.ts';
 
 const markdown = remark().use(remarkGfm).freeze();
 const versionInTag = re2(/(?:^|[^0-9.])([0-9]+\.[0-9]+\.[0-9]+(?:[-+].*)?)$/);
+const preformattedTag = re2(/^<(pre|textarea)\b/i);
 const alertMarker = re2(/^\[![A-Za-z]+\]$/);
 
 const offsets = ({ position }: Nodes) => ({ start: position?.start.offset ?? 0, end: position?.end.offset ?? 0 });
 
-const breaks = (node: Nodes): Break[] =>
-	node.type === 'break' ? [node] : 'children' in node ? node.children.flatMap(breaks) : [];
+const descendants = (node: Nodes): Nodes[] =>
+	'children' in node ? node.children.flatMap(child => [child, ...descendants(child)]) : [];
+
+/** The parts of a paragraph whose line endings show on the page: line breaks and preformatted HTML. */
+function writtenLines(paragraph: Paragraph): { start: number; end: number }[] {
+	const nodes = descendants(paragraph);
+	return nodes.flatMap((node, index) => {
+		if (node.type === 'break') return [offsets(node)];
+		const tag = node.type === 'html' ? preformattedTag.exec(node.value)?.[1]?.toLowerCase() : undefined;
+		if (tag === undefined) return [];
+		const closing = nodes.slice(index).find(other =>
+			other.type === 'html' && other.value.toLowerCase().startsWith(`</${tag}`)
+		);
+		return [{ start: offsets(node).start, end: offsets(closing ?? paragraph).end }];
+	});
+}
 
 function paragraphs(node: Nodes, quotes = 0): { paragraph: Paragraph; quotes: number }[] {
 	if (node.type === 'paragraph') return [{ paragraph: node, quotes }];
@@ -29,11 +44,11 @@ function paragraphs(node: Nodes, quotes = 0): { paragraph: Paragraph; quotes: nu
 
 function onOneLine(source: string, paragraph: Paragraph, quotes: number): string {
 	const { start, end } = offsets(paragraph);
-	const written = breaks(paragraph).map(offsets);
+	const written = writtenLines(paragraph);
 	const lineEnding = re2(new RegExp(`[ \\t]*\\n(?:[ \\t]*>){0,${quotes}}[ \\t]*`, 'g'));
 	return source.slice(start, end).replace(lineEnding, (ending: string, offset: number, text: string) => {
 		const newline = start + offset + ending.indexOf('\n');
-		const isWritten = written.some(node => node.start <= newline && newline < node.end);
+		const isWritten = written.some(part => part.start <= newline && newline < part.end);
 		return isWritten || quotes && alertMarker.test(text.slice(0, offset)) ? ending : ' ';
 	});
 }

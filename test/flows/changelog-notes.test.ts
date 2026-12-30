@@ -97,6 +97,11 @@ test.each([
 	['a paragraph', 'A wrapped\nline.', 'A wrapped line.'],
 	['a list item', '- A wrapped\n  item.\n- Another\nitem.', '- A wrapped item.\n- Another item.'],
 	['a nested list item', '- Item\n  - A nested\n    item.', '- Item\n  - A nested item.'],
+	[
+		'the text around a pre element',
+		'A wrapped\nline <pre>\nfirst\nsecond</pre> and\nmore.',
+		'A wrapped line <pre>\nfirst\nsecond</pre> and more.',
+	],
 	['a quote', '> A wrapped\n> quote.', '> A wrapped quote.'],
 	['an alert', '> [!NOTE]\n> A wrapped\n> alert.', '> [!NOTE]\n> A wrapped alert.'],
 	[
@@ -138,6 +143,9 @@ test.each([
 	['a pre element', '<pre>\nfirst\nsecond\n\n## third\nfourth\n</pre>'],
 	['a pre element in capitals', '<PRE>\n### Example\nfirst\nsecond\n</PRE>'],
 	['a pre element in indented code', '### Example\n    <pre>\n    first'],
+	['a pre element after other text', '<b>Example:</b> <pre>\nfirst\nsecond</pre>'],
+	['a pre element in a paragraph without an end', 'Example: <pre>\nfirst\nsecond'],
+	['a textarea element after other text', 'Example: <textarea>\nfirst\nsecond</textarea>'],
 	['a textarea element', '<textarea>\n### Example\nfirst\nsecond\n</textarea>'],
 ])('publishes %s as written', (_name, notes) => {
 	expect(notesOf(notes)).toBe(notes);
