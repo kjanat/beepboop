@@ -29,7 +29,7 @@ export function overview(data: ViewOf<'overview'>, now = Date.now()) {
 		setup: connected - ready,
 		active: runs.filter(run => activeStates.includes(run.state) && !waiting.some(({ id }) => id === run.id)).length
 			+ releases.flatMap(release => [
-				...release.executions.filter(publishesAutomatically),
+				...release.executions.filter(run => publishesAutomatically(run) && !release.needing.includes(run.id)),
 				...(release.attention ? [] : release.awaited.filter(publisher => publisher.onGitHub)),
 			]).length,
 		unreadable: errors.length,
