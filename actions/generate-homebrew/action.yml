@@ -1,0 +1,67 @@
+name: Generate a Homebrew cask
+description: Generate a Homebrew cask from cask metadata and release checksums
+inputs:
+  config:
+    description: |-
+      Cask metadata JSON file
+
+      Path string.
+      Example on the action step:
+        with:
+          config: distribution/homebrew.json
+    required: true
+  version:
+    description: |-
+      Stable release version
+
+      Semantic version string.
+      Example on the action step:
+        with:
+          version: '1.2.3'
+    required: true
+  tag:
+    description: |-
+      Release tag (defaults to v followed by the version)
+
+      Tag string.
+      Example on the action step:
+        with:
+          tag: v1.2.3
+  checksums:
+    description: |-
+      Release SHA256 checksums file
+
+      Path string.
+      Example on the action step:
+        with:
+          checksums: dist/SHASUMS256.txt
+    required: true
+  out:
+    description: |-
+      Output directory
+
+      Path string.
+      Example on the action step:
+        with:
+          out: dist/manifests
+    required: true
+outputs:
+  file:
+    description: Absolute path of the generated cask
+    value: ${{ steps.generate.outputs.file }}
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/actions/deps/bun
+    - name: Generate cask
+      id: generate
+      shell: bash
+      env:
+        HOMEBREW_CASK_CHECKSUMS: ${{ inputs.checksums }}
+        HOMEBREW_CASK_CONFIG: ${{ inputs.config }}
+        HOMEBREW_CASK_OUT: ${{ inputs.out }}
+        HOMEBREW_CASK_TAG: ${{ inputs.tag }}
+        HOMEBREW_CASK_VERSION: ${{ inputs.version }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/generate-homebrew.ts"
