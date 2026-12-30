@@ -86,7 +86,7 @@ changelog_section() {
       if (!in_pre) as_written = 0
       next
     }
-    /^##[ \t]/ {
+    !in_pre && /^##[ \t]/ {
       if (found) exit
       if ($0 == heading || index($0, heading " ") == 1) found = 1
       blank = 1
