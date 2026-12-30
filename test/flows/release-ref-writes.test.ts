@@ -183,6 +183,8 @@ test('Actions publication freezes a signed distribution and its series, and reje
 		'packages/actions/actions/publish/action.yml': manifest,
 	}, 'Remove an input').sha;
 	expect((await prepare(next.branch.oid, runtime))?.plan.version).toBe('2.0.0');
+	identity.sha = source;
+	expect(await prepare(next.branch.oid, runtime)).toBeUndefined();
 });
 
 test('concurrent signed alias promotions cannot replace a competing object', async () => {

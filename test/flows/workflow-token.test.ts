@@ -32,7 +32,6 @@ function issuer(title: string): TokenIssuer {
 	return {
 		botIdentity: Effect.succeed({ login: 'beepboop[bot]', id: 9, email: 'bot@example.com' }),
 		defaultRevision: () => Effect.die('unused'),
-		revisionFiles: () => Effect.die('unused'),
 		freshInstallationToken: () => Effect.succeed('minted'),
 		workflowRun: () => Effect.succeed({ title, path: '.github/workflows/release.yml' }),
 	};
