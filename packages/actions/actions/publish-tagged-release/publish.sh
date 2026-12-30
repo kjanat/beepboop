@@ -114,13 +114,13 @@ changelog_section() {
     }
     /^[ \t]*(\[[^]]+\]:|<[\/!]?[A-Za-z][A-Za-z0-9-]*([ \/>]|$))/ {
       as_written = 1
-      if (/<pre[ >]|<pre$/) in_pre = 1
+      if (/<[Pp][Rr][Ee]([ >]|$)/) in_pre = 1
     }
-    in_pre && /<\/pre>/ { in_pre = 0 }
+    in_pre && /<\/[Pp][Rr][Ee]>/ { in_pre = 0 }
     !in_pre && !is_code && /^[ \t]*#+[ \t]/ {
       verbatim($0)
       as_written = 0
-      blank = 1
+      blank = !in_list
       next
     }
     is_code || as_written || /^[ \t]*(#+[ \t]|>|\|)/ {
