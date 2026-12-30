@@ -2349,6 +2349,7 @@ describe('what needs my attention', () => {
 			const run = change(unapproved());
 			expect(needing([run])).toEqual([]);
 			expect(executionStateLabel(run)).toBe('waiting for checks');
+			expect(overview(overviewData([run]))).toMatchObject({ attention: 0, active: 1 });
 		});
 
 		test('while checks run, the page explains that it will start by itself', () => {
