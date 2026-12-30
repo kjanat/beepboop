@@ -1,14 +1,12 @@
-import { Effect, Option, Result, Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import type { Actor, AuditAction } from '@/domain/audit.ts';
 import { runAttemptActor } from '@/domain/audit.ts';
-import { actionsPublicationSourcePaths } from '@/domain/beepboop-repository-layout.ts';
 import type { DispatchedExecution } from '@/domain/dispatched-execution.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { runningStates } from '@/domain/execution-state-groups.ts';
 import { shortRefName } from '@/domain/git-ref-names.ts';
-import { array, record, stringsSchema } from '@/domain/parsing/schema-result.ts';
-import { githubActionsYaml } from '@/domain/parsing/yaml.ts';
+import { stringsSchema } from '@/domain/parsing/schema-result.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { forbidden, invalid } from '@/domain/problems/domain-error.ts';
 import { tagRefPrefix } from '@/domain/ref-pattern.ts';
@@ -18,11 +16,9 @@ import type { TokenPurpose } from '@/domain/workflow-token-purposes.ts';
 import { publishActionsPurpose, publishTaggedReleasePurpose } from '@/domain/workflow-token-purposes.ts';
 import type { Permissions } from '@/github/app.ts';
 import type { BotIdentity } from '@/github/bot-identity.ts';
-import type { RevisionFiles } from '@/github/contents.ts';
 import type { WorkflowEventName } from '@/github/events.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
-import { re2 } from '@/kernel/text/re2.ts';
 
 export const issuablePermissions = ['contents', 'pull_requests', 'issues', 'checks', 'statuses', 'metadata'] as const;
 export type IssuablePermission = (typeof issuablePermissions)[number];
@@ -33,7 +29,6 @@ function isIssuablePermission(name: string): name is IssuablePermission {
 export interface TokenIssuer {
 	readonly botIdentity: Effect.Effect<BotIdentity, DomainError>;
 	defaultRevision(name: string, id: number): Effect.Effect<{ ref: string; sha: string }, DomainError>;
-	revisionFiles(name: string, id: number, sha: string): Effect.Effect<RevisionFiles, DomainError>;
 	freshInstallationToken(name: string, id: number, permissions: Permissions): Effect.Effect<string, DomainError>;
 	workflowRun(name: string, id: number, runId: number): Effect.Effect<{ title: string; path: string }, DomainError>;
 }
@@ -50,77 +45,7 @@ export interface CrossRepositoryTokenIssuer extends InstallationTokenIssuer {
 }
 
 const publishWorkflowFile = 'publish-actions.yml';
-const publishWorkflow = workflowPath(publishWorkflowFile);
 const publishEvents: ReadonlySet<WorkflowEventName> = new Set(['workflow_dispatch', 'push']);
-
-function objects(value: unknown): Record<string, unknown>[] {
-	const items = Result.getOrElse(array(value), () => [value]);
-	return items.flatMap(item => Result.match(record(item), { onFailure: () => [], onSuccess: found => [found] }));
-}
-
-function within(path: string, file: string): boolean {
-	return path === '' || file === path || file.startsWith(`${path}/`);
-}
-
-function localUses(source: string): Option.Option<string[]> {
-	const parsed = githubActionsYaml(source);
-	if (Result.isFailure(parsed)) return Option.none();
-	const document = parsed.success;
-	const holders = [
-		...objects(Object.values(Result.getOrElse(record(document.jobs), () => ({})))),
-		...objects(document.runs),
-	];
-	return Option.some(
-		holders.flatMap(holder => [holder, ...objects(holder.steps)]).flatMap(entry => {
-			const uses = entry.uses;
-			return typeof uses === 'string' && re2(/^[$.]\//).test(uses) ? [uses.slice(2).replace(re2(/\/$/), '')] : [];
-		}),
-	);
-}
-
-const definitionPaths = Effect.fnUntraced(function*(
-	files: RevisionFiles,
-): Effect.fn.Return<Option.Option<ReadonlySet<string>>, DomainError> {
-	const covered = new Set<string>(actionsPublicationSourcePaths);
-	if (actionsPublicationSourcePaths.some(path => !files.entries.has(path))) return Option.none();
-	const pending = [publishWorkflow];
-	const isFile = (path: string) => re2(/^1[02]0\d{3} /).test(files.entries.get(path) ?? '');
-	for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
-		if (covered.has(path)) continue;
-		covered.add(path);
-		if (![...files.entries.keys()].some(file => within(path, file))) return Option.none();
-		const manifests = isFile(path)
-			? [path]
-			: [`${path ? `${path}/` : ''}action.yml`, `${path ? `${path}/` : ''}action.yaml`].filter(isFile);
-		for (const manifest of manifests) {
-			const source = yield* files.read(manifest);
-			const uses = source === null ? Option.none<string[]>() : localUses(source);
-			if (Option.isNone(uses)) return Option.none();
-			pending.push(...uses.value);
-		}
-	}
-	return Option.some(covered);
-});
-
-function definition(files: RevisionFiles, paths: ReadonlySet<string>): string {
-	return JSON.stringify(
-		[...paths].sort().map(path =>
-			files.entries.get(path)
-				?? [...files.entries].filter(([file]) => within(path, file)).sort(([a], [b]) => a.localeCompare(b))
-		),
-	);
-}
-
-const sameDefinition = Effect.fnUntraced(function*(
-	identity: RunIdentity,
-	head: string,
-	issuer: TokenIssuer,
-): Effect.fn.Return<boolean, DomainError> {
-	const current = yield* issuer.revisionFiles(identity.repository, identity.repositoryId, head);
-	const run = yield* issuer.revisionFiles(identity.repository, identity.repositoryId, identity.sha);
-	const paths = yield* definitionPaths(current);
-	return Option.isSome(paths) && definition(current, paths.value) === definition(run, paths.value);
-});
 
 export interface TokenAudit {
 	audit(actor: Actor, action: AuditAction, target: string): Effect.Effect<void, DomainError>;
@@ -319,12 +244,8 @@ export const authorizeActionsPublication = Effect.fnUntraced(
 		) {
 			return yield* forbidden('Actions publication requires the owner or a Beepboop push');
 		}
-		const source = yield* issuer.defaultRevision(identity.repository, identity.repositoryId);
-		if (
-			source.ref !== identity.ref
-			|| (source.sha !== identity.sha && !(yield* sameDefinition(identity, source.sha, issuer)))
-		) {
-			return yield* forbidden('Actions publication requires the workflow of the current default branch revision');
+		if ((yield* issuer.defaultRevision(identity.repository, identity.repositoryId)).ref !== identity.ref) {
+			return yield* forbidden('Actions publication requires its own workflow on the default branch');
 		}
 	},
 );

@@ -79,11 +79,9 @@ and on manual dispatch. The publish job bundles the runtimes, uploads
 The Worker reads the Action manifests from the approved source commit and
 rewrites local composite action references for the published tree.
 
-Publication runs one at a time. If `master` has advanced, Beepboop checks
-that the source is still an ancestor and that the workflow, its local actions,
-reusable workflows and build inputs still match the current revision, including
-file modes. See `actionsPublicationSourcePaths` in
-`packages/domain/src/beepboop-repository-layout.ts` for the build inputs.
+Publication runs one at a time. A run publishes its own commit, also when
+`master` has advanced since. When a newer commit is already published, the run
+ends without a release.
 
 A push whose head commit message contains `Actions-Release: skip` skips
 publication. The next eligible run includes all skipped changes.

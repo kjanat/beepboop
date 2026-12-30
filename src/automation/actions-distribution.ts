@@ -95,6 +95,10 @@ export const prepareActions = Effect.fn('prepareActions')(function*(
 		});
 	if (previous) {
 		const priorSource = (yield* readCommit(previous)).parents[0]?.sha;
+		// A newer source is already published.
+		if (
+			priorSource && priorSource !== sha && (yield* gateway.contains(repository, repositoryId, sha, priorSource))
+		) return;
 		if (!priorSource || !(yield* gateway.contains(repository, repositoryId, priorSource, sha))) {
 			return yield* precondition(`Actions source ${priorSource ?? 'unknown'} is not an ancestor of ${sha}`);
 		}
