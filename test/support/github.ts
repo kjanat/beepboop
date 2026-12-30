@@ -903,13 +903,18 @@ ${message}`;
 			? this.receivePack(request)
 			: this.lsRefs(request);
 	}
+	private gitAccess(request: Request, id: number, access: readonly string[]): boolean {
+		const header = request.headers.get('authorization');
+		const token = header?.startsWith('Basic ') ? atob(header.slice(6)).replace(/^x-access-token:/, '') : '';
+		const grant = this.grants.get(token);
+		return !!grant && grant.expiresAt > Date.now()
+			&& (grant.repositories === 'all' || grant.repositories.has(id))
+			&& access.includes(String(grant.permissions.contents));
+	}
 	private async receivePack(request: Request): Promise<Response> {
 		const [, slug = ''] = /^\/([^/]+\/[^/]+)\.git\//.exec(new URL(request.url).pathname) ?? [];
 		const repository = this.repositories.get(slug);
-		const token = atob(request.headers.get('authorization')?.replace(/^Basic /, '') ?? '')
-			.replace(/^x-access-token:/, '');
-		const grant = this.grants.get(token);
-		if (!repository || !grant || grant.expiresAt <= Date.now() || grant.permissions.contents !== 'write') {
+		if (!repository || !this.gitAccess(request, repository.id, ['write'])) {
 			return new Response('Repository not found.', { status: 401 });
 		}
 		const line = (text: string) => (text.length + 4).toString(16).padStart(4, '0') + text;
@@ -955,15 +960,8 @@ ${message}`;
 			}
 			: undefined);
 		if (!repository) return new Response('Repository not found.', { status: 401 });
-		if (repository.private) {
-			const header = request.headers.get('authorization');
-			const token = header?.startsWith('Basic ') ? atob(header.slice(6)).replace(/^x-access-token:/, '') : '';
-			const grant = this.grants.get(token);
-			if (
-				!grant || grant.expiresAt <= Date.now()
-				|| (grant.repositories !== 'all' && !grant.repositories.has(repository.id))
-				|| !['read', 'write'].includes(String(grant.permissions.contents))
-			) return new Response('Repository not found.', { status: 401 });
+		if (repository.private && !this.gitAccess(request, repository.id, ['read', 'write'])) {
+			return new Response('Repository not found.', { status: 401 });
 		}
 		if (request.method === 'GET' && new URL(request.url).pathname.endsWith('/info/refs')) {
 			return new Response(
