@@ -1,7 +1,8 @@
 name: Publish release refs
 description: |-
-  Publish and verify the version tags or moving aliases approved for this execution.
-  Run begin in the same job with id-token: write. Beepboop authenticates the
+  Publish and verify the version tags or moving aliases approved for the
+  release execution registered by the begin step in the same job.
+  Grant the job id-token: write. Beepboop authenticates the
   request with GitHub OIDC and updates the refs together on the server.
 inputs:
   token:

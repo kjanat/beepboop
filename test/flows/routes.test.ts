@@ -647,6 +647,14 @@ test('the token action reads permission-* inputs, the permissions JSON, or neith
 		permissions: '',
 	});
 	expect(Result.getOrThrow(permissions({ INPUTS: inputs }))).toEqual({ contents: 'write', pull_requests: 'read' });
+	expect(Result.getOrThrow(permissions({ PERMISSIONS: '{"contents":"write","pull_requests":"read"}' })))
+		.toEqual(Result.getOrThrow(permissions({ INPUTS: inputs })));
+	for (const input of ['permission_contents', 'permission-pull_requests']) {
+		const invalid = permissions({ INPUTS: JSON.stringify({ [input]: 'read' }) });
+		expect(Result.isFailure(invalid) && invalid.failure.message).toContain(`Invalid Action input ${input}`);
+	}
+	const invalidJson = permissions({ PERMISSIONS: '{"pull-requests":"read"}' });
+	expect(Result.isFailure(invalidJson) && invalidJson.failure.message).toContain('pull_requests');
 	expect(Result.getOrThrow(permissions({ PERMISSIONS: '{"issues":"write"}' }))).toEqual({ issues: 'write' });
 	expect(Result.getOrThrow(permissions({ INPUTS: '{"permission-checks":""}' }))).toEqual({
 		contents: 'write',

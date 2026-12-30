@@ -95,15 +95,24 @@ function tokenPurpose(value: string): Result.Result<TokenPurpose, ActionFailure>
 function permissionInputs(environment: Environment): Result.Result<Record<string, unknown>, Invalid> {
 	return Result.gen(function*() {
 		const inputs = yield* record(yield* json(environment.INPUTS || '{}'));
-		const separate = Object.entries(inputs).flatMap(([input, level]) => {
+		const separate: [string, unknown][] = [];
+		for (const [input, level] of Object.entries(inputs)) {
+			if (!level || !(input.startsWith('permission-') || input.startsWith('permission_'))) continue;
 			const name = permissionInput.exec(input)?.[1];
-			return name && level ? [[name.replaceAll('-', '_'), level] as const] : [];
-		});
+			if (!name) return yield* refuse(`Invalid Action input ${input}. Use hyphens, as in permission-pull-requests`);
+			separate.push([name.replaceAll('-', '_'), level]);
+		}
 		if (separate.length && environment.PERMISSIONS) {
 			return yield* refuse('Set either permissions or the permission-* inputs');
 		}
 		if (separate.length) return Object.fromEntries(separate);
-		if (environment.PERMISSIONS) return yield* record(yield* json(environment.PERMISSIONS));
+		if (environment.PERMISSIONS) {
+			const permissions = yield* record(yield* json(environment.PERMISSIONS));
+			if (Object.hasOwn(permissions, 'pull-requests')) {
+				return yield* refuse('Use the GitHub App permission pull_requests in permissions JSON');
+			}
+			return permissions;
+		}
 		const { TOKEN_REPOSITORY, GITHUB_REPOSITORY } = environment;
 		return TOKEN_REPOSITORY && TOKEN_REPOSITORY.toLowerCase() !== GITHUB_REPOSITORY?.toLowerCase()
 			? { contents: 'read' }

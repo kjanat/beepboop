@@ -38,8 +38,10 @@ Pushes and pull requests made with the App token can trigger other workflows.
 
 ## Inputs
 
-Use either the individual `permission-*` inputs or a `permissions` JSON
-object such as `{"contents":"read","pull_requests":"read"}`. An explicit
+Action input and output names use hyphens. The `permissions` JSON object
+uses GitHub App API keys. For example, `permission-pull-requests: read`
+and `permissions: '{"pull_requests":"read"}'` request the same access.
+Use one form for all permissions in a step. An explicit
 request replaces the entire default permission set. With both forms omitted,
 the default for the calling repository is write access to contents and pull
 requests. For another repository the default is read access to contents only.

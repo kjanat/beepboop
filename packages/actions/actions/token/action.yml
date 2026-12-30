@@ -27,7 +27,8 @@ inputs:
           permission-contents: read
   permission-pull-requests:
     description: |-
-      Pull requests permission, read or write
+      Pull requests permission, read or write. The Action maps this input
+      to the GitHub App permission pull_requests.
 
       String, read or write.
       Example on the action step:
@@ -78,8 +79,9 @@ inputs:
     deprecationMessage: Remove permission-workflows. Beepboop rejects workflow write requests.
   permissions:
     description: |-
-      JSON object of GitHub App permissions with underscore names and read or
-      write values. Use either this input or the permission-* inputs. The
+      JSON object using GitHub App API permission names and read or write
+      values. Use pull_requests in JSON or permission-pull-requests as an
+      individual Action input. Choose one form for all permissions. The
       default grants contents and pull requests write for this repository or
       contents read for another repository. Workflow permissions are unavailable.
 

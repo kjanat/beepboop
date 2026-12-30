@@ -106,7 +106,7 @@ function npmPackNotes(
 			: [];
 	});
 }
-const runName = expression('inputs.beepboop_title || github.workflow');
+const runName = expression(`inputs.${titleInput} || github.workflow`);
 
 function managedPublishSteps(steps: Record<string, unknown>[]): Record<string, unknown>[] {
 	return steps.filter(step => actionRole(step.uses) === 'publish' && !disabled(step));
@@ -310,7 +310,7 @@ function acrossJobs(
 		problems.push(`workflow_dispatch needs the required string input ${executionIdInput}`);
 	}
 	if (title.type !== 'string' || title.required === true) {
-		problems.push('workflow_dispatch needs the optional string input beepboop_title');
+		problems.push(`workflow_dispatch needs the optional string input ${titleInput}`);
 	}
 	for (const [name, value] of Object.entries(inputs)) {
 		const own = name === executionIdInput || name === titleInput;

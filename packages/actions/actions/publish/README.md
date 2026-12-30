@@ -51,11 +51,12 @@ the selected token. Two packages in one release can use different tokens
 on the same registry.
 
 An explicit `credential-env` mapping for a registry takes precedence.
-Otherwise, the runner requests an eligible write token, including for a
-first publication. If no write token matches, a bootstrap grant can supply
-a token after Beepboop confirms the package name is unpublished. With no
-token from Beepboop, the publish command uses the job's existing
-authentication, such as trusted publishing.
+With `registry-auth: job`, the remaining packages use the job's existing
+authentication. In the default `auto` mode, the runner requests an eligible
+write token, including for a first publication. If no write token matches,
+a bootstrap grant can supply a token after Beepboop confirms the package
+name is unpublished. With no token from Beepboop, the publish command
+uses the job's existing authentication, such as trusted publishing.
 
 If you use crates.io trusted publishing without a stored token, run
 `rust-lang/crates-io-auth-action@v1` first and pass its output as
@@ -74,6 +75,7 @@ example `{"UV_PUBLISH_TOKEN":"pypi-token"}`.
 | ---------------- | -------------------------- | ----------------------- | -------------------------------------------------------------------------------- |
 | `service`        | No                         | Empty                   | HTTPS service origin. Empty uses `https://beepboop.kjanat.dev`.                  |
 | `execution-id`   | If unset by `begin`        | `BEEPBOOP_EXECUTION_ID` | Execution bound to this run.                                                     |
+| `registry-auth`  | No                         | `auto`                  | Choose `auto` for token selection or `job` for the job's own authentication.     |
 | `credential-env` | No                         | `{}`                    | JSON object mapping environment variables to granted aliases.                    |
 | `credentials`    | No                         | Empty                   | Deprecated alias for `credential-env`. A nonempty `credential-env` mapping wins. |
 | `npm-tarballs`   | For generated npm packages | Empty                   | Directory of prebuilt npm tarballs.                                              |
