@@ -112,7 +112,7 @@ changelog_section() {
       verbatim($0)
       next
     }
-    /^[ \t]*(\[[^]]+\]:|<[\/!]?[A-Za-z][A-Za-z0-9-]*([ \/>]|$))/ {
+    (!is_code || in_list) && /^[ \t]*(\[[^]]+\]:|<[\/!]?[A-Za-z][A-Za-z0-9-]*([ \/>]|$))/ {
       as_written = 1
       if (/<[Pp][Rr][Ee]([ >]|$)/) in_pre = 1
     }

@@ -173,6 +173,7 @@ test.each([
 	['a fence inside indented code', 'Example:\n\n    ```\n\nMore text.'],
 	['a link title on its own line', '[guide]: https://example.org\n  "Guide title"\nRead the [guide].'],
 	['a pre element', '<pre>\nfirst\nsecond\n\n## third\nfourth\n</pre>'],
+	['a pre element in indented code', '### Example\n    <pre>\n    first'],
 	['a pre element in capitals', '<PRE>\n### Example\nfirst\nsecond\n</PRE>'],
 ])('publishes %s as written', (_name, notes) => {
 	writeFileSync(join(directory, 'CHANGELOG.md'), `## [v1.2.3]\n${notes}\n## [v1.2.2]\nEarlier change.`);
