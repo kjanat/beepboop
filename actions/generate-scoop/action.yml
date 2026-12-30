@@ -1,0 +1,67 @@
+name: Generate a Scoop manifest
+description: Generate a Scoop manifest from manifest metadata and release checksums
+inputs:
+  config:
+    description: |-
+      Manifest metadata JSON file
+
+      Path string.
+      Example on the action step:
+        with:
+          config: distribution/scoop.json
+    required: true
+  version:
+    description: |-
+      Stable release version
+
+      Semantic version string.
+      Example on the action step:
+        with:
+          version: '1.2.3'
+    required: true
+  tag:
+    description: |-
+      Release tag (defaults to v followed by the version)
+
+      Tag string.
+      Example on the action step:
+        with:
+          tag: v1.2.3
+  checksums:
+    description: |-
+      Release SHA256 checksums file
+
+      Path string.
+      Example on the action step:
+        with:
+          checksums: dist/SHASUMS256.txt
+    required: true
+  out:
+    description: |-
+      Output directory
+
+      Path string.
+      Example on the action step:
+        with:
+          out: dist/manifests
+    required: true
+outputs:
+  file:
+    description: Absolute path of the generated manifest
+    value: ${{ steps.generate.outputs.file }}
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/actions/deps/bun
+    - name: Generate manifest
+      id: generate
+      shell: bash
+      env:
+        SCOOP_MANIFEST_CHECKSUMS: ${{ inputs.checksums }}
+        SCOOP_MANIFEST_CONFIG: ${{ inputs.config }}
+        SCOOP_MANIFEST_OUT: ${{ inputs.out }}
+        SCOOP_MANIFEST_TAG: ${{ inputs.tag }}
+        SCOOP_MANIFEST_VERSION: ${{ inputs.version }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/generate-scoop.ts"
