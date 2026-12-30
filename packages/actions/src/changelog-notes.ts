@@ -1,5 +1,5 @@
 import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { Effect } from 'effect';
 import type { Break, Nodes, Paragraph } from 'mdast';
 import { remark } from 'remark';
@@ -68,9 +68,10 @@ export function changelogNotes(changelog: string, tag: string): string {
 export const writeChangelogNotes = Effect.fnUntraced(function*(environment: Environment) {
 	if (environment.RELEASE_NOTES_FILE) return yield* fail('Set changelog or notes-file, not both.');
 	const changelog = yield* Effect.fromResult(required(environment, 'RELEASE_CHANGELOG'));
+	const workspace = yield* Effect.fromResult(required(environment, 'GITHUB_WORKSPACE'));
 	const tag = yield* Effect.fromResult(required(environment, 'GITHUB_REF_NAME'));
 	const directory = yield* Effect.fromResult(required(environment, 'RUNNER_TEMP'));
-	const notes = changelogNotes(yield* readText(changelog), tag);
+	const notes = changelogNotes(yield* readText(resolve(workspace, changelog)), tag);
 	if (!notes.trim()) return yield* fail(`Changelog has no notes for ${tag}.`);
 	const file = join(directory, `release-notes-${crypto.randomUUID()}.md`);
 	yield* Effect.fromResult(attempt(() => writeFileSync(file, `${notes}\n`)));

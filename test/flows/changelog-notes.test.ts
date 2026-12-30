@@ -15,11 +15,16 @@ beforeAll(() => {
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 function environment(changelog: string) {
-	const RELEASE_CHANGELOG = join(directory, 'CHANGELOG.md');
 	const GITHUB_OUTPUT = join(directory, 'output');
-	writeFileSync(RELEASE_CHANGELOG, changelog);
+	writeFileSync(join(directory, 'CHANGELOG.md'), changelog);
 	writeFileSync(GITHUB_OUTPUT, '');
-	return { RELEASE_CHANGELOG, GITHUB_OUTPUT, RUNNER_TEMP: directory, GITHUB_REF_NAME: tag };
+	return {
+		RELEASE_CHANGELOG: 'CHANGELOG.md',
+		GITHUB_OUTPUT,
+		GITHUB_REF_NAME: tag,
+		GITHUB_WORKSPACE: directory,
+		RUNNER_TEMP: directory,
+	};
 }
 
 test('writes the notes of the tag to a file for the release', async () => {

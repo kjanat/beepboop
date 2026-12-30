@@ -78,10 +78,11 @@ runs:
       id: changelog
       if: inputs.changelog != ''
       shell: bash
+      working-directory: ${{ github.action_path }}/../runtime
       env:
         RELEASE_CHANGELOG: ${{ inputs.changelog }}
         RELEASE_NOTES_FILE: ${{ inputs.notes-file }}
-      run: bun "${GITHUB_ACTION_PATH}/../runtime/changelog-notes.ts"
+      run: bun changelog-notes.ts
     - name: Get Beepboop token
       id: token
       uses: $/packages/actions/actions/token
