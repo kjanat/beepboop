@@ -180,14 +180,15 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					return input;
 				}
 				const commit = releasePublicationCommit(execution, completed);
-				if (
-					!refs.some(ref =>
-						ref.name === tag && ref.commit === commit
-						&& (policy?.annotated === false || ref.oid !== ref.commit)
-					)
-				) {
-					return input;
-				}
+				const versionTag = refs.find(ref => ref.name === tag && ref.commit === commit);
+				if (!versionTag) return input;
+				if (policy?.phase === 'aliases') {
+					// Alias kinds are independent of the version tag pinned during promotion.
+					const approved = execution.refPlan?.versionTag;
+					if (!approved || approved.name !== tag || approved.commit !== commit || approved.oid !== versionTag.oid) {
+						return input;
+					}
+				} else if (policy?.annotated !== false && versionTag.oid === commit) return input;
 				const read = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
 				const release = yield* readReleaseByTag(gateway, execution.repository, tag, read);
 				if (!release || release.tag_name !== tag || release.draft !== false || release.prerelease !== prerelease) {
@@ -195,17 +196,11 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				}
 				yield* verifyImmutableRelease(release, execution.workflow?.refs?.immutable);
 				const fresh = yield* readGitRef(gateway, execution.repository, 'tags', tag, read);
-				if (!fresh || !refs.some(ref => ref.name === tag && ref.oid === fresh.object.sha)) return input;
+				if (fresh?.object.sha !== versionTag.oid) return input;
 				if (execution.draftRelease?.tagOid && execution.draftRelease.tagOid !== fresh.object.sha) return input;
 				if (execution.confirmedTagOid && execution.confirmedTagOid !== fresh.object.sha) return input;
 				const pinned = yield* gateway.peelTag(execution.repository, fresh.object, read);
 				if (pinned.type !== 'commit' || pinned.sha !== commit) return input;
-				if (policy?.phase === 'aliases') {
-					const approved = execution.refPlan?.versionTag;
-					if (!approved || approved.name !== tag || approved.commit !== commit || approved.oid !== fresh.object.sha) {
-						return input;
-					}
-				}
 				yield* archives.verify(execution, release, read);
 				let next = yield* released(execution, release, tag, commit);
 				// An observed tag alone cannot prove that the configured registry promotion ran.

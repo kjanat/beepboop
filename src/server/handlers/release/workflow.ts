@@ -231,7 +231,13 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	const { gateway } = service;
 	const token = yield* gateway.token(identity.repository, identity.repositoryId, { contents: 'read' });
 	const ref = yield* readGitRef(gateway, identity.repository, 'tags', tag, token);
-	if (ref?.object.type !== 'tag') return yield* forbidden('Release tag must exist and be annotated');
+	const policy = parents[0]?.workflow?.refs;
+	const lightweight = purpose === 'promotion' && policy?.phase === 'version' && policy.annotated === false;
+	if (ref?.object.type !== (lightweight ? 'commit' : 'tag')) {
+		return yield* forbidden(
+			lightweight ? 'Expected a lightweight release tag' : 'Release tag must exist and be annotated',
+		);
+	}
 	const target = yield* gateway.peelTag(identity.repository, ref.object, token);
 	if (target.type !== 'commit' || target.sha !== identity.sha) {
 		return yield* forbidden('Release tag points to another commit');

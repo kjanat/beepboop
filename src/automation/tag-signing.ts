@@ -118,9 +118,7 @@ export class TagSigning extends Context.Service<TagSigning, {
 						plan.changes,
 						Effect.fnUntraced(function*(change) {
 							const oid = yield* plannedTagOid(change);
-							if (!oid || change.annotated === (oid === change.commit) || (change.signed && !change.annotated)) {
-								return yield* precondition(`Invalid tag object for ${change.name}`);
-							}
+							if (!oid) return yield* precondition(`Invalid tag object for ${change.name}`);
 							if (change.expected !== null && change.expected !== oid && !change.replaces) {
 								return yield* precondition(`Unapproved tag movement for ${change.name}`);
 							}

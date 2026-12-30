@@ -75,12 +75,15 @@ export function tagObjectId(object: string): Effect.Effect<string, DomainError> 
 /** A replacement's lease names the old object. Only a preserved tag can use
  * that lease as its target. Older runners pinned the primary tag separately. */
 export const plannedTagOid = Effect.fnUntraced(function*(change: RefChange, confirmed?: string) {
+	if (!change.annotated) {
+		if (change.signed || change.object !== undefined) return undefined;
+		return confirmed === undefined || confirmed === change.commit ? change.commit : undefined;
+	}
 	const oid = change.object !== undefined
 		? yield* tagObjectId(change.object)
-		: !change.annotated
-		? change.commit
 		: change.replaces
 		? confirmed
 		: change.expected ?? confirmed;
-	return confirmed !== undefined && confirmed !== oid ? undefined : oid;
+	if (oid === change.commit || (confirmed !== undefined && confirmed !== oid)) return undefined;
+	return oid;
 });

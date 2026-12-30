@@ -199,18 +199,18 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 	}
 	const versionPlan = release.refPlan;
 	const primary = versionPlan?.changes[0];
+	const versionPolicy = release.workflow?.refs;
 	if (
 		!versionPlan || versionPlan.repository !== repository || versionPlan.executionId !== release.id
-		|| versionPlan.version !== release.version || !primary?.annotated || primary.commit !== sha
-		|| !release.workflow?.refs || release.workflow.refs.prefix + release.version !== tag
-		|| Boolean(versionPlan.distribution) !== Boolean(release.workflow.refs.distribution)
+		|| versionPlan.version !== release.version || !primary || primary.commit !== sha
+		|| versionPolicy?.phase !== 'version' || versionPolicy.prefix + release.version !== tag
+		|| primary.annotated !== (versionPolicy.annotated !== false)
+		|| Boolean(versionPlan.distribution) !== Boolean(versionPolicy.distribution)
 	) {
 		return yield* precondition('Missing approved version tag object');
 	}
 	const oid = yield* plannedTagOid(primary, release.confirmedTagOid);
-	if (!oid || oid === sha) {
-		return yield* precondition('Missing approved version tag object');
-	}
+	if (!oid) return yield* precondition('Missing approved version tag object');
 	const refs = yield* gateway.tagRefs(repository, repositoryId);
 	const versionTag = refs.find(ref => ref.name === tag && ref.commit === sha && ref.oid === oid);
 	if (!versionTag) return yield* precondition(`Version tag ${tag} differs from the approved release`);
@@ -218,7 +218,9 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 		const problem = yield* (yield* RefPublication).distributionProblem(release, versionPlan, refs);
 		if (problem) return yield* precondition(problem);
 	}
-	yield* gateway.verifyTag(repository, repositoryId, oid, tag, sha, primary.signed || release.workflow.refs.signed);
+	if (primary.annotated) {
+		yield* gateway.verifyTag(repository, repositoryId, oid, tag, sha, primary.signed || versionPolicy.signed);
+	}
 	const key = `aliases:${release.id}:${operation}`;
 	let frozen = yield* storage.get(Keys.promotion, key);
 	const prefixes = [

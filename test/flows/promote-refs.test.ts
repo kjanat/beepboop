@@ -35,7 +35,9 @@ async function fixture(
 		| 'mismatched head'
 		| 'unapproved branch'
 		| 'diverged base' = 'default',
+	versionKind: 'signed' | 'lightweight' = 'signed',
 ) {
+	const annotated = versionKind === 'signed';
 	const signatures: string[] = [];
 	world.env.SIGNER = {
 		identity: async () => ({ publicKey: 'fixture', userId: 'Release Bot <release@example.com>' }),
@@ -63,7 +65,12 @@ async function fixture(
 			streams: {
 				main: {
 					packages: ['pkg:npm/widget'],
-					release: { workflow: { file: 'publish.yml', refs: { phase: 'version', prefix, signed: true } } },
+					release: {
+						workflow: {
+							file: 'publish.yml',
+							refs: { phase: 'version', prefix, ...(annotated ? { signed: true } : { annotated: false }) },
+						},
+					},
 					workflows: {
 						'major-alias': {
 							file: 'major.yml',
@@ -142,15 +149,22 @@ async function fixture(
 		...inAnyState(parent, 'succeeded'),
 		dependencies: [],
 		changelogCorrection,
-		confirmedTagOid: approved,
+		confirmedTagOid: annotated ? approved : sourceSha,
 		refPlan: {
 			repository: repository.name,
 			executionId: parent.id,
 			version,
-			changes: [{ name: tag, expected: approved, commit: sourceSha, annotated: true, signed: true }],
+			changes: [{
+				name: tag,
+				expected: annotated ? approved : null,
+				commit: sourceSha,
+				annotated,
+				signed: annotated,
+			}],
 		},
 	});
-	world.github.recordTag(repository, tag, approved, sourceSha, true);
+	if (annotated) world.github.recordTag(repository, tag, approved, sourceSha, true);
+	else repository.refs.set('tags/' + tag, sourceSha);
 	repository.releases.push({
 		id: 1,
 		tag,
@@ -180,7 +194,15 @@ async function fixture(
 		inputs: event === 'workflow_dispatch' ? { publish_existing: tag, registry: 'all' } : {},
 		jobs: [job],
 	});
-	const identity = { repository, runId, file: 'release.yml', sha: sourceSha, event, ref: 'refs/tags/' + tag };
+	const identity = {
+		repository,
+		runId,
+		file: 'release.yml',
+		sha: sourceSha,
+		event,
+		actorId: event === 'push' ? botId : ownerId,
+		ref: 'refs/tags/' + tag,
+	};
 	let writes = 0, immutable = true, rejectUpdate = false;
 	world.network.serve('api.github.com', async request => {
 		const path = new URL(request.url).pathname;
@@ -238,6 +260,12 @@ async function fixture(
 			});
 			expect(response.status, JSON.stringify(response.body)).toBe(200);
 		},
+		publicationToken: async () =>
+			bearer(world, await world.runToken(identity))('/api/workflow/token', {
+				purpose: 'publish-tagged-release',
+				permissions: { contents: 'write' },
+				executionId: observerId,
+			}),
 		promote: async (override: Partial<FakeWorkflowRunIdentity> = {}) =>
 			bearer(world, await world.runToken({ ...identity, ...override }))('/api/workflow/promote-refs', {
 				kind: 'aliases',
@@ -317,6 +345,65 @@ test('a resume requires the owner, current attempt, successful promotion and ori
 	expect(scenario.writes()).toBe(0);
 	expect(scenario.signatures).toHaveLength(0);
 });
+
+test.each(['push', 'workflow_dispatch'])(
+	'%s promotes only the approved immutable lightweight version tag',
+	async event => {
+		const scenario = await fixture(event, 'default', 'lightweight');
+		if (event === 'push') {
+			expect((await scenario.promote()).status).toBe(403);
+			await scenario.register();
+			expect((await scenario.publicationToken()).status).toBe(403);
+		}
+		scenario.setImmutable(false);
+		expect((await scenario.promote()).status).toBe(422);
+		expect(scenario.writes()).toBe(0);
+		scenario.setImmutable(true);
+		const result = await scenario.promote();
+		expect(result.status, JSON.stringify(result.body)).toBe(200);
+		const plan = decodeSync(refPlanSchema, result.body);
+		expect(plan.versionTag).toEqual({ name: tag, oid: scenario.sourceSha, commit: scenario.sourceSha });
+		expect(plan.changes[0]).toMatchObject({ name: alias, commit: scenario.sourceSha, annotated: true, signed: true });
+		expect(scenario.repository.refs.get('tags/' + tag)).toBe(scenario.sourceSha);
+		expect(scenario.writes()).toBe(1);
+		const completed = await scenario.finish();
+		expect(completed?.state).toBe('succeeded');
+		expect(completed?.refPlan?.versionTag).toEqual(plan.versionTag);
+		expect(completed?.publications).toContainEqual(
+			expect.objectContaining({
+				manager: 'github-release',
+				name: scenario.repository.name,
+				version: tag,
+				outcome: 'succeeded',
+			}),
+		);
+	},
+);
+
+test.each(['push', 'workflow_dispatch'])('%s rejects a substituted lightweight version tag', async event => {
+	const scenario = await fixture(event, 'default', 'lightweight');
+	if (event === 'push') await scenario.register();
+	const { repository, sourceSha } = scenario;
+	const other = world.github.push(repository, { 'README.md': 'Other commit' }, 'Advance default branch');
+	repository.refs.set('tags/' + tag, other.sha);
+	expect((await scenario.promote()).status).toBe(event === 'push' ? 403 : 422);
+	world.github.recordTag(repository, tag, approved, sourceSha, true);
+	expect((await scenario.promote()).status).toBe(event === 'push' ? 403 : 422);
+	expect(scenario.writes()).toBe(0);
+	expect(scenario.signatures).toHaveLength(0);
+});
+
+test.each(['push', 'workflow_dispatch'])(
+	'%s rejects a lightweight substitute for an approved signed tag',
+	async event => {
+		const scenario = await fixture(event);
+		if (event === 'push') await scenario.register();
+		scenario.repository.refs.set('tags/' + tag, scenario.sourceSha);
+		expect((await scenario.promote()).status).toBe(event === 'push' ? 403 : 422);
+		expect(scenario.writes()).toBe(0);
+		expect(scenario.signatures).toHaveLength(0);
+	},
+);
 
 test.each(['push', 'workflow_dispatch'])('%s can promote an unmerged approved correction', async event => {
 	const scenario = await fixture(event, 'correction');
