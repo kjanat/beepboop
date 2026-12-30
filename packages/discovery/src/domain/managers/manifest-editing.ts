@@ -1,6 +1,7 @@
 import { parse, patch } from '@decimalturn/toml-patch';
-import { Predicate, Result } from 'effect';
+import { Result } from 'effect';
 import { matchesPathGlob } from '@/discovery/domain/globs.ts';
+import { versionFieldAt } from '@/discovery/domain/version-fields/key.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
@@ -15,8 +16,10 @@ export function parseToml(source: string): Record<string, unknown> {
 	try {
 		return parse(source);
 	} catch (cause) {
-		if (!(cause instanceof Error && 'line' in cause && 'column' in cause)) throw cause;
-		const { message, problem } = precondition(`Invalid TOML: ${cause.message}`);
+		if (!(cause instanceof Error && 'line' in cause && 'column' in cause && typeof cause.column === 'number')) {
+			throw cause;
+		}
+		const { message, problem } = precondition(`Invalid TOML at line ${cause.line}, column ${cause.column + 1}`);
 		throw new DomainError({ message, problem, cause });
 	}
 }
@@ -47,26 +50,17 @@ export function jsonIndent(source: string): string {
 	return re2(/\n([\t ]+)"/).exec(source)?.[1] ?? '  ';
 }
 
-export function editTomlVersion(source: string, path: readonly (string | number)[], version: string) {
+export function editTomlVersion(
+	source: string,
+	path: readonly (string | number)[],
+	version: string,
+	parsed?: Record<string, unknown>,
+) {
 	return fromSync(() => {
-		const document = parseToml(source);
-		let table: unknown = document;
-		for (const [index, key] of path.entries()) {
-			if (
-				!Predicate.isObjectOrArray(table) || Array.isArray(table) !== (typeof key === 'number')
-				|| !Object.hasOwn(table, key)
-			) {
-				throw precondition('Version field is missing');
-			}
-			const value: unknown = Reflect.get(table, key);
-			if (index < path.length - 1) {
-				table = value;
-				continue;
-			}
-			if (typeof value !== 'string') throw precondition('TOML version field must be a string');
-			if (value === version) return source;
-			if (!Reflect.set(table, key, version)) throw precondition('Cannot write TOML version field');
-		}
+		const document = parsed ?? parseToml(source);
+		const { parent, key, value } = versionFieldAt(document, path);
+		if (value === version) return source;
+		if (!Reflect.set(parent, key, version)) throw precondition('Cannot write TOML version field');
 		const result = patchToml(source, document);
 		if (result === undefined) throw precondition('Cannot safely edit TOML version field');
 		return result;

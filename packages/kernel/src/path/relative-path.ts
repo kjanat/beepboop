@@ -7,9 +7,12 @@ export function unsafeRelativePath(path: string, segments: readonly string[]): b
 	return re2(/^[\\/]|^[A-Za-z]:/).test(path) || hasPathSegment(path, segments);
 }
 
+// Reject absolute paths, backslashes, NUL and empty, dot, parent or .git segments.
+// An explicit character class also works in JSON Schema, which has no regex flags.
+export const invalidRepositoryPathPattern = /^[A-Za-z]:|[\\\0]|(?:^|\/)(?:\.{0,2}|\.[gG][iI][tT])(?:\/|$)/;
+
 export function repositoryRelativePath(path: string): boolean {
-	return path.length > 0 && !re2(/^\/|^[A-Za-z]:|[\\\0]/).test(path)
-		&& path.split('/').every(part => part !== '' && part !== '.' && part !== '..' && part.toLowerCase() !== '.git');
+	return !re2(invalidRepositoryPathPattern).test(path);
 }
 
 export function parentDirectory(path: string): string {

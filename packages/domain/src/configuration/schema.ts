@@ -16,7 +16,6 @@ import {
 } from '@/domain/catalog.ts';
 import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
-import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
 import { parseIdentityUpgradingLegacyTypes, selectorKey } from '@/domain/package-identity.ts';
 import { textSchema as nonempty, stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
@@ -24,7 +23,7 @@ import { presetReferencePattern } from '@/domain/preset.ts';
 import type { Diagnostic, DiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { isDiagnosticCode } from '@/domain/problems/diagnostics.ts';
 import { purl } from '@/domain/purl/index.ts';
-import { refAlias, refPolicyValue } from '@/domain/refs.ts';
+import { refPolicy, refPolicyValue } from '@/domain/ref-policy.ts';
 import { supportsReleaseArchive } from '@/domain/release-archives.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import {
@@ -85,14 +84,18 @@ export const observeMode: BindingMode = 'observe';
 export const dispatchMode: BindingMode = 'dispatch';
 export const managerNameSchema = Schema.Literals(managerNames);
 
-const binding = {
+// The stored field order is part of the persisted plan identity. Repository inputs
+// share this shape, with stricter file, reference and package validation below.
+const bindingFields = {
 	releaseAssets: Schema.optional(strings),
 	outputs: Schema.optional(mutableArray(outputSchema)),
 	artifactInputs: Schema.optional(mutableArray(inputSchema)),
 	platform: Schema.optional(platformSchema),
 	refs: Schema.optional(refPolicyValue),
 	mode: Schema.optional(Schema.Literals(bindingModes)),
-	backfill: Schema.optional(Schema.Boolean),
+	backfill: Schema.optional(Schema.Boolean).annotate({
+		description: 'Allow this standalone dispatch operation to run for an existing published release',
+	}),
 	each: Schema.optional(Schema.Literal('package')),
 	needs: Schema.optional(strings),
 	needsJobs: Schema.optional(mutableRecord(Schema.String, strings)),
@@ -106,7 +109,7 @@ const binding = {
 	required: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 	setup: Schema.optional(workflowSetupValue),
 };
-export const bindingValue = mutableStruct(binding);
+export const bindingValue = mutableStruct(bindingFields);
 export const streamPrepareFields = {
 	strategy: Schema.optional(Schema.Literals(['managed', 'workflow'])),
 	workflow: Schema.optional(bindingValue),
@@ -212,78 +215,11 @@ const cron = refined(
 	utcCronMessage,
 );
 
-const refPolicyFields = {
-	prefix: tagPrefixSchema.pipe(
-		Schema.withDecodingDefault(Effect.succeed('v')),
-	),
-	aliases: refined(
-		mutableArray(refAlias),
-		aliases => new Set(aliases.map(alias => JSON.stringify(alias))).size === aliases.length,
-		'Invalid aliases',
-	).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-};
-const refPolicyInput = Schema.Union([
-	strictStruct({
-		...refPolicyFields,
-		phase: Schema.Literals(['version', 'aliases']),
-		promotionJob: Schema.optional(nonempty),
-		annotated: Schema.optional(Schema.Boolean),
-		signed: Schema.optional(Schema.Boolean),
-		immutable: Schema.optional(Schema.Boolean),
-		distribution: Schema.optional(Schema.Never),
-	}),
-	strictStruct({
-		...refPolicyFields,
-		phase: Schema.Literal('version'),
-		promotionJob: Schema.optional(Schema.Never),
-		annotated: Schema.optional(Schema.Literal(true)),
-		signed: Schema.Literal(true),
-		immutable: Schema.Literal(true),
-		distribution: strictStruct({
-			files: refined(
-				mutableArray(nonempty).check(Schema.isMinLength(1)),
-				files => distributionPathProblem(files) === undefined,
-				'Use distinct, non-overlapping repository-relative distribution file paths outside Git and workflows',
-			),
-			ancestry: Schema.Literal('ours'),
-		}),
-	}),
-]);
-const refPolicy = mapped(
-	refPolicyInput,
-	Schema.toType(refPolicyValue),
-	({ phase, prefix, aliases, annotated, signed, immutable, distribution, promotionJob }) => ({
-		phase,
-		prefix,
-		aliases,
-		signed: signed === true,
-		...(annotated === undefined ? {} : { annotated }),
-		...(promotionJob === undefined ? {} : { promotionJob }),
-		...(immutable === undefined ? {} : { immutable }),
-		...(distribution === undefined ? {} : { distribution }),
-	}),
-	(value): Decoded<typeof refPolicyInput> =>
-		value.distribution
-			? {
-				...value,
-				phase: 'version',
-				promotionJob: undefined,
-				annotated: value.annotated === true ? true : undefined,
-				signed: true,
-				immutable: true,
-				distribution: value.distribution,
-			}
-			: { ...value, distribution: undefined },
-);
-
 function bindingSchema() {
 	const shape = strictStruct({
+		...bindingFields,
 		file: Schema.String.check(matchesPattern(workflowFilePattern, { message: 'Workflow must be a filename' })),
-		ref: Schema.optional(
-			workflowRefSchema,
-		),
-		inputs: Schema.optional(mutableRecord(Schema.String, Schema.Union([Schema.String, Schema.Boolean, Schema.Finite]))),
-		required: Schema.optional(Schema.Boolean),
+		ref: Schema.optional(workflowRefSchema),
 		needs: Schema.optional(mutableArray(nonempty)),
 		needsJobs: Schema.optional(
 			mutableRecord(
@@ -299,15 +235,7 @@ function bindingSchema() {
 		releaseAssets: Schema.optional(packageReferences).annotate({
 			description: 'Attach verified archives from direct upstream publications to the GitHub release',
 		}),
-		mode: Schema.optional(Schema.Literals(bindingModes)),
-		backfill: Schema.optional(Schema.Boolean).annotate({
-			description: 'Allow this standalone dispatch operation to run for an existing published release',
-		}),
-		each: Schema.optional(Schema.Literal('package')),
 		refs: Schema.optional(refPolicy),
-		platform: Schema.optional(platformSchema),
-		outputs: Schema.optional(mutableArray(outputSchema)),
-		artifactInputs: Schema.optional(mutableArray(inputSchema)),
 		setup: Schema.optional(workflowSetup),
 	});
 	const checked = withValidation(shape, (binding, ctx) => {
@@ -341,14 +269,7 @@ function bindingSchema() {
 		if (new Set(ids).size !== ids.length) issue(ctx, 'duplicate-identity', 'Duplicate output', ['outputs']);
 	});
 	return mapped(checked, Schema.toType(bindingValue), binding => ({
-		...(binding.releaseAssets ? { releaseAssets: binding.releaseAssets } : {}),
-		...(binding.outputs ? { outputs: binding.outputs } : {}),
-		...(binding.artifactInputs ? { artifactInputs: binding.artifactInputs } : {}),
-		...(binding.platform ? { platform: binding.platform } : {}),
-		...(binding.refs ? { refs: binding.refs } : {}),
-		...(binding.mode === undefined ? {} : { mode: binding.mode }),
-		...(binding.backfill === undefined ? {} : { backfill: binding.backfill }),
-		...(binding.each === undefined ? {} : { each: binding.each }),
+		...binding,
 		...(binding.needs === undefined && !binding.artifactInputs
 			? {}
 			: {
@@ -356,15 +277,7 @@ function bindingSchema() {
 					...new Set([...(binding.needs ?? []), ...(binding.artifactInputs ?? []).map(input => input.operation)]),
 				],
 			}),
-		...(binding.needsJobs === undefined ? {} : { needsJobs: binding.needsJobs }),
-		...(binding.publications === undefined ? {} : { publications: binding.publications }),
-		...(binding.schedule === undefined ? {} : { schedule: binding.schedule }),
-		file: binding.file,
-		...(binding.ref === undefined ? {} : { ref: binding.ref }),
-		inputs: binding.inputs ?? {},
-		required: binding.required !== false,
-		...(binding.setup ? { setup: binding.setup } : {}),
-	}), value => value).annotate({ identifier: 'workflow' });
+	}), value => value);
 }
 
 export const defaultDistTags = { stable: 'latest', prerelease: 'next' };
@@ -375,13 +288,14 @@ const distTags = strictStruct({
 const publicationNeeds = mutableRecord(nonempty, mutableArray(nonempty));
 
 function streamSchema() {
-	const binding = bindingSchema();
+	const binding = bindingSchema().pipe(Schema.annotateEncoded({ identifier: 'workflow' }));
+	const optionalBinding = Schema.optional(binding);
 	const workflows = mutableRecord(identifier, binding);
 	const releaseInput = strictStruct({
 		publishWhen: Schema.optional(publishWhenSchema).annotate({ description: publishWhenDescription }),
 		approval: Schema.optional(Schema.Literals(legacyApprovalPolicies)).annotate({ deprecated: true }),
-		workflow: Schema.optional(binding),
-	}).annotate({ identifier: 'releaseStage' });
+		workflow: optionalBinding,
+	}).pipe(Schema.annotateEncoded({ identifier: 'releaseStage' }));
 	const shape = strictStruct({
 		versionScope: Schema.optional(versionScopeSchema).annotate({ description: versionScopeDescription }),
 		versioning: Schema.optional(Schema.Literals(legacyVersionings)).annotate({ deprecated: true }),
@@ -395,7 +309,7 @@ function streamSchema() {
 		packageTags: Schema.optional(packageReferences).annotate({ description: packageTagsSentence }),
 		prepare: strictStruct({
 			version: Schema.optional(Schema.Literal('manual')).annotate({ deprecated: true }),
-			workflow: Schema.optional(binding),
+			workflow: optionalBinding,
 			strategy: Schema.optional(Schema.Literals(['managed', 'workflow'])),
 			versionLands: Schema.optional(versionLandingSchema).annotate({ description: versionLandsDescription }),
 			bump: Schema.optional(legacyVersionLandingSchema).annotate({ deprecated: true }),

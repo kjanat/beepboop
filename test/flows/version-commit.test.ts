@@ -14,9 +14,9 @@ import {
 } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Schema } from 'effect';
+import { refPlanSchema } from '@/domain/refs.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
-import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 let world: World;
@@ -121,10 +121,6 @@ function dispatched(repository: Repository) {
 		.filter(dispatch => dispatch.repository === repository.name)
 		.map(dispatch => dispatch.inputs.beepboop_execution_id);
 }
-
-const refPlanSchema = mutableStruct({
-	changes: mutableArray(mutableStruct({ name: Schema.String, commit: Schema.String })),
-});
 
 function refPlan(planned: { outputs: Record<string, string | undefined> }) {
 	return decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '')).changes.map(({ name, commit }) => ({

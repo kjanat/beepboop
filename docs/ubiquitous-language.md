@@ -108,7 +108,7 @@ configuration file model and the schemas of the API contract.
 - **ref policy** The tags that a binding authorizes: `phase: version` for the version tag,
   `phase: aliases` for moving alias tags. The name `phase` is undecided, see
   [Undecided terms](#undecided-terms).
-  - *Code* `RefPolicy`, `refPolicyValue` (`refs.ts`), `binding.refs`
+  - *Code* `RefPolicy`, `refPolicy`, `refPolicyValue` (`ref-policy.ts`), `binding.refs`
 - **tag prefix** The text before the version in a version tag, such as `v` or `cli-v`.
   - *Code* `tagPrefixPattern`, `validTagPrefix` (`catalog.ts`), `tagPrefix(source)`
     (`version-tags.ts`)
@@ -116,7 +116,7 @@ configuration file model and the schemas of the API contract.
   an optional key.
   - *Code* `VersionSource`, `versionSourceSchema`, `parseVersionSource` (`version-tags.ts`)
 - **version file** A file and pattern that hold a version for managed preparation.
-  - *Code* `versionFileSchema`, `Re2Pattern` (`version-files.ts`)
+  - *Code* `versionFileSchema`, `versionFieldSchema`, `Re2Pattern` (`version-files.ts`)
 - **companion module** A Go module whose version tag Beepboop publishes on the release commit beside
   its own tag.
   - *Code* `companionModules`, `companionModulesSentence`

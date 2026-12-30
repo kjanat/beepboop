@@ -66,7 +66,7 @@
 										"type": "object",
 										"properties": {
 											"path": {
-												"type": "string"
+												"$ref": "#/$defs/repositoryRelativePath"
 											},
 											"group": {
 												"type": "string",
@@ -101,7 +101,7 @@
 										"type": "object",
 										"properties": {
 											"path": {
-												"type": "string"
+												"$ref": "#/$defs/repositoryRelativePath"
 											},
 											"group": {
 												"type": "string",
@@ -160,7 +160,7 @@
 										"type": "object",
 										"properties": {
 											"path": {
-												"type": "string"
+												"$ref": "#/$defs/repositoryRelativePath"
 											},
 											"group": {
 												"type": "string",
@@ -219,7 +219,7 @@
 										"type": "object",
 										"properties": {
 											"path": {
-												"type": "string"
+												"$ref": "#/$defs/repositoryRelativePath"
 											},
 											"group": {
 												"type": "string",
@@ -277,7 +277,7 @@
 										"type": "object",
 										"properties": {
 											"path": {
-												"type": "string"
+												"$ref": "#/$defs/repositoryRelativePath"
 											},
 											"group": {
 												"type": "string",
@@ -329,7 +329,7 @@
 										"type": "object",
 										"properties": {
 											"path": {
-												"type": "string"
+												"$ref": "#/$defs/repositoryRelativePath"
 											},
 											"group": {
 												"type": "string",
@@ -439,659 +439,7 @@
 									"deprecated": true
 								},
 								"workflow": {
-									"type": "object",
-									"properties": {
-										"file": {
-											"type": "string",
-											"pattern": "^[\\w-][\\w.-]*\\.ya?ml$"
-										},
-										"ref": {
-											"type": "string",
-											"pattern": "^(?:refs\\/(?:heads|tags)\\/)?[A-Za-z0-9][A-Za-z0-9._/-]*\\*?$"
-										},
-										"inputs": {
-											"type": "object",
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "boolean"
-															},
-															{
-																"type": "number"
-															}
-														]
-													}
-												},
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"type": "string"
-											}
-										},
-										"required": {
-											"type": "boolean"
-										},
-										"needs": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											}
-										},
-										"needsJobs": {
-											"type": "object",
-											"patternProperties": {
-												"^[a-z][a-z0-9-]{0,63}$": {
-													"type": "array",
-													"items": {
-														"type": "string",
-														"pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
-													},
-													"minItems": 1
-												}
-											},
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"description": "Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation",
-											"propertyNames": {
-												"type": "string",
-												"pattern": "^[a-z][a-z0-9-]{0,63}$"
-											}
-										},
-										"schedule": {
-											"type": "string",
-											"minLength": 1
-										},
-										"publications": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											}
-										},
-										"releaseAssets": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Attach verified archives from direct upstream publications to the GitHub release"
-										},
-										"mode": {
-											"type": "string",
-											"enum": [
-												"observe",
-												"dispatch"
-											]
-										},
-										"backfill": {
-											"type": "boolean",
-											"description": "Allow this standalone dispatch operation to run for an existing published release"
-										},
-										"each": {
-											"type": "string",
-											"enum": [
-												"package"
-											]
-										},
-										"refs": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"prefix": {
-															"type": "string",
-															"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-														},
-														"aliases": {
-															"type": "array",
-															"items": {
-																"$ref": "#/$defs/refAlias"
-															}
-														},
-														"phase": {
-															"type": "string",
-															"enum": [
-																"version",
-																"aliases"
-															]
-														},
-														"promotionJob": {
-															"type": "string",
-															"minLength": 1
-														},
-														"annotated": {
-															"type": "boolean"
-														},
-														"signed": {
-															"type": "boolean"
-														},
-														"immutable": {
-															"type": "boolean"
-														},
-														"distribution": {
-															"not": {}
-														}
-													},
-													"required": [
-														"phase"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"prefix",
-															"aliases",
-															"phase",
-															"promotionJob",
-															"annotated",
-															"signed",
-															"immutable",
-															"distribution"
-														]
-													}
-												},
-												{
-													"type": "object",
-													"properties": {
-														"prefix": {
-															"type": "string",
-															"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-														},
-														"aliases": {
-															"type": "array",
-															"items": {
-																"$ref": "#/$defs/refAlias"
-															}
-														},
-														"phase": {
-															"type": "string",
-															"enum": [
-																"version"
-															]
-														},
-														"promotionJob": {
-															"not": {}
-														},
-														"annotated": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"signed": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"immutable": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"distribution": {
-															"type": "object",
-															"properties": {
-																"files": {
-																	"type": "array",
-																	"items": {
-																		"type": "string",
-																		"minLength": 1
-																	},
-																	"minItems": 1
-																},
-																"ancestry": {
-																	"type": "string",
-																	"enum": [
-																		"ours"
-																	]
-																}
-															},
-															"required": [
-																"files",
-																"ancestry"
-															],
-															"allOf": [
-																{
-																	"type": "object",
-																	"additionalProperties": {}
-																}
-															],
-															"propertyNames": {
-																"enum": [
-																	"files",
-																	"ancestry"
-																]
-															}
-														}
-													},
-													"required": [
-														"phase",
-														"signed",
-														"immutable",
-														"distribution"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"prefix",
-															"aliases",
-															"phase",
-															"promotionJob",
-															"annotated",
-															"signed",
-															"immutable",
-															"distribution"
-														]
-													}
-												}
-											]
-										},
-										"platform": {
-											"type": "object",
-											"properties": {
-												"os": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												},
-												"arch": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												},
-												"abi": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												}
-											},
-											"required": [
-												"os",
-												"arch"
-											],
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"enum": [
-													"os",
-													"arch",
-													"abi"
-												]
-											}
-										},
-										"outputs": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"id": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													},
-													"kind": {
-														"type": "string",
-														"enum": [
-															"archive",
-															"binary",
-															"manifest",
-															"package",
-															"checksums"
-														]
-													}
-												},
-												"required": [
-													"id",
-													"kind"
-												],
-												"allOf": [
-													{
-														"type": "object",
-														"additionalProperties": {}
-													}
-												],
-												"propertyNames": {
-													"enum": [
-														"id",
-														"kind"
-													]
-												}
-											}
-										},
-										"artifactInputs": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"operation": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													},
-													"output": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													}
-												},
-												"required": [
-													"operation",
-													"output"
-												],
-												"allOf": [
-													{
-														"type": "object",
-														"additionalProperties": {}
-													}
-												],
-												"propertyNames": {
-													"enum": [
-														"operation",
-														"output"
-													]
-												}
-											}
-										},
-										"setup": {
-											"type": "object",
-											"properties": {
-												"job": {
-													"type": "string"
-												},
-												"commands": {
-													"anyOf": [
-														{
-															"type": "string"
-														},
-														{
-															"type": "array",
-															"items": {
-																"type": "string"
-															}
-														}
-													],
-													"description": "Bash commands of the generated step: one script, or a list that runs in order."
-												},
-												"publicationSteps": {
-													"type": "object",
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {
-																"type": "string"
-															}
-														},
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"type": "string"
-													}
-												},
-												"credentials": {
-													"type": "object",
-													"patternProperties": {
-														"^[A-Z_][A-Z0-9_]*$": {
-															"type": "string",
-															"pattern": "^[\\w:\\x2d]{1,64}$"
-														}
-													},
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"type": "string",
-														"pattern": "^[A-Z_][A-Z0-9_]*$"
-													}
-												},
-												"tagPrefix": {
-													"type": "string",
-													"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-												},
-												"binaries": {
-													"type": "object",
-													"properties": {
-														"builds": {
-															"type": "array",
-															"items": {
-																"anyOf": [
-																	{
-																		"type": "object",
-																		"properties": {
-																			"toolchain": {
-																				"type": "string",
-																				"enum": [
-																					"go"
-																				]
-																			},
-																			"name": {
-																				"type": "string",
-																				"pattern": "^[A-Za-z0-9][\\w.-]*$"
-																			},
-																			"module": {
-																				"type": "string",
-																				"pattern": "^(?:\\.|[\\w.-]+(?:\\/[\\w.-]+)*)$"
-																			},
-																			"package": {
-																				"type": "string",
-																				"pattern": "^\\.(?:\\/[\\w.-]+)*$"
-																			},
-																			"asset": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
-																			}
-																		},
-																		"required": [
-																			"toolchain",
-																			"name",
-																			"module"
-																		],
-																		"allOf": [
-																			{
-																				"type": "object",
-																				"additionalProperties": {}
-																			}
-																		],
-																		"propertyNames": {
-																			"enum": [
-																				"toolchain",
-																				"name",
-																				"module",
-																				"package",
-																				"asset"
-																			]
-																		}
-																	},
-																	{
-																		"type": "object",
-																		"properties": {
-																			"toolchain": {
-																				"type": "string",
-																				"enum": [
-																					"cargo"
-																				]
-																			},
-																			"name": {
-																				"type": "string",
-																				"pattern": "^[A-Za-z0-9][\\w.-]*$"
-																			},
-																			"manifest": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]+\\/)*Cargo\\.toml$"
-																			},
-																			"asset": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
-																			}
-																		},
-																		"required": [
-																			"toolchain",
-																			"name",
-																			"manifest"
-																		],
-																		"allOf": [
-																			{
-																				"type": "object",
-																				"additionalProperties": {}
-																			}
-																		],
-																		"propertyNames": {
-																			"enum": [
-																				"toolchain",
-																				"name",
-																				"manifest",
-																				"asset"
-																			]
-																		}
-																	}
-																]
-															},
-															"minItems": 1
-														},
-														"targets": {
-															"type": "array",
-															"items": {
-																"type": "string",
-																"enum": [
-																	"linux-amd64",
-																	"linux-arm64",
-																	"darwin-amd64",
-																	"darwin-arm64",
-																	"windows-amd64",
-																	"windows-arm64",
-																	"android-amd64",
-																	"android-arm64",
-																	"android-arm",
-																	"android-386",
-																	"freebsd-amd64",
-																	"freebsd-386",
-																	"freebsd-arm64",
-																	"netbsd-amd64",
-																	"netbsd-arm64",
-																	"openbsd-amd64",
-																	"openbsd-arm64",
-																	"dragonfly-amd64",
-																	"solaris-amd64",
-																	"illumos-amd64",
-																	"aix-ppc64"
-																]
-															},
-															"minItems": 1
-														}
-													},
-													"required": [
-														"builds"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"builds",
-															"targets"
-														]
-													}
-												},
-												"existingTriggers": {
-													"type": "string",
-													"enum": [
-														"keep-and-report",
-														"replace-with-dispatch",
-														"keep-and-block-conflicts"
-													],
-													"description": "What happens to the existing triggers of a workflow Beepboop runs. keep-and-report: The workflow keeps its existing triggers. Beepboop reports a trigger that conflicts with its dispatch. replace-with-dispatch: Beepboop replaces the workflow's existing triggers with its own dispatch. keep-and-block-conflicts: The workflow keeps its existing triggers. Beepboop blocks the setup when a trigger cannot work with its dispatch."
-												},
-												"triggers": {
-													"type": "string",
-													"enum": [
-														"review",
-														"dispatchOnly",
-														"preserve"
-													],
-													"deprecated": true
-												}
-											},
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"enum": [
-													"job",
-													"commands",
-													"publicationSteps",
-													"credentials",
-													"tagPrefix",
-													"binaries",
-													"existingTriggers",
-													"triggers"
-												]
-											}
-										}
-									},
-									"required": [
-										"file"
-									],
-									"allOf": [
-										{
-											"type": "object",
-											"additionalProperties": {}
-										}
-									],
-									"propertyNames": {
-										"enum": [
-											"file",
-											"ref",
-											"inputs",
-											"required",
-											"needs",
-											"needsJobs",
-											"schedule",
-											"publications",
-											"releaseAssets",
-											"mode",
-											"backfill",
-											"each",
-											"refs",
-											"platform",
-											"outputs",
-											"artifactInputs",
-											"setup"
-										]
-									}
+									"$ref": "#/$defs/workflow"
 								},
 								"strategy": {
 									"type": "string",
@@ -1141,1386 +489,10 @@
 							}
 						},
 						"release": {
-							"type": "object",
-							"properties": {
-								"publishWhen": {
-									"type": "string",
-									"enum": [
-										"approved-in-beepboop",
-										"version-pr-merged",
-										"version-commit-pushed"
-									],
-									"description": "When a version on the default branch publishes. approved-in-beepboop: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish. version-pr-merged: Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop. version-commit-pushed: A signed commit that raises the version publishes it once the checks pass, with no review."
-								},
-								"approval": {
-									"type": "string",
-									"enum": [
-										"required",
-										"merge",
-										"push"
-									],
-									"deprecated": true
-								},
-								"workflow": {
-									"type": "object",
-									"properties": {
-										"file": {
-											"type": "string",
-											"pattern": "^[\\w-][\\w.-]*\\.ya?ml$"
-										},
-										"ref": {
-											"type": "string",
-											"pattern": "^(?:refs\\/(?:heads|tags)\\/)?[A-Za-z0-9][A-Za-z0-9._/-]*\\*?$"
-										},
-										"inputs": {
-											"type": "object",
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "boolean"
-															},
-															{
-																"type": "number"
-															}
-														]
-													}
-												},
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"type": "string"
-											}
-										},
-										"required": {
-											"type": "boolean"
-										},
-										"needs": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											}
-										},
-										"needsJobs": {
-											"type": "object",
-											"patternProperties": {
-												"^[a-z][a-z0-9-]{0,63}$": {
-													"type": "array",
-													"items": {
-														"type": "string",
-														"pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
-													},
-													"minItems": 1
-												}
-											},
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"description": "Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation",
-											"propertyNames": {
-												"type": "string",
-												"pattern": "^[a-z][a-z0-9-]{0,63}$"
-											}
-										},
-										"schedule": {
-											"type": "string",
-											"minLength": 1
-										},
-										"publications": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											}
-										},
-										"releaseAssets": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Attach verified archives from direct upstream publications to the GitHub release"
-										},
-										"mode": {
-											"type": "string",
-											"enum": [
-												"observe",
-												"dispatch"
-											]
-										},
-										"backfill": {
-											"type": "boolean",
-											"description": "Allow this standalone dispatch operation to run for an existing published release"
-										},
-										"each": {
-											"type": "string",
-											"enum": [
-												"package"
-											]
-										},
-										"refs": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"prefix": {
-															"type": "string",
-															"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-														},
-														"aliases": {
-															"type": "array",
-															"items": {
-																"$ref": "#/$defs/refAlias_1"
-															}
-														},
-														"phase": {
-															"type": "string",
-															"enum": [
-																"version",
-																"aliases"
-															]
-														},
-														"promotionJob": {
-															"type": "string",
-															"minLength": 1
-														},
-														"annotated": {
-															"type": "boolean"
-														},
-														"signed": {
-															"type": "boolean"
-														},
-														"immutable": {
-															"type": "boolean"
-														},
-														"distribution": {
-															"not": {}
-														}
-													},
-													"required": [
-														"phase"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"prefix",
-															"aliases",
-															"phase",
-															"promotionJob",
-															"annotated",
-															"signed",
-															"immutable",
-															"distribution"
-														]
-													}
-												},
-												{
-													"type": "object",
-													"properties": {
-														"prefix": {
-															"type": "string",
-															"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-														},
-														"aliases": {
-															"type": "array",
-															"items": {
-																"$ref": "#/$defs/refAlias_1"
-															}
-														},
-														"phase": {
-															"type": "string",
-															"enum": [
-																"version"
-															]
-														},
-														"promotionJob": {
-															"not": {}
-														},
-														"annotated": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"signed": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"immutable": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"distribution": {
-															"type": "object",
-															"properties": {
-																"files": {
-																	"type": "array",
-																	"items": {
-																		"type": "string",
-																		"minLength": 1
-																	},
-																	"minItems": 1
-																},
-																"ancestry": {
-																	"type": "string",
-																	"enum": [
-																		"ours"
-																	]
-																}
-															},
-															"required": [
-																"files",
-																"ancestry"
-															],
-															"allOf": [
-																{
-																	"type": "object",
-																	"additionalProperties": {}
-																}
-															],
-															"propertyNames": {
-																"enum": [
-																	"files",
-																	"ancestry"
-																]
-															}
-														}
-													},
-													"required": [
-														"phase",
-														"signed",
-														"immutable",
-														"distribution"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"prefix",
-															"aliases",
-															"phase",
-															"promotionJob",
-															"annotated",
-															"signed",
-															"immutable",
-															"distribution"
-														]
-													}
-												}
-											]
-										},
-										"platform": {
-											"type": "object",
-											"properties": {
-												"os": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												},
-												"arch": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												},
-												"abi": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												}
-											},
-											"required": [
-												"os",
-												"arch"
-											],
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"enum": [
-													"os",
-													"arch",
-													"abi"
-												]
-											}
-										},
-										"outputs": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"id": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													},
-													"kind": {
-														"type": "string",
-														"enum": [
-															"archive",
-															"binary",
-															"manifest",
-															"package",
-															"checksums"
-														]
-													}
-												},
-												"required": [
-													"id",
-													"kind"
-												],
-												"allOf": [
-													{
-														"type": "object",
-														"additionalProperties": {}
-													}
-												],
-												"propertyNames": {
-													"enum": [
-														"id",
-														"kind"
-													]
-												}
-											}
-										},
-										"artifactInputs": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"operation": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													},
-													"output": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													}
-												},
-												"required": [
-													"operation",
-													"output"
-												],
-												"allOf": [
-													{
-														"type": "object",
-														"additionalProperties": {}
-													}
-												],
-												"propertyNames": {
-													"enum": [
-														"operation",
-														"output"
-													]
-												}
-											}
-										},
-										"setup": {
-											"type": "object",
-											"properties": {
-												"job": {
-													"type": "string"
-												},
-												"commands": {
-													"anyOf": [
-														{
-															"type": "string"
-														},
-														{
-															"type": "array",
-															"items": {
-																"type": "string"
-															}
-														}
-													],
-													"description": "Bash commands of the generated step: one script, or a list that runs in order."
-												},
-												"publicationSteps": {
-													"type": "object",
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {
-																"type": "string"
-															}
-														},
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"type": "string"
-													}
-												},
-												"credentials": {
-													"type": "object",
-													"patternProperties": {
-														"^[A-Z_][A-Z0-9_]*$": {
-															"type": "string",
-															"pattern": "^[\\w:\\x2d]{1,64}$"
-														}
-													},
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"type": "string",
-														"pattern": "^[A-Z_][A-Z0-9_]*$"
-													}
-												},
-												"tagPrefix": {
-													"type": "string",
-													"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-												},
-												"binaries": {
-													"type": "object",
-													"properties": {
-														"builds": {
-															"type": "array",
-															"items": {
-																"anyOf": [
-																	{
-																		"type": "object",
-																		"properties": {
-																			"toolchain": {
-																				"type": "string",
-																				"enum": [
-																					"go"
-																				]
-																			},
-																			"name": {
-																				"type": "string",
-																				"pattern": "^[A-Za-z0-9][\\w.-]*$"
-																			},
-																			"module": {
-																				"type": "string",
-																				"pattern": "^(?:\\.|[\\w.-]+(?:\\/[\\w.-]+)*)$"
-																			},
-																			"package": {
-																				"type": "string",
-																				"pattern": "^\\.(?:\\/[\\w.-]+)*$"
-																			},
-																			"asset": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
-																			}
-																		},
-																		"required": [
-																			"toolchain",
-																			"name",
-																			"module"
-																		],
-																		"allOf": [
-																			{
-																				"type": "object",
-																				"additionalProperties": {}
-																			}
-																		],
-																		"propertyNames": {
-																			"enum": [
-																				"toolchain",
-																				"name",
-																				"module",
-																				"package",
-																				"asset"
-																			]
-																		}
-																	},
-																	{
-																		"type": "object",
-																		"properties": {
-																			"toolchain": {
-																				"type": "string",
-																				"enum": [
-																					"cargo"
-																				]
-																			},
-																			"name": {
-																				"type": "string",
-																				"pattern": "^[A-Za-z0-9][\\w.-]*$"
-																			},
-																			"manifest": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]+\\/)*Cargo\\.toml$"
-																			},
-																			"asset": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
-																			}
-																		},
-																		"required": [
-																			"toolchain",
-																			"name",
-																			"manifest"
-																		],
-																		"allOf": [
-																			{
-																				"type": "object",
-																				"additionalProperties": {}
-																			}
-																		],
-																		"propertyNames": {
-																			"enum": [
-																				"toolchain",
-																				"name",
-																				"manifest",
-																				"asset"
-																			]
-																		}
-																	}
-																]
-															},
-															"minItems": 1
-														},
-														"targets": {
-															"type": "array",
-															"items": {
-																"type": "string",
-																"enum": [
-																	"linux-amd64",
-																	"linux-arm64",
-																	"darwin-amd64",
-																	"darwin-arm64",
-																	"windows-amd64",
-																	"windows-arm64",
-																	"android-amd64",
-																	"android-arm64",
-																	"android-arm",
-																	"android-386",
-																	"freebsd-amd64",
-																	"freebsd-386",
-																	"freebsd-arm64",
-																	"netbsd-amd64",
-																	"netbsd-arm64",
-																	"openbsd-amd64",
-																	"openbsd-arm64",
-																	"dragonfly-amd64",
-																	"solaris-amd64",
-																	"illumos-amd64",
-																	"aix-ppc64"
-																]
-															},
-															"minItems": 1
-														}
-													},
-													"required": [
-														"builds"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"builds",
-															"targets"
-														]
-													}
-												},
-												"existingTriggers": {
-													"type": "string",
-													"enum": [
-														"keep-and-report",
-														"replace-with-dispatch",
-														"keep-and-block-conflicts"
-													],
-													"description": "What happens to the existing triggers of a workflow Beepboop runs. keep-and-report: The workflow keeps its existing triggers. Beepboop reports a trigger that conflicts with its dispatch. replace-with-dispatch: Beepboop replaces the workflow's existing triggers with its own dispatch. keep-and-block-conflicts: The workflow keeps its existing triggers. Beepboop blocks the setup when a trigger cannot work with its dispatch."
-												},
-												"triggers": {
-													"type": "string",
-													"enum": [
-														"review",
-														"dispatchOnly",
-														"preserve"
-													],
-													"deprecated": true
-												}
-											},
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"enum": [
-													"job",
-													"commands",
-													"publicationSteps",
-													"credentials",
-													"tagPrefix",
-													"binaries",
-													"existingTriggers",
-													"triggers"
-												]
-											}
-										}
-									},
-									"required": [
-										"file"
-									],
-									"allOf": [
-										{
-											"type": "object",
-											"additionalProperties": {}
-										}
-									],
-									"propertyNames": {
-										"enum": [
-											"file",
-											"ref",
-											"inputs",
-											"required",
-											"needs",
-											"needsJobs",
-											"schedule",
-											"publications",
-											"releaseAssets",
-											"mode",
-											"backfill",
-											"each",
-											"refs",
-											"platform",
-											"outputs",
-											"artifactInputs",
-											"setup"
-										]
-									}
-								}
-							},
-							"allOf": [
-								{
-									"type": "object",
-									"additionalProperties": {}
-								}
-							],
-							"propertyNames": {
-								"enum": [
-									"publishWhen",
-									"approval",
-									"workflow"
-								]
-							}
+							"$ref": "#/$defs/releaseStage"
 						},
 						"promote": {
-							"type": "object",
-							"properties": {
-								"publishWhen": {
-									"type": "string",
-									"enum": [
-										"approved-in-beepboop",
-										"version-pr-merged",
-										"version-commit-pushed"
-									],
-									"description": "When a version on the default branch publishes. approved-in-beepboop: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish. version-pr-merged: Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop. version-commit-pushed: A signed commit that raises the version publishes it once the checks pass, with no review."
-								},
-								"approval": {
-									"type": "string",
-									"enum": [
-										"required",
-										"merge",
-										"push"
-									],
-									"deprecated": true
-								},
-								"workflow": {
-									"type": "object",
-									"properties": {
-										"file": {
-											"type": "string",
-											"pattern": "^[\\w-][\\w.-]*\\.ya?ml$"
-										},
-										"ref": {
-											"type": "string",
-											"pattern": "^(?:refs\\/(?:heads|tags)\\/)?[A-Za-z0-9][A-Za-z0-9._/-]*\\*?$"
-										},
-										"inputs": {
-											"type": "object",
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "boolean"
-															},
-															{
-																"type": "number"
-															}
-														]
-													}
-												},
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"type": "string"
-											}
-										},
-										"required": {
-											"type": "boolean"
-										},
-										"needs": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											}
-										},
-										"needsJobs": {
-											"type": "object",
-											"patternProperties": {
-												"^[a-z][a-z0-9-]{0,63}$": {
-													"type": "array",
-													"items": {
-														"type": "string",
-														"pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
-													},
-													"minItems": 1
-												}
-											},
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"description": "Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation",
-											"propertyNames": {
-												"type": "string",
-												"pattern": "^[a-z][a-z0-9-]{0,63}$"
-											}
-										},
-										"schedule": {
-											"type": "string",
-											"minLength": 1
-										},
-										"publications": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											}
-										},
-										"releaseAssets": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Attach verified archives from direct upstream publications to the GitHub release"
-										},
-										"mode": {
-											"type": "string",
-											"enum": [
-												"observe",
-												"dispatch"
-											]
-										},
-										"backfill": {
-											"type": "boolean",
-											"description": "Allow this standalone dispatch operation to run for an existing published release"
-										},
-										"each": {
-											"type": "string",
-											"enum": [
-												"package"
-											]
-										},
-										"refs": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"prefix": {
-															"type": "string",
-															"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-														},
-														"aliases": {
-															"type": "array",
-															"items": {
-																"$ref": "#/$defs/refAlias_1"
-															}
-														},
-														"phase": {
-															"type": "string",
-															"enum": [
-																"version",
-																"aliases"
-															]
-														},
-														"promotionJob": {
-															"type": "string",
-															"minLength": 1
-														},
-														"annotated": {
-															"type": "boolean"
-														},
-														"signed": {
-															"type": "boolean"
-														},
-														"immutable": {
-															"type": "boolean"
-														},
-														"distribution": {
-															"not": {}
-														}
-													},
-													"required": [
-														"phase"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"prefix",
-															"aliases",
-															"phase",
-															"promotionJob",
-															"annotated",
-															"signed",
-															"immutable",
-															"distribution"
-														]
-													}
-												},
-												{
-													"type": "object",
-													"properties": {
-														"prefix": {
-															"type": "string",
-															"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-														},
-														"aliases": {
-															"type": "array",
-															"items": {
-																"$ref": "#/$defs/refAlias_1"
-															}
-														},
-														"phase": {
-															"type": "string",
-															"enum": [
-																"version"
-															]
-														},
-														"promotionJob": {
-															"not": {}
-														},
-														"annotated": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"signed": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"immutable": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"distribution": {
-															"type": "object",
-															"properties": {
-																"files": {
-																	"type": "array",
-																	"items": {
-																		"type": "string",
-																		"minLength": 1
-																	},
-																	"minItems": 1
-																},
-																"ancestry": {
-																	"type": "string",
-																	"enum": [
-																		"ours"
-																	]
-																}
-															},
-															"required": [
-																"files",
-																"ancestry"
-															],
-															"allOf": [
-																{
-																	"type": "object",
-																	"additionalProperties": {}
-																}
-															],
-															"propertyNames": {
-																"enum": [
-																	"files",
-																	"ancestry"
-																]
-															}
-														}
-													},
-													"required": [
-														"phase",
-														"signed",
-														"immutable",
-														"distribution"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"prefix",
-															"aliases",
-															"phase",
-															"promotionJob",
-															"annotated",
-															"signed",
-															"immutable",
-															"distribution"
-														]
-													}
-												}
-											]
-										},
-										"platform": {
-											"type": "object",
-											"properties": {
-												"os": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												},
-												"arch": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												},
-												"abi": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												}
-											},
-											"required": [
-												"os",
-												"arch"
-											],
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"enum": [
-													"os",
-													"arch",
-													"abi"
-												]
-											}
-										},
-										"outputs": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"id": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													},
-													"kind": {
-														"type": "string",
-														"enum": [
-															"archive",
-															"binary",
-															"manifest",
-															"package",
-															"checksums"
-														]
-													}
-												},
-												"required": [
-													"id",
-													"kind"
-												],
-												"allOf": [
-													{
-														"type": "object",
-														"additionalProperties": {}
-													}
-												],
-												"propertyNames": {
-													"enum": [
-														"id",
-														"kind"
-													]
-												}
-											}
-										},
-										"artifactInputs": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"operation": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													},
-													"output": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													}
-												},
-												"required": [
-													"operation",
-													"output"
-												],
-												"allOf": [
-													{
-														"type": "object",
-														"additionalProperties": {}
-													}
-												],
-												"propertyNames": {
-													"enum": [
-														"operation",
-														"output"
-													]
-												}
-											}
-										},
-										"setup": {
-											"type": "object",
-											"properties": {
-												"job": {
-													"type": "string"
-												},
-												"commands": {
-													"anyOf": [
-														{
-															"type": "string"
-														},
-														{
-															"type": "array",
-															"items": {
-																"type": "string"
-															}
-														}
-													],
-													"description": "Bash commands of the generated step: one script, or a list that runs in order."
-												},
-												"publicationSteps": {
-													"type": "object",
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {
-																"type": "string"
-															}
-														},
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"type": "string"
-													}
-												},
-												"credentials": {
-													"type": "object",
-													"patternProperties": {
-														"^[A-Z_][A-Z0-9_]*$": {
-															"type": "string",
-															"pattern": "^[\\w:\\x2d]{1,64}$"
-														}
-													},
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"type": "string",
-														"pattern": "^[A-Z_][A-Z0-9_]*$"
-													}
-												},
-												"tagPrefix": {
-													"type": "string",
-													"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-												},
-												"binaries": {
-													"type": "object",
-													"properties": {
-														"builds": {
-															"type": "array",
-															"items": {
-																"anyOf": [
-																	{
-																		"type": "object",
-																		"properties": {
-																			"toolchain": {
-																				"type": "string",
-																				"enum": [
-																					"go"
-																				]
-																			},
-																			"name": {
-																				"type": "string",
-																				"pattern": "^[A-Za-z0-9][\\w.-]*$"
-																			},
-																			"module": {
-																				"type": "string",
-																				"pattern": "^(?:\\.|[\\w.-]+(?:\\/[\\w.-]+)*)$"
-																			},
-																			"package": {
-																				"type": "string",
-																				"pattern": "^\\.(?:\\/[\\w.-]+)*$"
-																			},
-																			"asset": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
-																			}
-																		},
-																		"required": [
-																			"toolchain",
-																			"name",
-																			"module"
-																		],
-																		"allOf": [
-																			{
-																				"type": "object",
-																				"additionalProperties": {}
-																			}
-																		],
-																		"propertyNames": {
-																			"enum": [
-																				"toolchain",
-																				"name",
-																				"module",
-																				"package",
-																				"asset"
-																			]
-																		}
-																	},
-																	{
-																		"type": "object",
-																		"properties": {
-																			"toolchain": {
-																				"type": "string",
-																				"enum": [
-																					"cargo"
-																				]
-																			},
-																			"name": {
-																				"type": "string",
-																				"pattern": "^[A-Za-z0-9][\\w.-]*$"
-																			},
-																			"manifest": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]+\\/)*Cargo\\.toml$"
-																			},
-																			"asset": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
-																			}
-																		},
-																		"required": [
-																			"toolchain",
-																			"name",
-																			"manifest"
-																		],
-																		"allOf": [
-																			{
-																				"type": "object",
-																				"additionalProperties": {}
-																			}
-																		],
-																		"propertyNames": {
-																			"enum": [
-																				"toolchain",
-																				"name",
-																				"manifest",
-																				"asset"
-																			]
-																		}
-																	}
-																]
-															},
-															"minItems": 1
-														},
-														"targets": {
-															"type": "array",
-															"items": {
-																"type": "string",
-																"enum": [
-																	"linux-amd64",
-																	"linux-arm64",
-																	"darwin-amd64",
-																	"darwin-arm64",
-																	"windows-amd64",
-																	"windows-arm64",
-																	"android-amd64",
-																	"android-arm64",
-																	"android-arm",
-																	"android-386",
-																	"freebsd-amd64",
-																	"freebsd-386",
-																	"freebsd-arm64",
-																	"netbsd-amd64",
-																	"netbsd-arm64",
-																	"openbsd-amd64",
-																	"openbsd-arm64",
-																	"dragonfly-amd64",
-																	"solaris-amd64",
-																	"illumos-amd64",
-																	"aix-ppc64"
-																]
-															},
-															"minItems": 1
-														}
-													},
-													"required": [
-														"builds"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"builds",
-															"targets"
-														]
-													}
-												},
-												"existingTriggers": {
-													"type": "string",
-													"enum": [
-														"keep-and-report",
-														"replace-with-dispatch",
-														"keep-and-block-conflicts"
-													],
-													"description": "What happens to the existing triggers of a workflow Beepboop runs. keep-and-report: The workflow keeps its existing triggers. Beepboop reports a trigger that conflicts with its dispatch. replace-with-dispatch: Beepboop replaces the workflow's existing triggers with its own dispatch. keep-and-block-conflicts: The workflow keeps its existing triggers. Beepboop blocks the setup when a trigger cannot work with its dispatch."
-												},
-												"triggers": {
-													"type": "string",
-													"enum": [
-														"review",
-														"dispatchOnly",
-														"preserve"
-													],
-													"deprecated": true
-												}
-											},
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"enum": [
-													"job",
-													"commands",
-													"publicationSteps",
-													"credentials",
-													"tagPrefix",
-													"binaries",
-													"existingTriggers",
-													"triggers"
-												]
-											}
-										}
-									},
-									"required": [
-										"file"
-									],
-									"allOf": [
-										{
-											"type": "object",
-											"additionalProperties": {}
-										}
-									],
-									"propertyNames": {
-										"enum": [
-											"file",
-											"ref",
-											"inputs",
-											"required",
-											"needs",
-											"needsJobs",
-											"schedule",
-											"publications",
-											"releaseAssets",
-											"mode",
-											"backfill",
-											"each",
-											"refs",
-											"platform",
-											"outputs",
-											"artifactInputs",
-											"setup"
-										]
-									}
-								}
-							},
-							"allOf": [
-								{
-									"type": "object",
-									"additionalProperties": {}
-								}
-							],
-							"propertyNames": {
-								"enum": [
-									"publishWhen",
-									"approval",
-									"workflow"
-								]
-							},
+							"$ref": "#/$defs/releaseStage",
 							"deprecated": true
 						},
 						"startFrom": {
@@ -2704,659 +676,7 @@
 							"type": "object",
 							"patternProperties": {
 								"^[a-z][a-z0-9-]{0,63}$": {
-									"type": "object",
-									"properties": {
-										"file": {
-											"type": "string",
-											"pattern": "^[\\w-][\\w.-]*\\.ya?ml$"
-										},
-										"ref": {
-											"type": "string",
-											"pattern": "^(?:refs\\/(?:heads|tags)\\/)?[A-Za-z0-9][A-Za-z0-9._/-]*\\*?$"
-										},
-										"inputs": {
-											"type": "object",
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {
-														"anyOf": [
-															{
-																"type": "string"
-															},
-															{
-																"type": "boolean"
-															},
-															{
-																"type": "number"
-															}
-														]
-													}
-												},
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"type": "string"
-											}
-										},
-										"required": {
-											"type": "boolean"
-										},
-										"needs": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											}
-										},
-										"needsJobs": {
-											"type": "object",
-											"patternProperties": {
-												"^[a-z][a-z0-9-]{0,63}$": {
-													"type": "array",
-													"items": {
-														"type": "string",
-														"pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
-													},
-													"minItems": 1
-												}
-											},
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"description": "Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation",
-											"propertyNames": {
-												"type": "string",
-												"pattern": "^[a-z][a-z0-9-]{0,63}$"
-											}
-										},
-										"schedule": {
-											"type": "string",
-											"minLength": 1
-										},
-										"publications": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											}
-										},
-										"releaseAssets": {
-											"type": "array",
-											"items": {
-												"type": "string",
-												"minLength": 1
-											},
-											"description": "Attach verified archives from direct upstream publications to the GitHub release"
-										},
-										"mode": {
-											"type": "string",
-											"enum": [
-												"observe",
-												"dispatch"
-											]
-										},
-										"backfill": {
-											"type": "boolean",
-											"description": "Allow this standalone dispatch operation to run for an existing published release"
-										},
-										"each": {
-											"type": "string",
-											"enum": [
-												"package"
-											]
-										},
-										"refs": {
-											"anyOf": [
-												{
-													"type": "object",
-													"properties": {
-														"prefix": {
-															"type": "string",
-															"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-														},
-														"aliases": {
-															"type": "array",
-															"items": {
-																"$ref": "#/$defs/refAlias"
-															}
-														},
-														"phase": {
-															"type": "string",
-															"enum": [
-																"version",
-																"aliases"
-															]
-														},
-														"promotionJob": {
-															"type": "string",
-															"minLength": 1
-														},
-														"annotated": {
-															"type": "boolean"
-														},
-														"signed": {
-															"type": "boolean"
-														},
-														"immutable": {
-															"type": "boolean"
-														},
-														"distribution": {
-															"not": {}
-														}
-													},
-													"required": [
-														"phase"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"prefix",
-															"aliases",
-															"phase",
-															"promotionJob",
-															"annotated",
-															"signed",
-															"immutable",
-															"distribution"
-														]
-													}
-												},
-												{
-													"type": "object",
-													"properties": {
-														"prefix": {
-															"type": "string",
-															"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-														},
-														"aliases": {
-															"type": "array",
-															"items": {
-																"$ref": "#/$defs/refAlias"
-															}
-														},
-														"phase": {
-															"type": "string",
-															"enum": [
-																"version"
-															]
-														},
-														"promotionJob": {
-															"not": {}
-														},
-														"annotated": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"signed": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"immutable": {
-															"type": "boolean",
-															"enum": [
-																true
-															]
-														},
-														"distribution": {
-															"type": "object",
-															"properties": {
-																"files": {
-																	"type": "array",
-																	"items": {
-																		"type": "string",
-																		"minLength": 1
-																	},
-																	"minItems": 1
-																},
-																"ancestry": {
-																	"type": "string",
-																	"enum": [
-																		"ours"
-																	]
-																}
-															},
-															"required": [
-																"files",
-																"ancestry"
-															],
-															"allOf": [
-																{
-																	"type": "object",
-																	"additionalProperties": {}
-																}
-															],
-															"propertyNames": {
-																"enum": [
-																	"files",
-																	"ancestry"
-																]
-															}
-														}
-													},
-													"required": [
-														"phase",
-														"signed",
-														"immutable",
-														"distribution"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"prefix",
-															"aliases",
-															"phase",
-															"promotionJob",
-															"annotated",
-															"signed",
-															"immutable",
-															"distribution"
-														]
-													}
-												}
-											]
-										},
-										"platform": {
-											"type": "object",
-											"properties": {
-												"os": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												},
-												"arch": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												},
-												"abi": {
-													"type": "string",
-													"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-												}
-											},
-											"required": [
-												"os",
-												"arch"
-											],
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"enum": [
-													"os",
-													"arch",
-													"abi"
-												]
-											}
-										},
-										"outputs": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"id": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													},
-													"kind": {
-														"type": "string",
-														"enum": [
-															"archive",
-															"binary",
-															"manifest",
-															"package",
-															"checksums"
-														]
-													}
-												},
-												"required": [
-													"id",
-													"kind"
-												],
-												"allOf": [
-													{
-														"type": "object",
-														"additionalProperties": {}
-													}
-												],
-												"propertyNames": {
-													"enum": [
-														"id",
-														"kind"
-													]
-												}
-											}
-										},
-										"artifactInputs": {
-											"type": "array",
-											"items": {
-												"type": "object",
-												"properties": {
-													"operation": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													},
-													"output": {
-														"type": "string",
-														"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-													}
-												},
-												"required": [
-													"operation",
-													"output"
-												],
-												"allOf": [
-													{
-														"type": "object",
-														"additionalProperties": {}
-													}
-												],
-												"propertyNames": {
-													"enum": [
-														"operation",
-														"output"
-													]
-												}
-											}
-										},
-										"setup": {
-											"type": "object",
-											"properties": {
-												"job": {
-													"type": "string"
-												},
-												"commands": {
-													"anyOf": [
-														{
-															"type": "string"
-														},
-														{
-															"type": "array",
-															"items": {
-																"type": "string"
-															}
-														}
-													],
-													"description": "Bash commands of the generated step: one script, or a list that runs in order."
-												},
-												"publicationSteps": {
-													"type": "object",
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {
-																"type": "string"
-															}
-														},
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"type": "string"
-													}
-												},
-												"credentials": {
-													"type": "object",
-													"patternProperties": {
-														"^[A-Z_][A-Z0-9_]*$": {
-															"type": "string",
-															"pattern": "^[\\w:\\x2d]{1,64}$"
-														}
-													},
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"type": "string",
-														"pattern": "^[A-Z_][A-Z0-9_]*$"
-													}
-												},
-												"tagPrefix": {
-													"type": "string",
-													"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-												},
-												"binaries": {
-													"type": "object",
-													"properties": {
-														"builds": {
-															"type": "array",
-															"items": {
-																"anyOf": [
-																	{
-																		"type": "object",
-																		"properties": {
-																			"toolchain": {
-																				"type": "string",
-																				"enum": [
-																					"go"
-																				]
-																			},
-																			"name": {
-																				"type": "string",
-																				"pattern": "^[A-Za-z0-9][\\w.-]*$"
-																			},
-																			"module": {
-																				"type": "string",
-																				"pattern": "^(?:\\.|[\\w.-]+(?:\\/[\\w.-]+)*)$"
-																			},
-																			"package": {
-																				"type": "string",
-																				"pattern": "^\\.(?:\\/[\\w.-]+)*$"
-																			},
-																			"asset": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
-																			}
-																		},
-																		"required": [
-																			"toolchain",
-																			"name",
-																			"module"
-																		],
-																		"allOf": [
-																			{
-																				"type": "object",
-																				"additionalProperties": {}
-																			}
-																		],
-																		"propertyNames": {
-																			"enum": [
-																				"toolchain",
-																				"name",
-																				"module",
-																				"package",
-																				"asset"
-																			]
-																		}
-																	},
-																	{
-																		"type": "object",
-																		"properties": {
-																			"toolchain": {
-																				"type": "string",
-																				"enum": [
-																					"cargo"
-																				]
-																			},
-																			"name": {
-																				"type": "string",
-																				"pattern": "^[A-Za-z0-9][\\w.-]*$"
-																			},
-																			"manifest": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]+\\/)*Cargo\\.toml$"
-																			},
-																			"asset": {
-																				"type": "string",
-																				"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
-																			}
-																		},
-																		"required": [
-																			"toolchain",
-																			"name",
-																			"manifest"
-																		],
-																		"allOf": [
-																			{
-																				"type": "object",
-																				"additionalProperties": {}
-																			}
-																		],
-																		"propertyNames": {
-																			"enum": [
-																				"toolchain",
-																				"name",
-																				"manifest",
-																				"asset"
-																			]
-																		}
-																	}
-																]
-															},
-															"minItems": 1
-														},
-														"targets": {
-															"type": "array",
-															"items": {
-																"type": "string",
-																"enum": [
-																	"linux-amd64",
-																	"linux-arm64",
-																	"darwin-amd64",
-																	"darwin-arm64",
-																	"windows-amd64",
-																	"windows-arm64",
-																	"android-amd64",
-																	"android-arm64",
-																	"android-arm",
-																	"android-386",
-																	"freebsd-amd64",
-																	"freebsd-386",
-																	"freebsd-arm64",
-																	"netbsd-amd64",
-																	"netbsd-arm64",
-																	"openbsd-amd64",
-																	"openbsd-arm64",
-																	"dragonfly-amd64",
-																	"solaris-amd64",
-																	"illumos-amd64",
-																	"aix-ppc64"
-																]
-															},
-															"minItems": 1
-														}
-													},
-													"required": [
-														"builds"
-													],
-													"allOf": [
-														{
-															"type": "object",
-															"additionalProperties": {}
-														}
-													],
-													"propertyNames": {
-														"enum": [
-															"builds",
-															"targets"
-														]
-													}
-												},
-												"existingTriggers": {
-													"type": "string",
-													"enum": [
-														"keep-and-report",
-														"replace-with-dispatch",
-														"keep-and-block-conflicts"
-													],
-													"description": "What happens to the existing triggers of a workflow Beepboop runs. keep-and-report: The workflow keeps its existing triggers. Beepboop reports a trigger that conflicts with its dispatch. replace-with-dispatch: Beepboop replaces the workflow's existing triggers with its own dispatch. keep-and-block-conflicts: The workflow keeps its existing triggers. Beepboop blocks the setup when a trigger cannot work with its dispatch."
-												},
-												"triggers": {
-													"type": "string",
-													"enum": [
-														"review",
-														"dispatchOnly",
-														"preserve"
-													],
-													"deprecated": true
-												}
-											},
-											"allOf": [
-												{
-													"type": "object",
-													"additionalProperties": {}
-												}
-											],
-											"propertyNames": {
-												"enum": [
-													"job",
-													"commands",
-													"publicationSteps",
-													"credentials",
-													"tagPrefix",
-													"binaries",
-													"existingTriggers",
-													"triggers"
-												]
-											}
-										}
-									},
-									"required": [
-										"file"
-									],
-									"allOf": [
-										{
-											"type": "object",
-											"additionalProperties": {}
-										}
-									],
-									"propertyNames": {
-										"enum": [
-											"file",
-											"ref",
-											"inputs",
-											"required",
-											"needs",
-											"needsJobs",
-											"schedule",
-											"publications",
-											"releaseAssets",
-											"mode",
-											"backfill",
-											"each",
-											"refs",
-											"platform",
-											"outputs",
-											"artifactInputs",
-											"setup"
-										]
-									}
+									"$ref": "#/$defs/workflow"
 								}
 							},
 							"allOf": [
@@ -3846,6 +1166,245 @@
 		]
 	},
 	"$defs": {
+		"repositoryRelativePath": {
+			"type": "string",
+			"allOf": [
+				{
+					"not": {
+						"pattern": "^[A-Za-z]:|[\\\\\\0]|(?:^|\\/)(?:\\.{0,2}|\\.[gG][iI][tT])(?:\\/|$)"
+					}
+				}
+			]
+		},
+		"versionField": {
+			"anyOf": [
+				{
+					"type": "object",
+					"properties": {
+						"path": {
+							"$ref": "#/$defs/repositoryRelativePath"
+						},
+						"format": {
+							"type": "string",
+							"enum": [
+								"json"
+							]
+						},
+						"key": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								]
+							},
+							"minItems": 1
+						}
+					},
+					"required": [
+						"path",
+						"format",
+						"key"
+					],
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"path",
+							"format",
+							"key"
+						]
+					}
+				},
+				{
+					"type": "object",
+					"properties": {
+						"path": {
+							"$ref": "#/$defs/repositoryRelativePath"
+						},
+						"format": {
+							"type": "string",
+							"enum": [
+								"yaml"
+							]
+						},
+						"key": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "string",
+										"minLength": 1
+									},
+									{
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								]
+							},
+							"minItems": 1
+						}
+					},
+					"required": [
+						"path",
+						"format",
+						"key"
+					],
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"path",
+							"format",
+							"key"
+						]
+					}
+				},
+				{
+					"type": "object",
+					"properties": {
+						"path": {
+							"$ref": "#/$defs/repositoryRelativePath"
+						},
+						"format": {
+							"type": "string",
+							"enum": [
+								"toml"
+							]
+						},
+						"key": {
+							"type": "array",
+							"items": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "integer",
+										"minimum": 0,
+										"maximum": 9007199254740991
+									}
+								]
+							},
+							"minItems": 1
+						}
+					},
+					"required": [
+						"path",
+						"format",
+						"key"
+					],
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"path",
+							"format",
+							"key"
+						]
+					}
+				},
+				{
+					"type": "object",
+					"properties": {
+						"path": {
+							"$ref": "#/$defs/repositoryRelativePath"
+						},
+						"format": {
+							"type": "string",
+							"enum": [
+								"text"
+							]
+						},
+						"prefix": {
+							"type": "string",
+							"minLength": 1
+						},
+						"suffix": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"required": [
+						"path",
+						"format",
+						"prefix",
+						"suffix"
+					],
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"path",
+							"format",
+							"prefix",
+							"suffix"
+						]
+					}
+				},
+				{
+					"type": "object",
+					"properties": {
+						"path": {
+							"$ref": "#/$defs/repositoryRelativePath"
+						},
+						"format": {
+							"type": "string",
+							"enum": [
+								"text"
+							]
+						},
+						"pattern": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"required": [
+						"path",
+						"format",
+						"pattern"
+					],
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"path",
+							"format",
+							"pattern"
+						]
+					}
+				}
+			],
+			"description": "Read one string from a JSON, YAML, TOML or text file at a repository-relative path."
+		},
 		"refAlias": {
 			"anyOf": [
 				{
@@ -3903,32 +1462,40 @@
 							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
 						},
 						"metadata": {
-							"type": "object",
-							"properties": {
-								"file": {
-									"type": "string"
+							"anyOf": [
+								{
+									"$ref": "#/$defs/versionField"
 								},
-								"key": {
-									"type": "string",
-									"minLength": 1
-								}
-							},
-							"required": [
-								"file",
-								"key"
-							],
-							"allOf": [
 								{
 									"type": "object",
-									"additionalProperties": {}
+									"properties": {
+										"file": {
+											"$ref": "#/$defs/repositoryRelativePath"
+										},
+										"key": {
+											"type": "string",
+											"minLength": 1
+										}
+									},
+									"required": [
+										"file",
+										"key"
+									],
+									"allOf": [
+										{
+											"type": "object",
+											"additionalProperties": {}
+										}
+									],
+									"description": "Shorthand for a top-level JSON field.",
+									"propertyNames": {
+										"enum": [
+											"file",
+											"key"
+										]
+									}
 								}
-							],
-							"propertyNames": {
-								"enum": [
-									"file",
-									"key"
-								]
-							}
+							]
 						},
 						"kind": {
 							"type": "string",
@@ -3958,6 +1525,702 @@
 					}
 				}
 			]
+		},
+		"refPolicy": {
+			"anyOf": [
+				{
+					"type": "object",
+					"properties": {
+						"phase": {
+							"type": "string",
+							"enum": [
+								"version",
+								"aliases"
+							]
+						},
+						"prefix": {
+							"type": "string",
+							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
+						},
+						"aliases": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/refAlias"
+							}
+						},
+						"annotated": {
+							"type": "boolean"
+						},
+						"promotionJob": {
+							"type": "string",
+							"minLength": 1
+						},
+						"signed": {
+							"type": "boolean"
+						},
+						"immutable": {
+							"type": "boolean"
+						},
+						"distribution": {
+							"not": {}
+						}
+					},
+					"required": [
+						"phase"
+					],
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"phase",
+							"prefix",
+							"aliases",
+							"annotated",
+							"promotionJob",
+							"signed",
+							"immutable",
+							"distribution"
+						]
+					}
+				},
+				{
+					"type": "object",
+					"properties": {
+						"phase": {
+							"type": "string",
+							"enum": [
+								"version"
+							]
+						},
+						"prefix": {
+							"type": "string",
+							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
+						},
+						"aliases": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/refAlias"
+							}
+						},
+						"annotated": {
+							"type": "boolean",
+							"enum": [
+								true
+							]
+						},
+						"promotionJob": {
+							"not": {}
+						},
+						"signed": {
+							"type": "boolean",
+							"enum": [
+								true
+							]
+						},
+						"immutable": {
+							"type": "boolean",
+							"enum": [
+								true
+							]
+						},
+						"distribution": {
+							"type": "object",
+							"properties": {
+								"files": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"minLength": 1
+									},
+									"minItems": 1,
+									"uniqueItems": true
+								},
+								"ancestry": {
+									"type": "string",
+									"enum": [
+										"ours"
+									]
+								}
+							},
+							"required": [
+								"files",
+								"ancestry"
+							],
+							"allOf": [
+								{
+									"type": "object",
+									"additionalProperties": {}
+								}
+							],
+							"propertyNames": {
+								"enum": [
+									"files",
+									"ancestry"
+								]
+							}
+						}
+					},
+					"required": [
+						"phase",
+						"signed",
+						"immutable",
+						"distribution"
+					],
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"phase",
+							"prefix",
+							"aliases",
+							"annotated",
+							"promotionJob",
+							"signed",
+							"immutable",
+							"distribution"
+						]
+					}
+				}
+			],
+			"allOf": [
+				{
+					"properties": {
+						"aliases": {
+							"uniqueItems": true
+						}
+					},
+					"not": {
+						"anyOf": [
+							{
+								"required": [
+									"signed",
+									"annotated"
+								],
+								"properties": {
+									"signed": {
+										"const": true
+									},
+									"annotated": {
+										"const": false
+									}
+								}
+							},
+							{
+								"required": [
+									"promotionJob"
+								],
+								"properties": {
+									"phase": {
+										"const": "version"
+									}
+								}
+							}
+						]
+					}
+				}
+			]
+		},
+		"workflow": {
+			"type": "object",
+			"properties": {
+				"releaseAssets": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					},
+					"description": "Attach verified archives from direct upstream publications to the GitHub release"
+				},
+				"outputs": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"id": {
+								"type": "string",
+								"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+							},
+							"kind": {
+								"type": "string",
+								"enum": [
+									"archive",
+									"binary",
+									"manifest",
+									"package",
+									"checksums"
+								]
+							}
+						},
+						"required": [
+							"id",
+							"kind"
+						],
+						"allOf": [
+							{
+								"type": "object",
+								"additionalProperties": {}
+							}
+						],
+						"propertyNames": {
+							"enum": [
+								"id",
+								"kind"
+							]
+						}
+					}
+				},
+				"artifactInputs": {
+					"type": "array",
+					"items": {
+						"type": "object",
+						"properties": {
+							"operation": {
+								"type": "string",
+								"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+							},
+							"output": {
+								"type": "string",
+								"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+							}
+						},
+						"required": [
+							"operation",
+							"output"
+						],
+						"allOf": [
+							{
+								"type": "object",
+								"additionalProperties": {}
+							}
+						],
+						"propertyNames": {
+							"enum": [
+								"operation",
+								"output"
+							]
+						}
+					}
+				},
+				"platform": {
+					"type": "object",
+					"properties": {
+						"os": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+						},
+						"arch": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+						},
+						"abi": {
+							"type": "string",
+							"pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+						}
+					},
+					"required": [
+						"os",
+						"arch"
+					],
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"os",
+							"arch",
+							"abi"
+						]
+					}
+				},
+				"refs": {
+					"$ref": "#/$defs/refPolicy"
+				},
+				"mode": {
+					"type": "string",
+					"enum": [
+						"observe",
+						"dispatch"
+					]
+				},
+				"backfill": {
+					"type": "boolean",
+					"description": "Allow this standalone dispatch operation to run for an existing published release"
+				},
+				"each": {
+					"type": "string",
+					"enum": [
+						"package"
+					]
+				},
+				"needs": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"needsJobs": {
+					"type": "object",
+					"patternProperties": {
+						"^[a-z][a-z0-9-]{0,63}$": {
+							"type": "array",
+							"items": {
+								"type": "string",
+								"pattern": "^[A-Za-z_][A-Za-z0-9_-]*$"
+							},
+							"minItems": 1
+						}
+					},
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"description": "Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation",
+					"propertyNames": {
+						"type": "string",
+						"pattern": "^[a-z][a-z0-9-]{0,63}$"
+					}
+				},
+				"publications": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"minLength": 1
+					}
+				},
+				"schedule": {
+					"type": "string",
+					"minLength": 1
+				},
+				"file": {
+					"type": "string",
+					"pattern": "^[\\w-][\\w.-]*\\.ya?ml$"
+				},
+				"ref": {
+					"type": "string",
+					"pattern": "^(?:refs\\/(?:heads|tags)\\/)?[A-Za-z0-9][A-Za-z0-9._/-]*\\*?$"
+				},
+				"inputs": {
+					"type": "object",
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {
+								"anyOf": [
+									{
+										"type": "string"
+									},
+									{
+										"type": "boolean"
+									},
+									{
+										"type": "number"
+									}
+								]
+							}
+						},
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"type": "string"
+					}
+				},
+				"required": {
+					"type": "boolean"
+				},
+				"setup": {
+					"type": "object",
+					"properties": {
+						"job": {
+							"type": "string"
+						},
+						"commands": {
+							"anyOf": [
+								{
+									"type": "string"
+								},
+								{
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								}
+							],
+							"description": "Bash commands of the generated step: one script, or a list that runs in order."
+						},
+						"publicationSteps": {
+							"type": "object",
+							"allOf": [
+								{
+									"type": "object",
+									"additionalProperties": {
+										"type": "string"
+									}
+								},
+								{
+									"type": "object",
+									"additionalProperties": {}
+								}
+							],
+							"propertyNames": {
+								"type": "string"
+							}
+						},
+						"credentials": {
+							"type": "object",
+							"patternProperties": {
+								"^[A-Z_][A-Z0-9_]*$": {
+									"type": "string",
+									"pattern": "^[\\w:\\x2d]{1,64}$"
+								}
+							},
+							"allOf": [
+								{
+									"type": "object",
+									"additionalProperties": {}
+								}
+							],
+							"propertyNames": {
+								"type": "string",
+								"pattern": "^[A-Z_][A-Z0-9_]*$"
+							}
+						},
+						"tagPrefix": {
+							"type": "string",
+							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
+						},
+						"binaries": {
+							"type": "object",
+							"properties": {
+								"builds": {
+									"type": "array",
+									"items": {
+										"anyOf": [
+											{
+												"type": "object",
+												"properties": {
+													"toolchain": {
+														"type": "string",
+														"enum": [
+															"go"
+														]
+													},
+													"name": {
+														"type": "string",
+														"pattern": "^[A-Za-z0-9][\\w.-]*$"
+													},
+													"module": {
+														"type": "string",
+														"pattern": "^(?:\\.|[\\w.-]+(?:\\/[\\w.-]+)*)$"
+													},
+													"package": {
+														"type": "string",
+														"pattern": "^\\.(?:\\/[\\w.-]+)*$"
+													},
+													"asset": {
+														"type": "string",
+														"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
+													}
+												},
+												"required": [
+													"toolchain",
+													"name",
+													"module"
+												],
+												"allOf": [
+													{
+														"type": "object",
+														"additionalProperties": {}
+													}
+												],
+												"propertyNames": {
+													"enum": [
+														"toolchain",
+														"name",
+														"module",
+														"package",
+														"asset"
+													]
+												}
+											},
+											{
+												"type": "object",
+												"properties": {
+													"toolchain": {
+														"type": "string",
+														"enum": [
+															"cargo"
+														]
+													},
+													"name": {
+														"type": "string",
+														"pattern": "^[A-Za-z0-9][\\w.-]*$"
+													},
+													"manifest": {
+														"type": "string",
+														"pattern": "^(?:[\\w.-]+\\/)*Cargo\\.toml$"
+													},
+													"asset": {
+														"type": "string",
+														"pattern": "^(?:[\\w.-]|\\{[\\w.]+\\})+$"
+													}
+												},
+												"required": [
+													"toolchain",
+													"name",
+													"manifest"
+												],
+												"allOf": [
+													{
+														"type": "object",
+														"additionalProperties": {}
+													}
+												],
+												"propertyNames": {
+													"enum": [
+														"toolchain",
+														"name",
+														"manifest",
+														"asset"
+													]
+												}
+											}
+										]
+									},
+									"minItems": 1
+								},
+								"targets": {
+									"type": "array",
+									"items": {
+										"type": "string",
+										"enum": [
+											"linux-amd64",
+											"linux-arm64",
+											"darwin-amd64",
+											"darwin-arm64",
+											"windows-amd64",
+											"windows-arm64",
+											"android-amd64",
+											"android-arm64",
+											"android-arm",
+											"android-386",
+											"freebsd-amd64",
+											"freebsd-386",
+											"freebsd-arm64",
+											"netbsd-amd64",
+											"netbsd-arm64",
+											"openbsd-amd64",
+											"openbsd-arm64",
+											"dragonfly-amd64",
+											"solaris-amd64",
+											"illumos-amd64",
+											"aix-ppc64"
+										]
+									},
+									"minItems": 1
+								}
+							},
+							"required": [
+								"builds"
+							],
+							"allOf": [
+								{
+									"type": "object",
+									"additionalProperties": {}
+								}
+							],
+							"propertyNames": {
+								"enum": [
+									"builds",
+									"targets"
+								]
+							}
+						},
+						"existingTriggers": {
+							"type": "string",
+							"enum": [
+								"keep-and-report",
+								"replace-with-dispatch",
+								"keep-and-block-conflicts"
+							],
+							"description": "What happens to the existing triggers of a workflow Beepboop runs. keep-and-report: The workflow keeps its existing triggers. Beepboop reports a trigger that conflicts with its dispatch. replace-with-dispatch: Beepboop replaces the workflow's existing triggers with its own dispatch. keep-and-block-conflicts: The workflow keeps its existing triggers. Beepboop blocks the setup when a trigger cannot work with its dispatch."
+						},
+						"triggers": {
+							"type": "string",
+							"enum": [
+								"review",
+								"dispatchOnly",
+								"preserve"
+							],
+							"deprecated": true
+						}
+					},
+					"allOf": [
+						{
+							"type": "object",
+							"additionalProperties": {}
+						}
+					],
+					"propertyNames": {
+						"enum": [
+							"job",
+							"commands",
+							"publicationSteps",
+							"credentials",
+							"tagPrefix",
+							"binaries",
+							"existingTriggers",
+							"triggers"
+						]
+					}
+				}
+			},
+			"required": [
+				"file"
+			],
+			"allOf": [
+				{
+					"type": "object",
+					"additionalProperties": {}
+				}
+			],
+			"propertyNames": {
+				"enum": [
+					"releaseAssets",
+					"outputs",
+					"artifactInputs",
+					"platform",
+					"refs",
+					"mode",
+					"backfill",
+					"each",
+					"needs",
+					"needsJobs",
+					"publications",
+					"schedule",
+					"file",
+					"ref",
+					"inputs",
+					"required",
+					"setup"
+				]
+			}
 		},
 		"versionBump": {
 			"type": "string",
@@ -3967,118 +2230,44 @@
 			],
 			"description": "Earlier name of versionLands: commit pushes a signed bot commit to the default branch, pr opens a version PR."
 		},
-		"refAlias_1": {
-			"anyOf": [
-				{
+		"releaseStage": {
+			"type": "object",
+			"properties": {
+				"publishWhen": {
 					"type": "string",
 					"enum": [
-						"major",
-						"minor"
-					]
+						"approved-in-beepboop",
+						"version-pr-merged",
+						"version-commit-pushed"
+					],
+					"description": "When a version on the default branch publishes. approved-in-beepboop: You publish it: the Publish button in Beepboop or `beepboop executions publish`. Approving or merging the version PR on GitHub does not publish. version-pr-merged: Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop. version-commit-pushed: A signed commit that raises the version publishes it once the checks pass, with no review."
 				},
-				{
-					"type": "object",
-					"properties": {
-						"series": {
-							"type": "string",
-							"enum": [
-								"major",
-								"minor"
-							]
-						},
-						"prefix": {
-							"type": "string",
-							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-						},
-						"kind": {
-							"type": "string",
-							"enum": [
-								"lightweight",
-								"annotated",
-								"signed"
-							]
-						}
-					},
-					"required": [
-						"series"
+				"approval": {
+					"type": "string",
+					"enum": [
+						"required",
+						"merge",
+						"push"
 					],
-					"allOf": [
-						{
-							"type": "object",
-							"additionalProperties": {}
-						}
-					],
-					"propertyNames": {
-						"enum": [
-							"series",
-							"prefix",
-							"kind"
-						]
-					}
+					"deprecated": true
 				},
-				{
-					"type": "object",
-					"properties": {
-						"prefix": {
-							"type": "string",
-							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
-						},
-						"metadata": {
-							"type": "object",
-							"properties": {
-								"file": {
-									"type": "string"
-								},
-								"key": {
-									"type": "string",
-									"minLength": 1
-								}
-							},
-							"required": [
-								"file",
-								"key"
-							],
-							"allOf": [
-								{
-									"type": "object",
-									"additionalProperties": {}
-								}
-							],
-							"propertyNames": {
-								"enum": [
-									"file",
-									"key"
-								]
-							}
-						},
-						"kind": {
-							"type": "string",
-							"enum": [
-								"lightweight",
-								"annotated",
-								"signed"
-							]
-						}
-					},
-					"required": [
-						"prefix",
-						"metadata"
-					],
-					"allOf": [
-						{
-							"type": "object",
-							"additionalProperties": {}
-						}
-					],
-					"propertyNames": {
-						"enum": [
-							"prefix",
-							"metadata",
-							"kind"
-						]
-					}
+				"workflow": {
+					"$ref": "#/$defs/workflow"
 				}
-			]
+			},
+			"allOf": [
+				{
+					"type": "object",
+					"additionalProperties": {}
+				}
+			],
+			"propertyNames": {
+				"enum": [
+					"publishWhen",
+					"approval",
+					"workflow"
+				]
+			}
 		}
 	}
 }

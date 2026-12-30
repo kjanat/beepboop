@@ -20,7 +20,8 @@ import type { SigningKey } from '@root/test/support/signing.ts';
 import type { World } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
 import type { ExecutionId } from '@/domain/execution-id.ts';
-import type { TagSignerBinding } from '@/domain/refs.ts';
+import type { RefPlan, TagSignerBinding } from '@/domain/refs.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
 	decodeSync,
@@ -51,19 +52,7 @@ jobs:
 `;
 
 const contextFields = mutableStruct({ id: Schema.String, sourceSha: Schema.String });
-const refPlan = mutableStruct({
-	changes: mutableArray(mutableStruct({
-		name: Schema.String,
-		expected: Schema.NullOr(Schema.String),
-		commit: Schema.String,
-		annotated: Schema.Boolean,
-		signed: Schema.Boolean,
-		object: Schema.optional(Schema.String),
-		replaces: Schema.optional(Schema.Boolean),
-	})),
-	publicKey: Schema.optional(Schema.String),
-});
-export type PackedRefPlan = Decoded<typeof refPlan>;
+export type PackedRefPlan = RefPlan;
 
 export interface PackedSigning {
 	key: SigningKey;
@@ -212,7 +201,7 @@ go 1.26
 		await begin(world, releaseRunIdentity, releaseExecutionId, 'main', 'release');
 		if (beforeRefs) await beforeRefs(releaseExecutionId);
 		const planned = await runAction(world, 'refs-plan', releaseRunIdentity, { EXECUTION_ID: releaseExecutionId });
-		const planBody = decodeSync(refPlan, JSON.parse(planned.outputs.result ?? ''));
+		const planBody = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? ''));
 		const tags: Record<string, string> = {};
 		for (const change of planBody.changes) {
 			const oid = repository.refs.get(`tags/${change.name}`);

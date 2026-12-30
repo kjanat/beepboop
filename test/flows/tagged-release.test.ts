@@ -34,6 +34,7 @@ import { parse } from 'yaml';
 import { withAutomation } from '@/automation/service.ts';
 import { reconcileSetupProposalAfterDiscovery } from '@/automation/setup-proposal-maintenance.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import { initialSetupBranch } from '@/domain/setup-branches.ts';
 import type { Contract, Decoded, Encoded, ValidationContext } from '@/kernel/schema/structs.ts';
 import {
@@ -187,8 +188,6 @@ function unpublished() {
 	world.network.serve('pypi.org', () => new Response(null, { status: 404 }));
 	world.network.serve('proxy.golang.org', () => new Response(null, { status: 404 }));
 }
-
-const refPlan = mutableStruct({ changes: mutableArray(mutableStruct({ name: Schema.String, commit: Schema.String })) });
 
 test('one approval pushes the tags, then the tag workflow publishes, then the crates publish', async () => {
 	const published = new Map<string, string>();
@@ -395,7 +394,7 @@ cargo test --workspace --locked`,
 		const tags = runOf('release-lint.yml');
 		await begin(world, tags.identity, releaseExecution.id, stream.name, 'release');
 		const planned = await runAction(world, 'refs-plan', tags.identity, { EXECUTION_ID: releaseExecution.id });
-		const changes = decodeSync(refPlan, JSON.parse(planned.outputs.result ?? '')).changes;
+		const changes = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '')).changes;
 		expect(changes.map(change => change.name)).toEqual(['lint-v1.1.0', 'go/v1.1.0']);
 		for (const change of changes) {
 			expect(repository.tagObjects.get(repository.refs.get(`tags/${change.name}`) ?? '')?.commit).toBe(change.commit);

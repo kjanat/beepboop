@@ -26,6 +26,7 @@ import { eachWorld } from '@root/test/support/world.ts';
 import { strip } from 'ansispeck';
 import { Effect, Schema } from 'effect';
 import { routes } from '@/contract/routes.ts';
+import { refPlanSchema } from '@/domain/refs.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { versionScope } from '@/release/domain/cancellation.ts';
@@ -33,7 +34,6 @@ import { inState } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 
 type Api = (path: string, body?: unknown) => Promise<Reply>;
-const refPlan = mutableStruct({ changes: mutableArray(mutableStruct({ name: Schema.String, commit: Schema.String })) });
 
 let world: World, key: SigningKey | undefined, directory: string;
 eachWorld(created => {
@@ -157,15 +157,6 @@ async function failedRelease(rerun = false) {
 	return { repository, merged, run, draft: releaseExecution.draftRelease, retry, drafts };
 }
 
-const signedPlan = mutableStruct({
-	changes: mutableArray(mutableStruct({
-		name: Schema.String,
-		expected: Schema.NullOr(Schema.String),
-		commit: Schema.String,
-		object: Schema.optional(Schema.String),
-		replaces: Schema.optional(Schema.Boolean),
-	})),
-});
 function objectId(object: string): string {
 	const hashed = spawnSync('git', ['hash-object', '-t', 'tag', '--stdin', '--literally'], {
 		input: object,
@@ -176,7 +167,7 @@ function objectId(object: string): string {
 }
 async function pushRefs(identity: FakeWorkflowRunIdentity, executionId: string, repository: Repository) {
 	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: executionId });
-	const changes = decodeSync(signedPlan, JSON.parse(planned.outputs.result ?? '')).changes;
+	const changes = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '')).changes;
 	for (const change of changes) {
 		if (change.object === undefined) continue;
 		const ref = `tags/${change.name}`;
@@ -800,10 +791,17 @@ test('a redispatch after a build failure uses the fixed workflow to tag the orig
 	const changes = await pushRefs(identity, failed.id, repository);
 	const published = (await releaseExecutions(api)).find(execution => execution.id === failed.id);
 	const frozen = published?.refPlan?.changes[0];
-	if (!frozen?.object) throw new Error('Expected the frozen signed version tag');
+	if (!frozen?.object) throw new Error('Expected the frozen annotated version tag');
 	const oid = objectId(frozen.object);
-	expect(frozen.expected).toBeNull();
-	expect(changes).toEqual([{ name: 'v1.0.0', expected: null, commit: merged.sha, object: frozen.object }]);
+	// A signer is available, but this source release did not request signing.
+	expect(frozen).toMatchObject({
+		name: 'v1.0.0',
+		expected: null,
+		commit: merged.sha,
+		annotated: true,
+		signed: false,
+	});
+	expect(changes).toEqual([frozen]);
 	expect(repository.refs.get('tags/v1.0.0')).toBe(oid);
 	expect(repository.tagObjects.get(oid)).toMatchObject({
 		commit: merged.sha,
@@ -903,7 +901,7 @@ test('a redispatch releases the tagged commit with the workflow of the moved bra
 		draft,
 	]);
 	const planned = await runAction(world, 'refs-plan', identity, { EXECUTION_ID: releaseExecution.id });
-	const changes = decodeSync(refPlan, JSON.parse(planned.outputs.result ?? '')).changes;
+	const changes = decodeSync(refPlanSchema, JSON.parse(planned.outputs.result ?? '')).changes;
 	expect(changes.map(change => [change.name, change.commit])).toEqual([['v1.0.0', merged.sha]]);
 	world.npm.publish('widget', '1.0.0');
 	await runAction(world, 'report', identity, {

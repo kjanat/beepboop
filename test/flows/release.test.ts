@@ -712,7 +712,15 @@ describe('1.1.0 was published, then the same version was pushed again', () => {
 
 	const distributing = (run: Execution, files: string[]): Execution => {
 		const workflow = defined(run.workflow);
-		const refs = { ...defined(workflow.refs), immutable: true, distribution: { files, ancestry: 'ours' as const } };
+		const { prefix, aliases } = defined(workflow.refs);
+		const refs = {
+			phase: 'version',
+			prefix,
+			aliases,
+			signed: true,
+			immutable: true,
+			distribution: { files, ancestry: 'ours' },
+		} as const;
 		return { ...run, workflow: { ...workflow, refs } };
 	};
 

@@ -1,14 +1,16 @@
 import { Effect, Schema } from 'effect';
+import { versionReader } from '@/discovery/domain/version-fields/read.ts';
 import type { Stream } from '@/domain/configuration/schema.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { matchesPackage, packageId } from '@/domain/package-identity.ts';
-import { fromJson, fromSync } from '@/domain/problems/classify.ts';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition } from '@/domain/problems/domain-error.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
+import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
+import type { AliasMetadata } from '@/domain/ref-policy.ts';
 import type { ModuleTag, RefChange, RefPolicy, RefState } from '@/domain/refs.ts';
 import { aliasSeries, compareVersions, isPrerelease } from '@/domain/semver.ts';
 import type { SemVer } from '@/domain/version.ts';
 import { parseTag, semVer, tagFor } from '@/domain/version.ts';
+import type { VersionField } from '@/domain/version-files.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
@@ -85,25 +87,79 @@ export function conflictMessage(tag: RefState): string {
 	return `Version tag ${tag.name} already targets ${tag.commit.slice(0, 12)}`;
 }
 type ReadMetadata = (file: string, commit: string) => Effect.Effect<string | null, DomainError>;
-const metadataSeries = Effect.fnUntraced(function*(
-	read: ReadMetadata | undefined,
-	{ file, key }: { file: string; key: string },
+function metadataReader(read: ReadMetadata | undefined, commit: string) {
+	const files = new Map<string, ReturnType<typeof versionReader>>();
+	return Effect.fnUntraced(function*(metadata: AliasMetadata) {
+		const rule: VersionField = 'file' in metadata
+			? { format: 'json', path: metadata.file, key: [metadata.key] }
+			: metadata;
+		const location = `${rule.path} at ${commit}`;
+		let file = files.get(rule.path);
+		if (!file) {
+			if (!read) return yield* precondition(`Metadata lookup required for ${location}`);
+			const source = yield* read(rule.path, commit);
+			if (source === null) return yield* precondition(`Missing metadata file ${location}`);
+			file = versionReader(source);
+			files.set(rule.path, file);
+		}
+		const field = 'key' in rule ? JSON.stringify(rule.key) : 'text';
+		const value = yield* file.read(rule).pipe(Effect.mapError(cause => {
+			const { problem, message } = precondition(`Invalid metadata in ${location} (${field}): ${cause.message}`);
+			return new DomainError({ problem, message, cause });
+		}));
+		const version = safeDecode(semVer, value);
+		if (!version.success || isPrerelease(version.data)) {
+			return yield* precondition(`Expected a stable version in ${location} (${field})`);
+		}
+		return version.data;
+	});
+}
+
+type Alias = Exclude<RefPolicy['aliases'][number], string>;
+interface AliasTarget {
+	alias: Alias;
+	series: string;
+	change: RefChange;
+	previous: string | undefined;
+}
+
+const validateSeries = Effect.fnUntraced(function*(
+	targets: AliasTarget[],
+	policy: RefPolicy,
+	version: SemVer,
 	commit: string,
+	refs: RefState[],
+	read: ReadMetadata | undefined,
 ) {
-	if (!read) return yield* precondition(`Metadata lookup required for ${file} at ${commit}`);
-	const text = yield* read(file, commit);
-	if (text === null) return yield* precondition(`Missing metadata file ${file} at ${commit}`);
-	const document = yield* fromJson(text).pipe(
-		Effect.mapError(error =>
-			precondition(`Invalid metadata file ${file} at ${commit}: ${error.detail ?? error.message}`)
-		),
-	);
-	const value = safeDecode(Schema.Record(Schema.String, Schema.Unknown), document);
-	const version = safeDecode(semVer, value.success && Object.hasOwn(value.data, key) ? value.data[key] : undefined);
-	if (!version.success || isPrerelease(version.data)) {
-		return yield* precondition(`Expected a stable version in ${file} (${key}) at ${commit}`);
+	const pending = new Set(targets.filter(target => target.previous !== undefined));
+	const revisions = new Map<string, SemVer[]>();
+	for (const ref of refs) {
+		const candidate = parseTag(policy, ref.name);
+		if (!candidate || isPrerelease(candidate)) continue;
+		const versions = revisions.get(ref.commit) ?? [];
+		versions.push(candidate);
+		revisions.set(ref.commit, versions);
 	}
-	return version.data;
+
+	// A backfill can cross many large manifests. Share one read between selectors at
+	// each revision, then release its file contents before checking the next one.
+	for (const [sha, versions] of revisions) {
+		const historical = metadataReader(read, sha);
+		for (const candidate of versions) {
+			const newer = compareVersions(candidate, version) > 0;
+			for (const target of targets) {
+				if (!newer && sha !== target.previous) continue;
+				const { alias, series } = target;
+				const other = 'metadata' in alias
+					? sha === commit ? series : yield* historical(alias.metadata)
+					: aliasSeries(candidate, alias.series);
+				if (other !== series) continue;
+				if (newer) return yield* precondition('Alias update would downgrade its release series');
+				pending.delete(target);
+			}
+		}
+	}
+	if (pending.size) return yield* precondition('Alias target is outside its release series');
 });
 
 export function planRefs(
@@ -143,47 +199,33 @@ export function planRefs(
 		}
 		if (!full) return yield* precondition('Publish the version tag before aliases');
 		if (isPrerelease(normalized)) return [];
-		const changes: RefChange[] = [];
-		const versions = refs.flatMap(ref => {
-			const version = parseTag(policy, ref.name);
-			return version && !isPrerelease(version) ? [{ commit: ref.commit, version }] : [];
-		});
+		const targets: AliasTarget[] = [];
+		const current = metadataReader(read, commit);
 		for (const entry of policy.aliases) {
-			const alias = typeof entry === 'string' ? { series: entry } : entry;
+			const alias: Alias = typeof entry === 'string' ? { series: entry } : entry;
 			const series = 'metadata' in alias
-				? yield* metadataSeries(read, alias.metadata, commit)
+				? yield* current(alias.metadata)
 				: aliasSeries(normalized, alias.series);
 			const name = (alias.prefix ?? policy.prefix) + series;
 			if ([policy.prefix, ...modulePrefixes].some(prefix => parseTag({ prefix }, name))) {
 				return yield* precondition(`Alias ${name} conflicts with a version tag`);
 			}
-			if (changes.some(change => change.name === name)) return yield* precondition(`Duplicate alias ${name}`);
+			if (targets.some(target => target.change.name === name)) return yield* precondition(`Duplicate alias ${name}`);
 			const old = refs.find(ref => ref.name === name);
-			let member = false;
-			for (const candidate of versions) {
-				const newer = compareVersions(candidate.version, normalized) > 0;
-				// Only the existing target and potentially newer releases can block this promotion.
-				if (!newer && candidate.commit !== old?.commit) continue;
-				const candidateSeries = 'metadata' in alias
-					? candidate.commit === commit ? series : yield* metadataSeries(read, alias.metadata, candidate.commit)
-					: aliasSeries(candidate.version, alias.series);
-				if (candidateSeries !== series) continue;
-				if (newer) return yield* precondition('Alias update would downgrade its release series');
-				if (candidate.commit === old?.commit) member = true;
-			}
-			if (old && !member) return yield* precondition('Alias target is outside its release series');
 			const kind = alias.kind ?? (policy.signed ? 'signed' : policy.annotated ? 'annotated' : 'lightweight');
 			const annotated = kind !== 'lightweight';
-			changes.push({
+			const change = {
 				name,
 				expected: old?.oid ?? null,
 				commit,
 				annotated,
 				signed: kind === 'signed',
 				...(old && (annotated || old.oid !== commit) ? { replaces: true } : {}),
-			});
+			};
+			targets.push({ alias, series, previous: old?.commit, change });
 		}
-		return changes;
+		yield* validateSeries(targets, policy, normalized, commit, refs, read);
+		return targets.map(target => target.change);
 	});
 }
 export function refsLanded(

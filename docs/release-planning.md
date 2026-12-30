@@ -392,7 +392,7 @@ a release of 3.0.0. If the approved commit has `"version": "0.12.0"` in
   "aliases": [
     {
       "prefix": "upstream-",
-      "metadata": { "file": "tools/oracle.json", "key": "version" },
+      "metadata": { "path": "tools/oracle.json", "format": "json", "key": ["version"] },
       "kind": "signed"
     }
   ]
@@ -412,9 +412,20 @@ audience is the service origin. Fail the job on a non-success response.
 The service reads the immutable release and the job results for that run
 attempt before it moves any alias.
 
-The metadata key selects a top-level JSON field containing a stable semantic
-version. Beepboop checks that the current alias belongs to that series and
-refuses to roll back a newer release in the same series. Prereleases leave
+`metadata` uses the same selectors as `versionFiles`. Supply a repository-relative
+`path` and a `format`. For JSON, YAML and TOML, use a `key` array of property names
+and numeric array indexes. For example, `{"path":"tools.toml","format":"toml","key":["tools",0,"version"]}`
+reads the first tool's version. The compact form
+`{"file":"tools/oracle.json","key":"version"}` still selects a top-level JSON field.
+
+For text, use a literal `prefix` and `suffix` or an RE2 `pattern` with a named
+`version` capture. Exactly one match must supply a stable semantic version.
+Selectors only read files, so they omit `group` and `template`. A changelog
+rotation cannot select a version.
+
+Beepboop reads the file at the approved release commit and checks the same
+selector at the current alias target and any newer stable releases. It refuses
+to move an alias outside its series or roll a series back. Prereleases leave
 aliases untouched.
 
 Use `"aliases": ["major", "minor"]` for lightweight aliases such as `v3` and

@@ -60,6 +60,36 @@ test('setup reads the repository configuration file with readable names in the o
 	expect(stream?.versionScope).toBe('per-package');
 });
 
+test.each([
+	{ file: 'tools/oracle.json', key: 'version' },
+	{ path: 'tools/oracle.toml', format: 'toml', key: ['tools', 0, 'version'] },
+	{ path: 'tools/oracle.txt', format: 'text', pattern: '^oracle=(?<version>[0-9.]+)$' },
+])('setup preserves the alias policy as written for %j without injecting defaults', async metadata => {
+	const refs = {
+		phase: 'aliases',
+		promotionJob: 'Promote all stable registry aliases',
+		aliases: [{ prefix: 'upstream-', metadata, kind: 'signed' }, { series: 'minor', prefix: 'cli/v' }],
+	};
+	const workflows = { promote: { file: 'publish.yml', mode: 'observe', refs } };
+	const snapshot = widgetSnapshot({ streams: { main: { workflows } } });
+	const document = await Effect.runPromise(readRepositoryConfigurationDocumentAsWritten(snapshot));
+	expect(JSON.stringify(document.streams?.main?.workflows)).toBe(JSON.stringify(workflows));
+});
+
+test('setup leaves a partial ref policy for preset resolution', async () => {
+	const main = {
+		workflows: { aliases: { refs: { aliases: ['major'] } } },
+		release: { workflow: { refs: { immutable: true } } },
+	};
+	const snapshot = widgetSnapshot({ extends: ['beepboop:github-action'], streams: { main } });
+	const document = await Effect.runPromise(readRepositoryConfigurationDocumentAsWritten(snapshot));
+	expect(JSON.stringify(document.streams?.main)).toBe(JSON.stringify(main));
+	const { configuration } = await resolvedRepositoryConfiguration(snapshot);
+	const stream = configuration.streams[streamName('main')];
+	expect(stream?.release.workflow?.refs).toMatchObject({ phase: 'version', signed: true, immutable: true });
+	expect(stream?.workflows.aliases?.refs).toMatchObject({ phase: 'aliases', aliases: ['major'] });
+});
+
 test('setup refuses a repository configuration file whose stated field has the wrong type', async () => {
 	const exit = await Effect.runPromiseExit(
 		readRepositoryConfigurationDocumentAsWritten(widgetSnapshot({ streams: { main: { packages: 'pkg:npm/widget' } } })),
