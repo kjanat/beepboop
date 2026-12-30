@@ -386,7 +386,7 @@ test('a cached takeover plan is checked again before the tag moves', async () =>
 	await begin(world, identity, second.id, 'main', 'release');
 	repository.protectedBranches.add('tags/v1.0.0');
 	await expect(runAction(world, 'refs-plan', identity, { EXECUTION_ID: second.id })).rejects.toThrow(
-		'Protected branch',
+		'protected branch',
 	);
 	repository.protectedBranches.delete('tags/v1.0.0');
 	world.npm.publish('widget', '1.0.0');
