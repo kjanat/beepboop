@@ -2543,7 +2543,7 @@ test('a NuGet package is packed and pushed to nuget.org with dotnet', async () =
 	if (result._tag === 'Failure') throw new Error(result.failure.message);
 	expect(states(result.success)).toEqual([['pkg:nuget/Acme@1.1.0', 'published']]);
 	expect(commands).toEqual([
-		{ command: 'dotnet pack src/Acme.csproj --configuration Release --output' },
+		{ command: 'dotnet pack src/Acme.csproj --configuration Release -p:GeneratePackageOnBuild=false --output' },
 		{ command: 'unzip -p Acme.1.1.0.nupkg *.nuspec' },
 		{
 			command: 'dotnet nuget push Acme.1.1.0.nupkg --source https://api.nuget.org/v3/index.json',

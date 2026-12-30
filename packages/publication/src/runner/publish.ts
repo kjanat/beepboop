@@ -6,6 +6,7 @@ import type { Scope } from 'effect';
 import { Data, Effect, Schema } from 'effect';
 import { filled, lacking, licenseFile, readmeFile } from '@/discovery/domain/analysis/metadata-fields.ts';
 import { normalizedNugetVersion } from '@/discovery/domain/managers/nuget-version.ts';
+import { nugetPackOptions } from '@/domain/nuget-pack.ts';
 import type { LedgerEntry, LedgerManager, LedgerPackage } from '@/domain/publication-ledger-protocol.ts';
 import {
 	claimStep,
@@ -224,7 +225,7 @@ function build(
 		}
 		if (pkg.manager === 'nuget') {
 			const out = yield* scratch(pkg.name);
-			yield* checked(runner, ['dotnet', 'pack', pkg.manifest, '--configuration', 'Release', '--output', out], '.');
+			yield* checked(runner, ['dotnet', 'pack', pkg.manifest, ...nugetPackOptions, '--output', out], '.');
 			const written = yield* Effect.fromResult(attempt(() => readdirSync(out).sort()));
 			const expected = `${pkg.name}.${normalizedNugetVersion(pkg.version)}.nupkg`;
 			const name = written.find(entry => entry.toLowerCase() === expected.toLowerCase());
