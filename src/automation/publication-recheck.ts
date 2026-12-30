@@ -1,7 +1,9 @@
 import { Clock, Context, Effect, Layer } from 'effect';
 import { Automation } from '@/automation/service.ts';
+import { githubReleaseId, tagRelease } from '@/automation/tag-release.ts';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { canVerifyPublication } from '@/domain/catalog.ts';
+import { selectorKey } from '@/domain/package-identity.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
@@ -37,7 +39,11 @@ export function unresolved(execution: Execution, now: number): boolean {
 export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 	readonly recheck: (execution: Execution) => Effect.Effect<boolean, DomainError>;
 	/** Asks the registries. When a successful run reported nothing, a package that is not there yet counts as pending. */
-	readonly probe: (execution: Execution, runSucceeded: boolean) => Effect.Effect<Execution, DomainError>;
+	readonly probe: (
+		execution: Execution,
+		runSucceeded: boolean,
+		tag: string | undefined,
+	) => Effect.Effect<Execution, DomainError>;
 	readonly packagePublished: (
 		manager: ManagerName,
 		name: string,
@@ -96,7 +102,7 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 					}
 					return false;
 				}),
-				probe: Effect.fnUntraced(function*(execution: Execution, runSucceeded: boolean) {
+				probe: Effect.fnUntraced(function*(execution: Execution, runSucceeded: boolean, tag: string | undefined) {
 					const verified = withPublications(
 						execution,
 						yield* Effect.forEach(
@@ -113,6 +119,12 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 					const discovered = yield* Effect.forEach(
 						unreported(verified),
 						(reference): Effect.Effect<Publication[], DomainError> => {
+							if (tag !== undefined && selectorKey(reference) === selectorKey(githubReleaseId(execution.repository))) {
+								return gateway.token(execution.repository, execution.repositoryId).pipe(
+									Effect.flatMap(token => tagRelease(gateway, execution.repository, tag, token)),
+									Effect.map(release => [release]),
+								);
+							}
 							const probe = referenceProbe(reference, verified.version);
 							if (!probe || !canVerifyPublication(probe.manager)) return Effect.succeed([]);
 							return verify(probe, verified.repository, verified.repositoryId).pipe(

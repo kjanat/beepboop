@@ -6,7 +6,8 @@ It does not start a Beepboop release execution or create a tag.
 
 The job needs `id-token: write`. An owner-triggered tag run does not need a
 tracked execution. For a tag pushed by Beepboop, the workflow must first register
-with `actions/begin` (which can run in an earlier job). Beepboop issues the
+with `actions/begin`. Run it in the same job, so that a rerun of only this job
+also registers its new attempt. Beepboop issues the
 repository token only for the registered run and attempt, an observer configured
 to publish its GitHub release, and the matching successful managed release.
 The annotated tag must still point to the commit being released.

@@ -15,7 +15,7 @@ import { Automation } from '@/automation/service.ts';
 import { isLockfile } from '@/domain/catalog.ts';
 import { compactEdit, digestText } from '@/domain/compact-edit.ts';
 import type { ArtifactUpload } from '@/domain/edit-splice.ts';
-import { statesThatCanRegisterAWorkflowRun } from '@/domain/execution-state-groups.ts';
+import { statesThatCanRegisterAWorkflowRun, stoppedStates } from '@/domain/execution-state-groups.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { parseIdentity } from '@/domain/package-identity.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
@@ -237,10 +237,13 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					const safeCorrection = canReconcileChangelog(execution);
 					const resumesFailed = execution.state === 'failed' && !execution.cancelledBy && safeCorrection
 						&& identity.runAttempt > (execution.runAttempt ?? 1);
+					const resumesObserved = execution.trigger.kind === 'observed' && stoppedStates.includes(execution.state)
+						&& !execution.cancelledBy && !execution.releaseCancelledBy
+						&& identity.runAttempt > (execution.runAttempt ?? 1);
 					if (
 						execution.repositoryId !== identity.repositoryId
 						|| execution.repository !== identity.repository
-						|| (!resumesFailed && !statesThatCanRegisterAWorkflowRun.includes(execution.state))
+						|| (!resumesFailed && !resumesObserved && !statesThatCanRegisterAWorkflowRun.includes(execution.state))
 					) {
 						return yield* precondition('Execution cannot register this run');
 					}
@@ -328,10 +331,14 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 						);
 					}
 					const source = confirmCapacityRetry(repair ?? bound, identity.runAttempt);
+					// The earlier attempt's failures say nothing about this one.
+					const publications = resumesObserved
+						? source.publications.filter(publication => publication.outcome === 'succeeded')
+						: source.publications;
 					const draft = repair ? yield* releases.draft(source) : source.draftRelease;
 					const checkout = workflow.refs?.distribution ? yield* refs.completedRelease(source) : undefined;
 					const next: Execution = inState({
-						...settleRun({ ...source, draftRelease: draft }, classifyRun(run)),
+						...settleRun({ ...source, publications, draftRelease: draft }, classifyRun(run)),
 						resolvedInputs,
 						checkoutSha: checkout && checkout.sourceSha !== source.sourceSha ? checkout.sourceSha : undefined,
 

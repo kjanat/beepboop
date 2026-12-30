@@ -257,7 +257,10 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						run.status === 'completed' ? yield* runJobs(gateway, execution.repository, run, token) : [],
 					);
 					if (result.observation.completed) {
-						const probed = yield* recheck.probe(execution, result.observation.kind === 'succeeded');
+						const tag = execution.trigger.kind !== 'observed'
+							? undefined
+							: execution.recoveryTag ?? (execution.refNamespace === 'tags' ? run.head_branch : undefined);
+						const probed = yield* recheck.probe(execution, result.observation.kind === 'succeeded', tag ?? undefined);
 						const limited = probed.publications.flatMap(publication =>
 							publication.outcome === 'rate-limited' ? [Date.parse(publication.retryAfter)] : []
 						);

@@ -22,7 +22,7 @@ export const tagObserver = {
 
 export async function beginTagRun(
 	world: World,
-	bindings: Record<string, typeof tagObserver & { needs?: string[] }>,
+	bindings: Record<string, object>,
 	file = 'release.yml',
 ) {
 	const repository = widget(world.github, { version: '1.2.0' });

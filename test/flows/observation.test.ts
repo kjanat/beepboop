@@ -860,6 +860,79 @@ test.each([
 	expect(again.body).toMatchObject({ problem: { code: 'conflict', kind: 'stale-revision' } });
 });
 
+const releaseObserver = { ...tagObserver, publications: ['pkg:npm/widget', 'pkg:github/octo/widget'] };
+const tagRunEnd = { id: 9001, event: 'push', branch: 'v1.2.0' };
+
+function releaseTagFiles(repository: Repository) {
+	repository.releases.push({
+		id: 42,
+		tag: 'v1.2.0',
+		target: world.github.head(repository),
+		draft: false,
+		prerelease: false,
+		authorId: 1,
+		body: '',
+		assets: ['widget.zip'],
+	});
+}
+
+test('a registered tag run succeeds when its package and GitHub release exist', async () => {
+	const run = await beginTagRun(world, { 'observe-release': releaseObserver });
+	expect((await run.begin()).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	releaseTagFiles(run.repository);
+	const [ended] = await complete(run.repository, { ...tagRunEnd, conclusion: 'success', attempt: 1 });
+	expect(ended?.state).toBe('succeeded');
+	expect(ended?.publications.map(publication => publication.outcome)).toEqual(['succeeded', 'succeeded']);
+});
+
+test('a registered tag run without its GitHub release fails', async () => {
+	const run = await beginTagRun(world, { 'observe-release': releaseObserver });
+	expect((await run.begin()).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	const [ended] = await complete(run.repository, { ...tagRunEnd, conclusion: 'success', attempt: 1 });
+	expect(ended?.state).toBe('failed');
+});
+
+test('a tag run that failed can register again when GitHub re-runs it', async () => {
+	const run = await beginTagRun(world, { 'observe-release': releaseObserver });
+	expect((await run.begin()).status).toBe(200);
+	const [failed] = await complete(run.repository, { ...tagRunEnd, conclusion: 'failure', attempt: 1 });
+	expect(failed?.state).toBe('failed');
+	expect((await run.begin()).status).toBe(422);
+
+	const rerun = defined(run.repository.runs.find(entry => entry.id === tagRunEnd.id));
+	Object.assign(rerun, { status: 'in_progress', conclusion: null, attempt: 2 });
+	expect((await run.begin(undefined, undefined, 2)).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	releaseTagFiles(run.repository);
+	const [ended] = await complete(run.repository, { ...tagRunEnd, conclusion: 'success', attempt: 2 });
+	expect(ended?.state).toBe('succeeded');
+});
+
+test('a workflow that waits for jobs of a registered tag run starts when those jobs pass', async () => {
+	const run = await beginTagRun(world, {
+		'observe-release': releaseObserver,
+		mirror: {
+			file: 'publish.yml',
+			needs: ['observe-release'],
+			needsJobs: { 'observe-release': ['publish'] },
+			publications: [],
+		},
+	});
+	expect((await run.begin()).status).toBe(200);
+	const tagRun = defined(run.repository.runs.find(entry => entry.id === tagRunEnd.id));
+	const mirrors = async () => (await run.executions()).filter(execution => execution.operation === 'mirror');
+	tagRun.jobs = [{ name: 'publish', status: 'in_progress', conclusion: null }];
+	await world.workflowRun(run.repository, tagRun, null, 'push', 'in_progress');
+	await world.wait(2_000);
+	expect(await mirrors()).toEqual([]);
+
+	tagRun.jobs = [{ name: 'publish', status: 'completed', conclusion: 'success' }];
+	await world.wait(30_000);
+	expect(await mirrors()).toMatchObject([{ version: '1.2.0', sourceSha: tagRun.headSha }]);
+});
+
 test('a workflow with no matching file and ref cannot register without an operation', async () => {
 	const run = await beginTagRun(world, {
 		mirror: { ...tagObserver, file: 'ci.yml' },
