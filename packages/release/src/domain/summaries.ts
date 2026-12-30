@@ -13,6 +13,7 @@ import {
 } from '@/domain/execution-state-groups.ts';
 import type { Inventory, RepositoryRecord } from '@/domain/inventory.ts';
 import { matchesPackage, matchesPublication, packageId, selectorKey } from '@/domain/package-identity.ts';
+import { stoppedByGates } from '@/domain/release-gates.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import { semVer } from '@/domain/version.ts';
@@ -54,7 +55,8 @@ export function executionStateLabel(run: Execution, historical = false): string 
 	const { github, state } = run;
 	if (state === 'awaiting-approval') {
 		if (historical) return 'superseded';
-		return publishesAutomatically(run) ? 'waiting for checks' : 'waiting for you to publish';
+		if (!publishesAutomatically(run)) return 'waiting for you to publish';
+		return stoppedByGates(run) ? 'cannot publish yet' : 'waiting for checks';
 	}
 	if (github && github.kind !== 'succeeded' && statesShowingTheGitHubRunLabel.includes(state)) {
 		return githubRunLabel(github);
@@ -292,7 +294,7 @@ export function publishedDuringApproval(candidate: Execution, runs: readonly Exe
 }
 
 function needsApproval(run: Execution) {
-	return run.state === 'awaiting-approval' && !publishesAutomatically(run);
+	return run.state === 'awaiting-approval' && (!publishesAutomatically(run) || stoppedByGates(run));
 }
 
 export function releaseAttention(

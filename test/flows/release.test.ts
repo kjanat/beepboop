@@ -2359,6 +2359,18 @@ describe('what needs my attention', () => {
 			expect(overview(overviewData(runs))).toMatchObject({ attention: 1, active: 1 });
 		});
 
+		test('an automatic release with a failed check needs you', () => {
+			const run: Execution = {
+				...unapproved(),
+				approvedBy: 'start',
+				reason: 'checks failed: test',
+				gateFindings: [{ kind: 'checks-failed', checks: ['test'] }],
+			};
+			expect(overview(overviewData([run]))).toMatchObject({ attention: 1, active: 0, waiting: [{ id: run.id }] });
+			expect(executionStateLabel(run)).toBe('cannot publish yet');
+			expect(releaseStatus(summary(run))).toMatchObject({ tone: 'warn', label: 'checks failed: test' });
+		});
+
 		test('while checks run, the page explains that it will start by itself', () => {
 			const run: Execution = {
 				...unapproved(),
