@@ -51,26 +51,34 @@ publish() {
 	gh release create "${flags[@]}" "$@" -- "${tag}" "${assets[@]}"
 }
 
-if [[ -n ${RELEASE_CHANGELOG:-} ]]; then
-	[[ -z ${RELEASE_NOTES_FILE:-} ]] || fail 'Set changelog or notes-file, not both.'
-	[[ -f ${RELEASE_CHANGELOG} ]] || fail "Changelog does not exist: ${RELEASE_CHANGELOG}"
-	notes=$(TAG="${tag}" awk '
-    BEGIN { heading = "## [" ENVIRON["TAG"] "]" }
+# The section under `## [NAME]`. GitHub shows each line break of release notes, so a wrapped
+# paragraph or list item becomes one line.
+changelog_section() {
+	NAME=$1 awk '
+    function finish() {
+      if (started) print text
+      started = joins = 0
+    }
+    function verbatim(line) {
+      finish()
+      print line
+    }
+    BEGIN { heading = "## [" ENVIRON["NAME"] "]" }
     { sub(/\r$/, "") }
-    match($0, /^ ? ? ?(```+|~~~+)/) {
+    match($0, /^[ \t]*(```+|~~~+)/) {
       delimiter = substr($0, 1, RLENGTH)
       remainder = substr($0, RLENGTH + 1)
-      sub(/^ +/, "", delimiter)
+      sub(/^[ \t]+/, "", delimiter)
       if (fence == "") {
         fence = delimiter
       } else if (index(delimiter, fence) == 1 && remainder ~ /^[[:space:]]*$/) {
         fence = ""
       }
-      if (found) print
+      if (found) verbatim($0)
       next
     }
     fence != "" {
-      if (found) print
+      if (found) verbatim($0)
       next
     }
     /^##[[:space:]]/ {
@@ -78,8 +86,43 @@ if [[ -n ${RELEASE_CHANGELOG:-} ]]; then
       if ($0 == heading || index($0, heading " ") == 1) found = 1
       next
     }
-    found { print }
-  ' <"${RELEASE_CHANGELOG}")
+    !found { next }
+    /^[[:space:]]*$/ {
+      verbatim($0)
+      blank = 1
+      next
+    }
+    {
+      is_code = (blank || is_code) && /^(\t|    )/
+      blank = 0
+    }
+    is_code || /^[ \t]*(#+[ \t]|>|\||(---+|===+)[ \t]*$|\[[^]]+\]:|<[\/!]?[A-Za-z][A-Za-z0-9-]*[ \/>])/ {
+      verbatim($0)
+      next
+    }
+    joins && !/^[ \t]*([-*+]|[0-9]+[.)])[ \t]/ {
+      sub(/^[ \t]+/, "")
+      text = text " " $0
+      joins = !/(  |\\)$/
+      next
+    }
+    {
+      finish()
+      text = $0
+      started = 1
+      joins = !/(  |\\)$/
+    }
+    END { finish() }
+  ' <"${RELEASE_CHANGELOG}"
+}
+
+if [[ -n ${RELEASE_CHANGELOG:-} ]]; then
+	[[ -z ${RELEASE_NOTES_FILE:-} ]] || fail 'Set changelog or notes-file, not both.'
+	[[ -f ${RELEASE_CHANGELOG} ]] || fail "Changelog does not exist: ${RELEASE_CHANGELOG}"
+	notes=$(changelog_section "${tag}")
+	if [[ ! ${notes} =~ [^[:space:]] && ${tag} =~ (^|[^0-9.])([0-9]+\.[0-9]+\.[0-9]+([-+].*)?)$ ]]; then
+		notes=$(changelog_section "${BASH_REMATCH[2]}")
+	fi
 	[[ ${notes} =~ [^[:space:]] ]] || fail "Changelog has no notes for ${tag}."
 	publish --notes-file - <<<"${notes}"
 elif [[ -n ${RELEASE_NOTES_FILE:-} ]]; then

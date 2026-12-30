@@ -82,6 +82,89 @@ Earlier change.`;
 	expectCreated(env, tag, ...notesFromStdin, tag, ...assets, notes);
 });
 
+test.each([
+	['tool-v1.2.3', '1.2.3'],
+	['v1.2.3', '1.2.3'],
+	['tool@1.2.3', '1.2.3'],
+	['tool-v1.2.3-preview.1', '1.2.3-preview.1'],
+])('publishes the changelog section of the version in %s', (GITHUB_REF_NAME, version) => {
+	writeFileSync(
+		join(directory, 'CHANGELOG.md'),
+		`\
+## [11.2.3] - 2026-12-30
+Another version.
+## [${version}] - 2026-12-29
+Change for this release.
+## [1.2.2] - 2026-12-28
+Earlier change.`,
+	);
+	const env = { GITHUB_REF_NAME, RELEASE_CHANGELOG: 'CHANGELOG.md' };
+	expectCreated(env, GITHUB_REF_NAME, ...notesFromStdin, GITHUB_REF_NAME, 'Change for this release.');
+});
+
+test('prefers the changelog section of the tag to that of its version', () => {
+	writeFileSync(
+		join(directory, 'CHANGELOG.md'),
+		`\
+## [1.2.3]
+Another package.
+## [tool-v1.2.3]
+Change for this release.`,
+	);
+	const env = { GITHUB_REF_NAME: 'tool-v1.2.3', RELEASE_CHANGELOG: 'CHANGELOG.md' };
+	expectCreated(env, 'tool-v1.2.3', ...notesFromStdin, 'tool-v1.2.3', 'Change for this release.');
+});
+
+test('joins the lines of wrapped changelog notes and leaves other blocks alone', () => {
+	writeFileSync(
+		join(directory, 'CHANGELOG.md'),
+		`\
+## [v1.2.3]
+A paragraph over
+two lines.
+
+- An item over
+  two lines.
+  - A nested item over
+    two lines.
+    \`\`\`sh
+    first
+    second
+    \`\`\`
+- A line that ends with a break\\
+  before this one.
+
+| Name | Value |
+| ---- | ----- |
+
+    first
+    second`,
+	);
+	expectCreated(
+		{ RELEASE_CHANGELOG: 'CHANGELOG.md' },
+		tag,
+		...notesFromStdin,
+		tag,
+		`\
+A paragraph over two lines.
+
+- An item over two lines.
+  - A nested item over two lines.
+    \`\`\`sh
+    first
+    second
+    \`\`\`
+- A line that ends with a break\\
+  before this one.
+
+| Name | Value |
+| ---- | ----- |
+
+    first
+    second`,
+	);
+});
+
 test('can publish a prerelease with its own title and notes', () => {
 	const notes = 'WASI Preview 1 guest.';
 	writeFileSync(join(directory, 'release notes.md'), notes + '\n');

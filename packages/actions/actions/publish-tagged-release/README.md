@@ -33,8 +33,11 @@ steps:
       prerelease: ${{ contains(github.ref_name, '-pre') }}
 ```
 
-When you set `changelog`, the action uses the exact `## [<tag>]` section
-and fails if it is absent or empty. Alternatively, set `notes-file` to a file
+When you set `changelog`, the action uses the `## [<tag>]` section. Without one
+it uses the section of the version in the tag, such as `## [1.2.3]` for the tag
+`tool-v1.2.3`. It fails if both are absent or empty. GitHub shows every line break
+of release notes, so the action joins the lines of a wrapped paragraph or list item.
+Alternatively, set `notes-file` to a file
 your job generates or omit both inputs to use GitHub's generated notes.
 The title defaults to the tag. Set `title` to override it.
 GitHub decides which stable release to mark Latest unless you set `latest`.
@@ -61,15 +64,15 @@ release that belongs to a tracked Beepboop execution.
 All inputs are optional. With no inputs, the action publishes the tag with
 GitHub-generated release notes and no uploaded assets.
 
-| Input             | Purpose                                                                  |
-| ----------------- | ------------------------------------------------------------------------ |
-| `changelog`       | Path to a Keep a Changelog file with an entry for the exact tag.         |
-| `notes-file`      | Path to a release notes file. Use without `changelog`.                   |
-| `asset-directory` | Directory of files to attach. Asset paths cannot contain `#`.            |
-| `title`           | Release title. Defaults to the tag name.                                 |
-| `draft`           | Set to `true` to leave the release unpublished. Defaults to `false`.     |
-| `prerelease`      | Mark a prerelease. Defaults to `false`.                                  |
-| `latest`          | Use `auto` (default), `true` or `false`. A prerelease cannot use `true`. |
-| `service`         | Beepboop service origin. Defaults to `https://beepboop.kjanat.dev`.      |
+| Input             | Purpose                                                                   |
+| ----------------- | ------------------------------------------------------------------------- |
+| `changelog`       | Path to a Keep a Changelog file with an entry for the tag or its version. |
+| `notes-file`      | Path to a release notes file. Use without `changelog`.                    |
+| `asset-directory` | Directory of files to attach. Asset paths cannot contain `#`.             |
+| `title`           | Release title. Defaults to the tag name.                                  |
+| `draft`           | Set to `true` to leave the release unpublished. Defaults to `false`.      |
+| `prerelease`      | Mark a prerelease. Defaults to `false`.                                   |
+| `latest`          | Use `auto` (default), `true` or `false`. A prerelease cannot use `true`.  |
+| `service`         | Beepboop service origin. Defaults to `https://beepboop.kjanat.dev`.       |
 
 The action declares no step outputs.
