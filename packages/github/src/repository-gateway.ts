@@ -8,7 +8,7 @@ import type { ArtifactRef } from '@/domain/edit-splice.ts';
 import type { GitHubActionsSettings } from '@/domain/github-actions-settings.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { PublicRepositoryJsonFile } from '@/domain/preset.ts';
-import { DomainError, upstream } from '@/domain/problems/domain-error.ts';
+import { DomainError, precondition, upstream } from '@/domain/problems/domain-error.ts';
 import type { RefState } from '@/domain/refs.ts';
 import type { InstallationState } from '@/domain/repository.ts';
 import { compareVersions } from '@/domain/semver.ts';
@@ -22,6 +22,8 @@ import { readFile, readPublicJsonFile, revisionFiles, snapshotSource } from '@/g
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { ensureIssue, mergeCommit } from '@/github/issues.ts';
 import { packFailure } from '@/github/pack-failure.ts';
+import type { RefUpdate } from '@/github/push-refs.ts';
+import { pushRefs } from '@/github/push-refs.ts';
 import { copyReleaseAsset } from '@/github/releases.ts';
 import { contains, defaultRevision, repositoryId } from '@/github/repositories.ts';
 import type { GitHubWorkflowRun, GitObject } from '@/github/resources.ts';
@@ -40,8 +42,6 @@ import {
 	restRepository,
 	scanBlob,
 } from '@/github/transport.ts';
-import type { RefUpdate } from '@/github/update-refs.ts';
-import { updateRefs } from '@/github/update-refs.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
 import { workflowRun } from '@/github/workflow-runs.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
@@ -232,10 +232,24 @@ export class RepositoryGateway {
 			Effect.flatMap(token => verifyTag(this, name, token, oid, tag, commit, signed)),
 		);
 	}
-	updateRefs(name: string, id: number, updates: readonly RefUpdate[]): Effect.Effect<void, DomainError> {
+	pushRefs(name: string, id: number, updates: readonly RefUpdate[]): Effect.Effect<void, DomainError> {
 		if (!updates.length) return Effect.void;
+		const { transport: fetchImpl } = this;
 		return this.token(name, id, { contents: 'write', workflows: 'write' }).pipe(
-			Effect.flatMap(token => updateRefs(this, name, id, token, updates)),
+			Effect.tap(token =>
+				readEndpoint(this, repositorySchema, token, 'GET /repos/{owner}/{repo}', restRepository(name)).pipe(
+					Effect.filterOrFail(
+						repository => repository.id === id,
+						() => precondition(`Repository identity changed for ${name}`),
+					),
+				)
+			),
+			Effect.flatMap(token =>
+				Effect.tryPromise({
+					try: signal => pushRefs({ url: `https://github.com/${name}.git`, token, updates, signal, fetchImpl }),
+					catch: error => packFailure(error, token, 'Git push'),
+				})
+			),
 		);
 	}
 	tagRefs(name: string, id: number): Effect.Effect<RefState[], DomainError> {

@@ -5,10 +5,10 @@ import type { RefChange, RefPlan } from '@/domain/refs.ts';
 import { plannedTagOid, tagObjectId, tagPayload } from '@/domain/refs.ts';
 import { compareCommits } from '@/github/commit-resources.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
+import type { RefUpdate } from '@/github/push-refs.ts';
 import type { Signer } from '@/github/signing.ts';
 import { TagSigner } from '@/github/signing.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
-import type { RefUpdate } from '@/github/update-refs.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
 const signingKey = Effect.fnUntraced(function*(signer: Signer) {
@@ -130,7 +130,6 @@ export class TagSigning extends Context.Service<TagSigning, {
 							ref: `refs/heads/${distribution.branch}`,
 							expected: distribution.expected,
 							oid: distribution.ancestryCommit,
-							force: false,
 						}
 						: branch;
 					const inspect = Effect.fnUntraced(function*() {
@@ -154,7 +153,7 @@ export class TagSigning extends Context.Service<TagSigning, {
 								}
 								if (change.expected !== oid) landed.push(ref);
 							} else if ((current?.oid ?? null) === change.expected && oid !== change.expected) {
-								updates.push({ ref, expected: change.expected, oid, force: change.expected !== null });
+								updates.push({ ref, expected: change.expected, oid });
 							} else {
 								return yield* precondition(
 									`${ref} differs from the frozen plan (found ${current?.oid ?? 'absent'}, expected ${
@@ -200,7 +199,7 @@ export class TagSigning extends Context.Service<TagSigning, {
 					for (const { change, oid } of targets) {
 						if (change.annotated && oid !== change.expected) yield* prepare(repository, repositoryId, change);
 					}
-					const result = yield* Effect.result(gateway.updateRefs(repository, repositoryId, updates));
+					const result = yield* Effect.result(gateway.pushRefs(repository, repositoryId, updates));
 					const observed = yield* Effect.result(inspect());
 					if (observed._tag === 'Failure') {
 						if (result._tag === 'Failure') {

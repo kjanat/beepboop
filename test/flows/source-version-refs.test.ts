@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { runAction } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
-import { ownerId } from '@root/test/support/github.ts';
+import { FakeGitHub, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { npmManifest, passChecks, publishWorkflow } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -133,14 +133,14 @@ New.
 		}, 'Unrelated advance');
 	}
 	let tags = 0, refs = 0, wrongOid = false;
+	world.network.serve('github.com', request => {
+		if (FakeGitHub.pushes(request)) refs++;
+		return world.github.git(request);
+	});
 	world.network.serve('api.github.com', async request => {
 		const path = new URL(request.url).pathname;
 		const isTag = request.method === 'POST' && path.endsWith('/git/tags');
 		if (isTag) tags++;
-		if (
-			request.method === 'POST' && path.endsWith('/graphql')
-			&& (await request.clone().json() as { operationName: string }).operationName === 'UpdateRefs'
-		) refs++;
 		const response = await world.github.handle(request);
 		if (isTag && wrongOid && response.ok) {
 			const value = await response.json() as { sha: string };

@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { FakeGitHub } from '@root/test/support/github.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -65,51 +66,35 @@ test('preparing an annotated object checks its bytes and signature without publi
 	await expect(verify('v1', commit, true)).rejects.toThrow(/did not verify/);
 });
 
-test('a single conditional mutation creates companion refs, moves an alias and advances ancestry together', async () => {
+test('one push publishes a version tag, its alias and a branch together, or nothing at all', async () => {
 	const repository = widget(world.github, { configured: false });
 	const gateway = new RepositoryGateway(world.env, Number(world.env.OWNER_ID));
 	const old = world.github.head(repository);
 	const oid = world.github.push(repository, { 'README.md': 'release' }, 'Release').sha;
+	const tagObject = 'a'.repeat(40);
+	repository.tagObjects.set(tagObject, { name: 'v1.2.3', commit: oid, verified: true });
 	repository.refs.set('heads/ancestry', old);
 	repository.refs.set('tags/v1', old);
-	const updates = [
-		{ ref: 'refs/tags/v1.2.3', expected: null, oid, force: false },
-		{ ref: 'refs/tags/go/v1.2.3', expected: null, oid, force: false },
-		{ ref: 'refs/tags/v1', expected: old, oid, force: true },
-		{ ref: 'refs/heads/ancestry', expected: old, oid, force: false },
-	];
-	const publish = () => Effect.runPromise(gateway.updateRefs(repository.name, repository.id, updates));
+	const publish = () =>
+		Effect.runPromise(gateway.pushRefs(repository.name, repository.id, [
+			{ ref: 'refs/tags/v1.2.3', expected: null, oid: tagObject },
+			{ ref: 'refs/tags/v1', expected: old, oid },
+			{ ref: 'refs/heads/ancestry', expected: old, oid },
+		]));
 	repository.refs.set('heads/ancestry', oid);
 	const stale = new Map(repository.refs);
-	await expect(publish()).rejects.toThrow(/changed concurrently/);
+	await expect(publish()).rejects.toThrow(/stale ref/);
 	expect(repository.refs).toEqual(stale);
 	repository.refs.set('heads/ancestry', old);
 	repository.protectedBranches.add('ancestry');
 	const protectedRefs = new Map(repository.refs);
-	await expect(publish()).rejects.toThrow(/Protected branch/);
+	await expect(publish()).rejects.toThrow(/protected branch/);
 	expect(repository.refs).toEqual(protectedRefs);
 	repository.protectedBranches.delete('ancestry');
-	const mutations: unknown[] = [];
-	world.network.serve('api.github.com', async request => {
-		if (new URL(request.url).pathname === '/graphql') mutations.push(await request.clone().json());
-		return world.github.handle(request);
-	});
 	await publish();
-	expect(mutations).toEqual([expect.objectContaining({
-		operationName: 'UpdateRefs',
-		variables: {
-			input: {
-				repositoryId: `R_${repository.id}`,
-				refUpdates: updates.map(update => ({
-					name: update.ref,
-					beforeOid: update.expected ?? '0'.repeat(40),
-					afterOid: oid,
-					force: update.force,
-				})),
-			},
-		},
-	})]);
-	for (const { ref } of updates) expect(repository.refs.get(ref.slice(5))).toBe(oid);
+	expect(repository.refs.get('tags/v1.2.3')).toBe(tagObject);
+	expect(repository.refs.get('tags/v1')).toBe(oid);
+	expect(repository.refs.get('heads/ancestry')).toBe(oid);
 	expect(world.github.tokenPermissions).toContainEqual({ contents: 'write', workflows: 'write' });
 });
 
@@ -139,7 +124,7 @@ test('Actions publication freezes a signed distribution and its series, and reje
 	const first = await prepare(null);
 	if (!first) throw new Error('Expected distribution');
 	const { oid } = first.branch;
-	expect(first.branch).toEqual({ ref: 'refs/heads/actions', expected: null, oid, force: false });
+	expect(first.branch).toEqual({ ref: 'refs/heads/actions', expected: null, oid });
 	expect(first.plan.changes.map(change => change.name)).toEqual(['v1.0.0', 'v1', 'v1.0']);
 	expect(first.plan.changes[0]?.signed).toBe(true);
 	expect(repository.commits.get(oid)).toMatchObject({ parents: [source], verified: true });
@@ -152,15 +137,13 @@ test('Actions publication freezes a signed distribution and its series, and reje
 	const publish = () => Effect.runPromise(writer.publish(repository.id, frozen, first.branch));
 	repository.protectedBranches.add('actions');
 	const before = new Map(repository.refs);
-	await expect(publish()).rejects.toThrow(/Protected branch/);
+	await expect(publish()).rejects.toThrow(/protected branch/);
 	expect(repository.refs).toEqual(before);
 	repository.protectedBranches.delete('actions');
 	let writes = 0;
-	world.network.serve('api.github.com', async request => {
-		const mutation = new URL(request.url).pathname === '/graphql'
-			&& (await request.clone().json() as { operationName: string }).operationName === 'UpdateRefs';
-		const response = await world.github.handle(request);
-		if (!mutation) return response;
+	world.network.serve('github.com', async request => {
+		const response = await world.github.git(request);
+		if (!FakeGitHub.pushes(request)) return response;
 		writes++;
 		return new Response('Lost response', { status: 504 });
 	});

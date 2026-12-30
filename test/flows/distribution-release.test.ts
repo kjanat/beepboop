@@ -2,7 +2,7 @@ import { afterEach, expect, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
 import type { Repository } from '@root/test/support/github.ts';
-import { botId, filesAt, ownerId } from '@root/test/support/github.ts';
+import { botId, FakeGitHub, filesAt, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { npmManifest, passChecks, publishWorkflow, runWorkflow } from '@root/test/support/repositories.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
@@ -396,7 +396,7 @@ test('a rejected ancestry update keeps every tag absent and retry reuses the sig
 	const { coordinator, releaseExecution: { execution: { id }, identity }, repository, source, signer } =
 		await fixture();
 	repository.protectedBranches.add('master');
-	await expect(coordinator.refs(id, identity, files)).rejects.toThrow('Protected branch');
+	await expect(coordinator.refs(id, identity, files)).rejects.toThrow('refs/heads/master refused (protected branch');
 	expect(world.github.head(repository)).toBe(source);
 	expect(repository.refs.has('tags/v1.2.3')).toBe(false);
 	const frozen = defined((await coordinator.execution(id))?.refPlan);
@@ -457,7 +457,7 @@ test('a frozen distribution rechecks immutable releases before retrying a pendin
 	const { coordinator, releaseExecution: { execution: { id }, identity }, repository, source, settings, signer } =
 		await fixture();
 	repository.protectedBranches.add('master');
-	await expect(coordinator.refs(id, identity, files)).rejects.toThrow('Protected branch');
+	await expect(coordinator.refs(id, identity, files)).rejects.toThrow('refs/heads/master refused (protected branch');
 	const frozen = defined((await coordinator.execution(id))?.refPlan);
 	repository.protectedBranches.delete('master');
 	settings.enabled = false;
@@ -671,14 +671,12 @@ test('aliases inherit the completed release distribution without changing source
 	const legacy = { ...defined(await coordinator.execution(aliases.execution.id)), refPlan: legacyPlan };
 	await storage.put(`execution:${aliases.execution.id}`, legacy);
 	let writes = 0;
-	world.network.serve('api.github.com', async request => {
-		const path = new URL(request.url).pathname;
-		if (
-			request.method === 'POST'
-			&& (path.endsWith('/git/tags')
-				|| (path.endsWith('/graphql')
-					&& (await request.clone().json() as { operationName: string }).operationName === 'UpdateRefs'))
-		) writes++;
+	world.network.serve('github.com', request => {
+		if (FakeGitHub.pushes(request)) writes++;
+		return world.github.git(request);
+	});
+	world.network.serve('api.github.com', request => {
+		if (request.method === 'POST' && new URL(request.url).pathname.endsWith('/git/tags')) writes++;
 		return world.github.handle(request);
 	});
 	const api = bearer(world, token);
