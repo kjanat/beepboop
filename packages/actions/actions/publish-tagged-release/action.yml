@@ -71,6 +71,17 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Setup Bun
+      if: inputs.changelog != '' && env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/packages/actions/actions/deps/bun
+    - name: Read changelog notes
+      id: changelog
+      if: inputs.changelog != ''
+      shell: bash
+      env:
+        RELEASE_CHANGELOG: ${{ inputs.changelog }}
+        RELEASE_NOTES_FILE: ${{ inputs.notes-file }}
+      run: bun "${GITHUB_ACTION_PATH}/../runtime/changelog-notes.ts"
     - name: Get Beepboop token
       id: token
       uses: $/packages/actions/actions/token
@@ -84,8 +95,7 @@ runs:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         GH_REPO: ${{ github.repository }}
         GH_PROMPT_DISABLED: "1"
-        RELEASE_CHANGELOG: ${{ inputs.changelog }}
-        RELEASE_NOTES_FILE: ${{ inputs.notes-file }}
+        RELEASE_NOTES_FILE: ${{ steps.changelog.outputs.file || inputs.notes-file }}
         RELEASE_ASSET_DIRECTORY: ${{ inputs.asset-directory }}
         RELEASE_TITLE: ${{ inputs.title }}
         RELEASE_DRAFT: ${{ inputs.draft }}
