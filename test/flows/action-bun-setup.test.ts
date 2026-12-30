@@ -27,7 +27,7 @@ function action(path: string): Action {
 }
 
 const runsBun = (step: Step) => /^bun\s/m.test(step.run ?? '');
-const actionsThatRunBun = [...new Bun.Glob('*/action.yml').scanSync(actionsDirectory)]
+const actionsThatRunBun = [...new Bun.Glob('*/action.{yml,yaml}').scanSync(actionsDirectory)]
 	.filter(path => action(path).runs.steps.some(runsBun));
 
 test.each(actionsThatRunBun)('%s sets up Bun before it runs Bun', path => {
