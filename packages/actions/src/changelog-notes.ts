@@ -14,7 +14,7 @@ import { re2 } from '@/kernel/text/re2.ts';
 
 const markdown = remark().use(remarkGfm).freeze();
 const versionInTag = re2(/(?:^|[^0-9.])([0-9]+\.[0-9]+\.[0-9]+(?:[-+].*)?)$/);
-const preformattedTag = re2(/^<(pre|textarea)\b/i);
+const preformattedTag = re2(/^<(pre|textarea)[\s>]/i);
 const alertMarker = re2(/^\[![A-Za-z]+\]$/);
 
 const offsets = ({ position }: Nodes) => ({ start: position?.start.offset ?? 0, end: position?.end.offset ?? 0 });
@@ -22,17 +22,18 @@ const offsets = ({ position }: Nodes) => ({ start: position?.start.offset ?? 0, 
 const descendants = (node: Nodes): Nodes[] =>
 	'children' in node ? node.children.flatMap(child => [child, ...descendants(child)]) : [];
 
-/** The parts of a paragraph whose line endings show on the page: line breaks and preformatted HTML. */
-function writtenLines(paragraph: Paragraph): { start: number; end: number }[] {
-	const nodes = descendants(paragraph);
+type Part = { start: number; end: number };
+
+/** The parts of the paragraphs whose line endings show on the page: line breaks and preformatted HTML. */
+function writtenLines(nodes: Nodes[], end: number): Part[] {
 	return nodes.flatMap((node, index) => {
 		if (node.type === 'break') return [offsets(node)];
 		const tag = node.type === 'html' ? preformattedTag.exec(node.value)?.[1]?.toLowerCase() : undefined;
 		if (tag === undefined) return [];
 		const closing = nodes.slice(index).find(other =>
-			other.type === 'html' && other.value.toLowerCase().startsWith(`</${tag}`)
+			other.type === 'html' && other.value.toLowerCase().replace(re2(/\s/g), '') === `</${tag}>`
 		);
-		return [{ start: offsets(node).start, end: offsets(closing ?? paragraph).end }];
+		return [{ start: offsets(node).start, end: closing ? offsets(closing).end : end }];
 	});
 }
 
@@ -42,9 +43,8 @@ function paragraphs(node: Nodes, quotes = 0): { paragraph: Paragraph; quotes: nu
 	return 'children' in node ? node.children.flatMap(child => paragraphs(child, inside)) : [];
 }
 
-function onOneLine(source: string, paragraph: Paragraph, quotes: number): string {
+function onOneLine(source: string, paragraph: Paragraph, quotes: number, written: Part[]): string {
 	const { start, end } = offsets(paragraph);
-	const written = writtenLines(paragraph);
 	const lineEnding = re2(new RegExp(`[ \\t]*\\n(?:[ \\t]*>){0,${quotes}}[ \\t]*`, 'g'));
 	return source.slice(start, end).replace(lineEnding, (ending: string, offset: number, text: string) => {
 		const newline = start + offset + ending.indexOf('\n');
@@ -60,11 +60,15 @@ function section(source: string, name: string): string {
 	const heading = headings[index];
 	if (!heading) return '';
 	const end = headings[index + 1]?.start ?? source.length;
+	const inSection = paragraphs(tree).filter(({ paragraph }) => {
+		const { start } = offsets(paragraph);
+		return start >= heading.end && start < end;
+	});
+	const written = writtenLines(inSection.flatMap(({ paragraph }) => descendants(paragraph)), end);
 	let notes = '', copied = heading.end;
-	for (const { paragraph, quotes } of paragraphs(tree)) {
+	for (const { paragraph, quotes } of inSection) {
 		const { start, end: next } = offsets(paragraph);
-		if (start < heading.end || start >= end) continue;
-		notes += source.slice(copied, start) + onOneLine(source, paragraph, quotes);
+		notes += source.slice(copied, start) + onOneLine(source, paragraph, quotes, written);
 		copied = next;
 	}
 	return (notes + source.slice(copied, end)).replace(re2(/^[ \t]*\n/), '').trimEnd();

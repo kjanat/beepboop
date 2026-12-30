@@ -145,6 +145,8 @@ test.each([
 	['a pre element in indented code', '### Example\n    <pre>\n    first'],
 	['a pre element after other text', '<b>Example:</b> <pre>\nfirst\nsecond</pre>'],
 	['a pre element in a paragraph without an end', 'Example: <pre>\nfirst\nsecond'],
+	['a pre element with a blank line after other text', 'Example: <pre>\nfirst\n\nsecond\nthird</pre>'],
+	['a pre element that contains a tag with a similar name', 'Example: <pre>\nfirst</prefix>\nsecond</pre>'],
 	['a textarea element after other text', 'Example: <textarea>\nfirst\nsecond</textarea>'],
 	['a textarea element', '<textarea>\n### Example\nfirst\nsecond\n</textarea>'],
 ])('publishes %s as written', (_name, notes) => {
