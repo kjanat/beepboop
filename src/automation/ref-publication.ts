@@ -500,6 +500,9 @@ export class RefPublication extends Context.Service<RefPublication, {
 				));
 			});
 
+			const publishedRefs = (execution: Execution) =>
+				execution.publications.some(p => p.id === `refs:${execution.operation}` && p.outcome === 'succeeded');
+
 			// Old Actions post a receipt after their Git step. It can contradict the plan, never supply missing evidence.
 			const confirmLanded = Effect.fnUntraced(function*(
 				execution: Execution,
@@ -526,10 +529,9 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const confirmed = isPrimary ? execution.confirmedTagOid : undefined;
 					const oid = yield* plannedTagOid(change, confirmed);
 					const current = refs.find(ref => ref.name === change.name);
-					if (
-						!oid || current?.oid !== oid || current.commit !== change.commit
-						|| change.annotated !== (oid !== change.commit)
-					) return yield* precondition(`Tag ${change.name} differs from the frozen plan or lacks a pinned object`);
+					if (!oid || current?.oid !== oid || current.commit !== change.commit) {
+						return yield* precondition(`Tag ${change.name} differs from the frozen plan or lacks a pinned object`);
+					}
 					if (change.annotated) {
 						yield* automation.gateway.verifyTag(
 							execution.repository,
@@ -552,10 +554,12 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const problem = yield* distributionProblem(execution, plan, refs);
 					if (problem) return yield* precondition(problem);
 				}
-				if (!execution.publications.some(p => p.id === `refs:${execution.operation}` && p.outcome === 'succeeded')) {
-					yield* recordPublished(execution, plan, primary?.oid);
+				// Pin the verified dependency for later release reconciliation, even with an old receipt.
+				const landed = !versionPhase && !plan.versionTag && versionTag ? { ...plan, versionTag } : plan;
+				if (landed !== plan || !publishedRefs(execution)) {
+					yield* recordPublished(execution, landed, primary?.oid);
 				}
-				return plan;
+				return landed;
 			});
 			const publishRefs = Effect.fnUntraced(function*(id: string, identity: RunIdentity, request: RefsRequest) {
 				const { execution, workflow } = yield* binder.bind(id, identity, {
@@ -679,7 +683,10 @@ export class RefPublication extends Context.Service<RefPublication, {
 				const legacyReplay = !execution.tagMoves && policy.phase === 'version' && !policy.distribution
 					&& frozen?.annotated && !frozen.signed && frozen.object === undefined
 					&& (frozen.expected === null || frozen.replaces);
-				if (request._tag === 'ConfirmRefs' || legacyReplay) {
+				// A legacy alias plan has no frozen version lease. Verify landed aliases only,
+				// including on subsequent retries after their dependency has been pinned.
+				const aliasReplay = policy.phase === 'aliases' && plan && (!plan.versionTag || publishedRefs(execution));
+				if (request._tag === 'ConfirmRefs' || legacyReplay || aliasReplay) {
 					if (files.length) return yield* precondition('No distribution files are configured');
 					if (
 						!plan || execution.tagMoves || plan.repository !== execution.repository

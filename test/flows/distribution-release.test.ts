@@ -666,17 +666,50 @@ test('aliases inherit the completed release distribution without changing source
 		['v1.2', plan.distribution.commit],
 	]);
 	expect((await coordinator.execution(aliases.execution.id))?.sourceSha).toBe(source);
-	const { versionTag: _versionTag, ...legacyPlan } = aliasPlan;
+	const { versionTag, ...legacyPlan } = aliasPlan;
 	const storage = world.coordinators.instance(String(repository.id)).storage;
-	await storage.put(`execution:${aliases.execution.id}`, {
-		...defined(await coordinator.execution(aliases.execution.id)),
-		refPlan: legacyPlan,
+	const legacy = { ...defined(await coordinator.execution(aliases.execution.id)), refPlan: legacyPlan };
+	await storage.put(`execution:${aliases.execution.id}`, legacy);
+	let writes = 0;
+	world.network.serve('api.github.com', async request => {
+		const path = new URL(request.url).pathname;
+		if (
+			request.method === 'POST'
+			&& (path.endsWith('/git/tags')
+				|| (path.endsWith('/graphql')
+					&& (await request.clone().json() as { operationName: string }).operationName === 'UpdateRefs'))
+		) writes++;
+		return world.github.handle(request);
 	});
-	const confirm = () => bearer(world, token)('/api/workflow/refs-complete', { executionId: aliases.execution.id });
-	expect((await confirm()).body).toEqual(legacyPlan);
+	const api = bearer(world, token);
+	const replay = () => api('/api/workflow/refs-plan', { executionId: aliases.execution.id });
+	const confirm = () => api('/api/workflow/refs-complete', { executionId: aliases.execution.id });
+	world.github.recordTag(repository, 'v1.2.3', 'd'.repeat(40), plan.distribution.commit, true);
+	expect((await replay()).status).toBe(422);
+	repository.refs.set('tags/v1.2.3', defined(versionTag).oid);
+	repository.refs.set('tags/v1.2', source);
+	expect((await replay()).status).toBe(422);
+	expect(repository.refs.get('tags/v1.2')).toBe(source);
 	repository.refs.delete('tags/v1.2');
+	expect((await replay()).status).toBe(422);
+	expect(repository.refs.has('tags/v1.2')).toBe(false);
+	expect((await coordinator.execution(aliases.execution.id))?.refPlan).toEqual(legacyPlan);
+	repository.refs.set('tags/v1.2', plan.distribution.commit);
+	const result = await replay();
+	expect(result.status, JSON.stringify(result.body)).toBe(200);
+	expect(result.body).toEqual(aliasPlan);
+	expect((await coordinator.execution(aliases.execution.id))?.refPlan).toEqual(aliasPlan);
+	await storage.put(`execution:${aliases.execution.id}`, { ...legacy, publications: [] });
+	expect((await confirm()).body).toEqual(aliasPlan);
+	expect((await coordinator.execution(aliases.execution.id))?.publications).toContainEqual(
+		expect.objectContaining({ id: 'refs:aliases', outcome: 'succeeded' }),
+	);
+	repository.refs.delete('tags/v1');
+	repository.refs.delete('tags/v1.2');
+	expect((await replay()).status).toBe(422);
 	expect((await confirm()).status).toBe(422);
 	expect(repository.refs.has('tags/v1.2')).toBe(false);
+	expect(writes).toBe(0);
 	const workflow = defined(aliases.execution.workflow);
 	const corrected = { ...releaseExecution.execution, sourceSha: plan.distribution.ancestryCommit, refPlan: plan };
 	const refs = { ...defined(workflow.refs), phase: 'version' as const };
