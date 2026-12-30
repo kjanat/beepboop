@@ -3,7 +3,7 @@ description: Publish a GitHub release for the workflow tag as the Beepboop App
 inputs:
   changelog:
     description: |-
-      Keep a Changelog file with a section for the tag
+      Keep a Changelog file with a section for the tag or its version
 
       Path string.
       Example on the action step:
