@@ -63,7 +63,10 @@ changelog_section() {
       finish()
       print line
     }
-    BEGIN { heading = "## [" ENVIRON["NAME"] "]" }
+    BEGIN {
+      heading = "## [" ENVIRON["NAME"] "]"
+      blank = 1
+    }
     { sub(/\r$/, "") }
     fence != "" {
       if (match($0, /^[ \t]*(```+|~~~+)/)) {
@@ -80,7 +83,7 @@ changelog_section() {
     /^[ \t]*$/ {
       if (found) verbatim($0)
       blank = 1
-      table = 0
+      if (!in_pre) as_written = 0
       next
     }
     /^##[ \t]/ {
@@ -105,11 +108,16 @@ changelog_section() {
     }
     !found { next }
     /^[ \t]*[-=*_|:][-=*_|: \t]*$/ {
-      if (/\|/) table = 1
+      if (/\|/) as_written = 1
       verbatim($0)
       next
     }
-    is_code || table || /^[ \t]*(#+[ \t]|>|\||\[[^]]+\]:|<[\/!]?[A-Za-z][A-Za-z0-9-]*[ \/>])/ {
+    /^[ \t]*(\[[^]]+\]:|<[\/!]?[A-Za-z][A-Za-z0-9-]*([ \/>]|$))/ {
+      as_written = 1
+      if (/<pre[ >]|<pre$/) in_pre = 1
+    }
+    in_pre && /<\/pre>/ { in_pre = 0 }
+    is_code || as_written || /^[ \t]*(#+[ \t]|>|\|)/ {
       verbatim($0)
       next
     }

@@ -170,9 +170,16 @@ test.each([
 	['a thematic break', 'First paragraph.\n***\nSecond paragraph.'],
 	['indented code right under the heading', '    first\n    second'],
 	['a fence inside indented code', 'Example:\n\n    ```\n\nMore text.'],
+	['a link title on its own line', '[guide]: https://example.org\n  "Guide title"\nRead the [guide].'],
+	['a pre element', '<pre>\nfirst\nsecond\n\nthird\nfourth\n</pre>'],
 ])('publishes %s as written', (_name, notes) => {
 	writeFileSync(join(directory, 'CHANGELOG.md'), `## [v1.2.3]\n${notes}\n## [v1.2.2]\nEarlier change.`);
 	expectCreated({ RELEASE_CHANGELOG: 'CHANGELOG.md' }, tag, ...notesFromStdin, tag, notes);
+});
+
+test('finds the section after indented code that starts the file', () => {
+	writeFileSync(join(directory, 'CHANGELOG.md'), '    ```\n    Literal text.\n\n## [v1.2.3]\nChange.');
+	expectCreated({ RELEASE_CHANGELOG: 'CHANGELOG.md' }, tag, ...notesFromStdin, tag, 'Change.');
 });
 
 test('can publish a prerelease with its own title and notes', () => {
