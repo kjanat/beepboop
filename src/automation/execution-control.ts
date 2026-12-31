@@ -652,9 +652,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						...execution,
 						sourceSha: stored.sourceSha,
 						changelogCorrection: stored.changelogCorrection,
-						...(restore.tagMoves.length
-							? { tagMoves: restore.tagMoves, earlierDestinations: restore.destinations }
-							: {}),
+						...(restore.tagMoves.length ? { tagMoves: restore.tagMoves } : {}),
+						...(restore.destinations.length ? { earlierDestinations: restore.destinations } : {}),
 						...(restore.refPlan ? { refPlan: restore.refPlan, moduleTags: stored.moduleTags } : {}),
 						supersededRuns: [...(stored.supersededRuns ?? []), ...(stored.runId === undefined ? [] : [stored.runId])],
 					};

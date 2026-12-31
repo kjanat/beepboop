@@ -9,6 +9,7 @@ import { dispatchedPublishWorkflow, npmManifest, passChecks } from '@root/test/s
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
+import { Keys } from '@/release/adapters/do/keys.ts';
 
 let world: World;
 eachWorld(created => {
@@ -433,17 +434,45 @@ test('an operation of a cancelled release that cannot start again says why', asy
 	expect((await find('npm')).reason).toMatch(/^Could not start again: /);
 });
 
-test('an unsigned tag stays when a package that the configuration dropped became public after the retry', async () => {
-	const { repository, push, recover, publishTag, npmRelease } = await refusedRelease();
-	const oid = repository.refs.get('tags/v1.1.0');
-	const document = JSON.parse(configuration(undefined));
+function withoutPackage(signed: boolean | undefined) {
+	const document = JSON.parse(configuration(signed));
 	document.streams.main.workflows.npm.publications = [];
 	document.streams.main.packages = [];
 	document.streams.main.mustPublish = [];
-	await push({ '.github/beepboop.json': JSON.stringify(document) });
+	return JSON.stringify(document);
+}
+
+test('an unsigned tag stays when a package that the configuration dropped became public after the retry', async () => {
+	const { repository, push, recover, publishTag, npmRelease } = await refusedRelease();
+	const oid = repository.refs.get('tags/v1.1.0');
+	await push({ '.github/beepboop.json': withoutPackage(undefined) });
 	const reply = await recover(npmRelease.id, 'retry');
 	expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
 	world.npm.publish('widget', '1.1.0');
 	await expect(publishTag()).rejects.toThrow('Publication may have already started');
 	expect(repository.refs.get('tags/v1.1.0')).toBe(oid);
+});
+
+test('an unsigned tag of a version that nobody prepared stays when a dropped package became public after a second failure', async () => {
+	const { repository, push, recover, publishTag, releaseRuns, runsOf, failNpm, find } = await release(false);
+	await failNpm();
+	await world.coordinators.instance(String(repository.id)).storage.delete(
+		Keys.execution.prefix + (await find('prepare')).id,
+	);
+	repository.refs.delete('tags/v1.1.0');
+	await push({ '.github/beepboop.json': withoutPackage(false) });
+	const { id } = await find('npm');
+	expect((await recover(id, 'retry')).status).toBe(200);
+	expect(await publishTag()).toMatchObject({ verified: false });
+	const again = defined(runsOf('npm.yml').at(-1));
+	Object.assign(again, { status: 'completed', conclusion: 'failure' });
+	await world.workflowRun(repository, again, 'failure', 'workflow_dispatch');
+	await world.wait(60_000);
+	expect((await find('npm')).state).toBe('failed');
+
+	world.npm.publish('widget', '1.1.0');
+	await push({ '.github/beepboop.json': withoutPackage(undefined) });
+	const started = releaseRuns().length;
+	await recover(id, 'retry');
+	expect(releaseRuns()).toHaveLength(started);
 });

@@ -294,6 +294,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 			const destinations = (execution: Execution): string[] => {
 				const stream = execution.configuration.streams[execution.stream];
 				return [
+					...(execution.earlierDestinations ?? []),
 					...(stream?.packages ?? []),
 					...(stream?.companionModules ?? []),
 					...(stream?.mustPublish ?? []),
@@ -305,7 +306,6 @@ export class RefPublication extends Context.Service<RefPublication, {
 				version: string,
 				packages: Package[],
 				releases: Execution[],
-				earlier: readonly string[] = [],
 			) {
 				const transport = automation.dependencies.transport;
 				const context = automation.gateway.verification(release.repository, release.repositoryId);
@@ -325,7 +325,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						required: true,
 					});
 				}
-				for (const reference of new Set([...earlier, ...releases.flatMap(destinations)])) {
+				for (const reference of new Set(releases.flatMap(destinations))) {
 					const probe = referenceProbe(reference, version);
 					if (probe) addProbe(probe);
 				}
@@ -476,14 +476,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 				const releases = (yield* executions.all).filter(other =>
 					other.stream === execution.stream && other.version === version
 				);
-				const unpublished = yield* registriesUnpublished(
-					execution,
-					version,
-					packages,
-					releases,
-					execution.earlierDestinations,
-				);
-				if (!unpublished) return yield* blocked;
+				if (!(yield* registriesUnpublished(execution, version, packages, releases))) return yield* blocked;
 			});
 			const recordPublished = Effect.fnUntraced(function*(
 				execution: Execution,
