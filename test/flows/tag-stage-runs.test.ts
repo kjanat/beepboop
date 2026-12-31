@@ -146,6 +146,33 @@ test('a retried workflow of an older Beepboop continues without an execution ID'
 	expect(await finish(started, 'success', 2)).toMatchObject({ runAttempt: 2, state: 'succeeded' });
 });
 
+test('a retried workflow of an older Beepboop gets a token to publish its GitHub release', async () => {
+	const publications = ['pkg:npm/widget', 'github-release:octo/widget'];
+	const failedRun = await failedTagRun({
+		npm: { file: 'npm.yml', ref: 'refs/tags/v*', needs: ['release'], publications },
+	});
+	const { failed, identity, ready, recover, repository, run } = failedRun;
+	world.github.recordTag(repository, tag, 'b'.repeat(40), ready.sha, true);
+	await storedByOlderBeepboop(failedRun);
+	expect((await recover()).status).toBe(200);
+	Object.assign(run, { event: 'push', status: 'in_progress', conclusion: null });
+	const again = { ...identity, event: 'push', attempt: 2 };
+	const grant = async (body: object = {}, overrides: object = {}) => {
+		const api = bearer(world, await world.runToken({ ...again, ...overrides }));
+		return (await api('/api/workflow/token', {
+			purpose: 'publish-tagged-release',
+			permissions: { contents: 'write' },
+			...body,
+		})).status;
+	};
+	expect(await grant()).toBe(403);
+	await runAction(world, 'begin', again, { STREAM: 'main', OPERATION: 'npm' });
+	expect(await grant()).toBe(200);
+	expect(await grant({ executionId: failed.id })).toBe(200);
+	expect(await grant({}, { runId: run.id + 1 })).toBe(403);
+	expect(await grant({}, { attempt: 1 })).toBe(403);
+});
+
 test('a run that Beepboop started has to pass its execution ID', async () => {
 	const { identity, run } = await failedTagRun();
 	Object.assign(run, { status: 'in_progress', conclusion: null, attempt: 2 });
