@@ -155,6 +155,13 @@ const written = Schema.flip(Schema.flip(writtenPolicy).check(signable, validOpti
 export const refPolicy = mapped(written, refPolicyValue, currentPolicy, value => value).pipe(
 	Schema.annotateEncoded({ identifier: 'refPolicy' }),
 );
+function currentStoredPolicy(value: WrittenPolicy): RefPolicy {
+	const current = currentPolicy(value);
+	if (!signingUnclear(value)) return current;
+	if (current.kind === defaultKind(current.phase)) return { ...current, kind: undefined };
+	const { signed: _signed, ...policy } = current;
+	return policy;
+}
 export const storedRefPolicy = Schema.Unknown.pipe(
 	Schema.decodeTo(Schema.Unknown, {
 		decode: SchemaGetter.transform(withoutPromotionJob),
@@ -164,7 +171,7 @@ export const storedRefPolicy = Schema.Unknown.pipe(
 		mapped(
 			written,
 			refPolicyValue,
-			value => signingUnclear(value) ? { ...currentPolicy(value), kind: undefined } : currentPolicy(value),
+			currentStoredPolicy,
 			value => value,
 		),
 		SchemaTransformation.passthrough({ strict: false }),

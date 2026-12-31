@@ -10,7 +10,7 @@ import { Effect, Result } from 'effect';
 import { deprecatedKeyMessage, deprecatedKeys, readableConfiguration } from '@/domain/configuration/names.ts';
 import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
-import { refPolicy } from '@/domain/ref-policy.ts';
+import { refPolicy, storedRefPolicy, tagForm } from '@/domain/ref-policy.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, looseStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
@@ -102,6 +102,18 @@ describe('an annotated version tag', () => {
 test('a lightweight version tag has no tag object', async () => {
 	expect(await release({ kind: 'lightweight' }, 'available')).toBeUndefined();
 });
+
+test.each([
+	{ phase: 'version', annotated: false, form: { kind: 'lightweight', signed: false } },
+	{ phase: 'version', annotated: true, form: { kind: 'annotated', signed: undefined } },
+	{ phase: 'aliases', annotated: false, form: { kind: 'lightweight', signed: false } },
+	{ phase: 'aliases', annotated: true, form: { kind: 'annotated', signed: undefined } },
+])(
+	'a stored $phase policy with the old `annotated: $annotated` makes the same kind of tag',
+	({ phase, annotated, form }) => {
+		expect(tagForm(decodeSync(storedRefPolicy, { phase, annotated, signed: false }))).toEqual(form);
+	},
+);
 
 test('a repository that sets the old `annotated: true` still signs when its preset says so', () => {
 	const layer = (refs: object) =>

@@ -676,11 +676,13 @@ function drafted(
 				};
 				const inputs = { ...inherited?.inputs, ...previousBinding?.inputs };
 				if (operation === releaseOperation && selection.actionRelease) {
+					const signed = previousBinding?.refs?.signed;
+					const distributes = selection.actionRelease.kind === 'distribution';
 					binding.refs = {
 						phase: 'version',
 						prefix: selectedReleaseWorkflow?.tagPrefix ?? 'v',
 						immutable: true,
-						...(previousBinding?.refs?.signed === undefined ? {} : { signed: previousBinding.refs.signed }),
+						...(signed === undefined || (distributes && !signed) ? {} : { signed }),
 						...(selection.actionRelease.kind === 'distribution'
 							? { distribution: { files: selection.actionRelease.files, ancestry: 'ours' } }
 							: {}),
