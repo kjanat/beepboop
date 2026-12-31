@@ -8,7 +8,13 @@ import { packageLabel } from '@/domain/package-label.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { emptySetupStream, setupChoicesSchema, setupStream } from '@/domain/setup-choices-and-requests.ts';
+import {
+	emptySetupStream,
+	setupChoicesSchema,
+	setupStream,
+	watchedWorkflows,
+	withWatchedWorkflows,
+} from '@/domain/setup-choices-and-requests.ts';
 import type { SetupPlan } from '@/domain/setup-plan.ts';
 import {
 	existingTriggersOfLegacyTriggers,
@@ -82,6 +88,7 @@ const fixedNames: Readonly<Partial<Record<SetupFlagPathName, readonly string[]>>
 	versionLands: ['version-lands', 'bump'],
 	publishWhen: ['publish-when', 'approval'],
 	publicationNeeds: ['publication-needs', 'needs'],
+	operations: ['operations', 'observe'],
 	'prepare.existingTriggers': ['prepare-existing-triggers', 'prepare-triggers'],
 	'release.existingTriggers': ['release-existing-triggers', 'release-triggers'],
 	'release.binaries': ['binary', 'target'],
@@ -93,6 +100,7 @@ const deprecatedNames = new Set([
 	'bump',
 	'approval',
 	'needs',
+	'observe',
 	'prepare-triggers',
 	'release-triggers',
 ]);
@@ -359,7 +367,7 @@ export function applySetupFlags(
 			};
 			for (const entry of streamPaths) {
 				if (entry.kind === 'stream' || entry.kind === 'binaries') continue;
-				const name = entry.names.find(candidate => values.has(candidate));
+				const name = entry.names.find(candidate => candidate !== 'observe' && values.has(candidate));
 				if (name === undefined) continue;
 				const [field, nested] = entry.path.split('.');
 				const role = roles.find(candidate => candidate === field);
@@ -397,6 +405,11 @@ export function applySetupFlags(
 					commands: next.commands || undefined,
 				});
 			}
+			const watched = values.has('observe') ? safeDecode(watchedWorkflows, value('observe')) : undefined;
+			if (watched && !watched.success) {
+				const [issue] = schemaIssues(watched.error);
+				return yield* Effect.fail(failure(`--observe: ${issue?.message ?? watched.error.message}`, 'INVALID_FLAG'));
+			}
 			const parsed = safeDecode(setupStream, entered);
 			if (!parsed.success) {
 				const [issue] = schemaIssues(parsed.error);
@@ -407,7 +420,9 @@ export function applySetupFlags(
 					),
 				);
 			}
-			streams[streams.indexOf(current)] = parsed.data;
+			streams[streams.indexOf(current)] = watched
+				? { ...parsed.data, operations: withWatchedWorkflows(parsed.data.operations ?? [], watched.data) }
+				: parsed.data;
 		}
 		const revision = safeDecode(text, value('actions-revision'));
 		const result = safeDecode(setupChoicesSchema, {
