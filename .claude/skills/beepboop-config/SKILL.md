@@ -182,6 +182,12 @@ trusted publishing on crates.io for the workflow file.
           "publications": ["pkg:cargo/example"],
           "refs": { "phase": "version", "prefix": "v", "signed": true }
         }
+      },
+      "workflows": {
+        "aliases": {
+          "needs": ["release"],
+          "refs": { "phase": "aliases", "aliases": ["major", "minor"] }
+        }
       }
     }
   }
@@ -216,7 +222,8 @@ Stream fields:
   start a release. Only an `action` entry, such as
   `{ "via": "action", "workflow": "start-release.yml" }`, is configurable.
 - `workflows` maps extra operation names to workflow bindings. The names
-  `prepare` and `release` are reserved.
+  `prepare` and `release` are reserved. Moving aliases needs no `file`:
+  Beepboop does it as soon as `needs` is done.
 - `credentials` lists secret aliases that the stream may request.
 - `publicationNeeds` maps a publication to the publications that must finish
   first. Setup derives it from Cargo dependencies, from the order of the
@@ -236,11 +243,14 @@ Workflow binding fields:
 - `mode` is `observe` or `dispatch`.
 - `each: "package"` dispatches one run per required package. Such a binding
   cannot declare `outputs`, `artifactInputs` or `refs`.
-- `refs` creates tags. `phase` is `version` or `aliases`, `prefix` defaults to
-  `v`, and `aliases` takes `major` and `minor`. Beepboop signs each new
-  annotated tag itself. With `signed: true`, the ref step fails unless GitHub
-  reports the tag as verified. A `refs` binding must be `release` or depend
-  on `release` through `needs`.
+- `refs` creates tags. In the example, a release of 1.2.3 creates the signed
+  tag `v1.2.3` and moves the lightweight tags `v1` and `v1.2` to it. `phase` is
+  `version` or `aliases`, `prefix` defaults to `v`, and `aliases` takes `major`
+  and `minor`. `kind` is `annotated` (the
+  default for versions) or `lightweight` (the default for aliases). Annotated
+  tags are signed whenever the signing service is available. `signed: true`
+  stops the release when it cannot sign, `signed: false` never signs. A `refs`
+  binding must be `release` or depend on `release` through `needs`.
 - `schedule` is a five-field UTC cron.
 - `platform`, `outputs` and `artifactInputs` describe platform builds. See
   `docs/release-planning.md`.

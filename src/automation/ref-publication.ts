@@ -18,7 +18,8 @@ import { domainError, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
-import type { RefChange, RefPlan, RefState } from '@/domain/refs.ts';
+import { tagForm } from '@/domain/ref-policy.ts';
+import type { PlannedRef, RefPlan, RefPolicy, RefState } from '@/domain/refs.ts';
 import { plannedTagOid, tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -42,7 +43,7 @@ import {
 	readDistributionFile,
 	readDistributionMode,
 } from '@/release/distribution/validation.ts';
-import { mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
+import { dependenciesReady, mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { managedReleaseForObservedTag, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import type { PackageTagRow, TaggedVersion } from '@/release/domain/package-tags.ts';
@@ -95,6 +96,15 @@ export class RefPublication extends Context.Service<RefPublication, {
 		tagSnapshot?: string,
 	) => Effect.Effect<RedispatchTags, DomainError>;
 	readonly versionTagged: (execution: Execution) => Effect.Effect<boolean, DomainError>;
+	/** The tags that a new run has to replace, or undefined when every tag of the release is in place. */
+	/** The tags to replace, and the plan of a distribution, whose tags come back on the same commit. */
+	readonly tagsToRestore: (
+		execution: Execution,
+		policy: RefPolicy | undefined,
+		reason: 'start' | 'retry',
+	) => Effect.Effect<{ tagMoves: RefState[]; refPlan?: RefPlan } | undefined, DomainError>;
+	/** Whether every tag of a release is on GitHub at its commit, also when someone made it again by hand. */
+	readonly tagged: (release: Execution) => Effect.Effect<boolean, DomainError>;
 	readonly tagProblem: (execution: Execution, registries?: boolean) => Effect.Effect<string | undefined, DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -111,6 +121,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 		after: string | undefined,
 		actor: Actor,
 	) => Effect.Effect<PackageTagPage, DomainError>;
+	/** Moves the aliases of an operation that has no workflow. */
+	readonly moveAliases: (execution: Execution) => Effect.Effect<void, DomainError>;
 	readonly tagPackagesLater: (committed: ExecutionCommitted) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/RefPublication') {
 	static readonly layer = Layer.effect(
@@ -507,7 +519,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 			const confirmLanded = Effect.fnUntraced(function*(
 				execution: Execution,
 				plan: RefPlan,
-				required: readonly RefChange[],
+				required: readonly PlannedRef[],
 				refs: RefState[],
 				versionTag: RefState | undefined,
 				receipt: RefState | undefined,
@@ -576,6 +588,16 @@ export class RefPublication extends Context.Service<RefPublication, {
 				) {
 					return yield* precondition('Ref operation workflow mismatch');
 				}
+				return yield* landRefs(execution, policy, version, request, identity);
+			});
+			const landRefs = Effect.fnUntraced(function*(
+				execution: Execution,
+				policy: RefPolicy,
+				version: string,
+				request: RefsRequest,
+				identity?: RunIdentity,
+			) {
+				const { id } = execution;
 				const release = yield* completedRelease(execution);
 				if (!release) {
 					return yield* precondition('Ref operation requires a completed release');
@@ -590,7 +612,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					if (request._tag === 'ConfirmRefs') return [];
 					if (request._tag === 'PlanRefs') return request.files;
 
-					if (!policy.distribution) return yield* precondition('Unexpected distribution artifact');
+					if (!policy.distribution || !identity) return yield* precondition('Unexpected distribution artifact');
 					return yield* readDistributionArtifact(gateway, {
 						artifact: request.artifact,
 						identity,
@@ -731,7 +753,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						distribution = plan.distribution;
 						target = distribution.commit;
 					} else if (policy.distribution) {
-						if (policy.phase !== 'version' || !policy.signed) {
+						if (policy.phase !== 'version' || tagForm(policy).signed === false) {
 							return yield* precondition('Distribution publication requires signed version refs');
 						}
 						const signer = yield* signers.current;
@@ -853,6 +875,11 @@ export class RefPublication extends Context.Service<RefPublication, {
 			});
 
 			return RefPublication.of({
+				moveAliases: Effect.fnUntraced(function*(execution: Execution) {
+					const { workflow, version } = execution;
+					if (workflow?.refs?.phase !== 'aliases' || !version) return yield* precondition('No aliases to move');
+					yield* landRefs(execution, workflow.refs, version, { _tag: 'PlanRefs', files: [] });
+				}),
 				refs: publishRefs,
 				distributionProblem,
 				completedRelease,
@@ -920,6 +947,12 @@ export class RefPublication extends Context.Service<RefPublication, {
 						yield* modulePrefixes(execution),
 					);
 				}),
+				tagged: Effect.fnUntraced(function*(release: Execution) {
+					const changes = release.refPlan?.changes ?? [];
+					const refs = yield* automation.gateway.tagRefs(release.repository, release.repositoryId);
+					return changes.length > 0
+						&& changes.every(change => refs.some(ref => ref.name === change.name && ref.commit === change.commit));
+				}),
 				tagProblem: Effect.fnUntraced(function*(execution: Execution, registries = false) {
 					const policy = execution.workflow?.refs;
 					const version = safeDecode(semVer, execution.version);
@@ -928,7 +961,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const conflict = tagConflict(
 						policy,
 						version.data,
-						execution.sourceSha,
+						releaseCommit(execution),
 						refs,
 						yield* modulePrefixes(execution),
 						execution.reclaims ?? [],
@@ -941,6 +974,67 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const kept = yield* reclaimableTags(execution, pending, registries, tagFor(policy, version.data));
 					const lost = pending.find(tag => !kept.some(entry => entry.name === tag.name));
 					return lost && `${conflictMessage(lost)}, and that release published packages`;
+				}),
+				tagsToRestore: Effect.fnUntraced(function*(
+					execution: Execution,
+					policy: RefPolicy | undefined,
+					reason: 'start' | 'retry',
+				) {
+					const { gateway, store } = automation;
+					const version = execution.version;
+					const plan = execution.refPlan;
+					const tag = plan?.changes[0]?.name;
+					if (!version || !plan || !tag || execution.workflow?.refs?.phase !== 'version') return undefined;
+					const releases = (yield* executions.all).filter(other =>
+						other.stream === execution.stream && other.version === version
+					);
+					const working = releases.some(other =>
+						other.state !== 'succeeded' && !retiredStates.includes(other.state)
+						&& !(other.state === 'ready' && !dependenciesReady(other, releases))
+					);
+					if (working) return undefined;
+					const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
+					const missing = plan.changes.some(change => !refs.some(ref => ref.name === change.name));
+					const signs = policy !== undefined
+						&& (tagForm(policy).signed ?? Option.isSome(yield* signers.current));
+					const unsigned = signs && !plan.distribution
+							&& releases.some(other => retiredStates.includes(other.state))
+						? yield* Effect.filter(refs, ref => {
+							const change = plan.changes.find(change => !change.signed && change.name === ref.name);
+							if (!change || change.commit !== ref.commit) return Effect.succeed(false);
+							const confirmed = change === plan.changes[0] ? execution.confirmedTagOid : undefined;
+							return Effect.map(plannedTagOid(change, confirmed), oid => oid === ref.oid);
+						})
+						: [];
+					if (!missing && !unsigned.length) return undefined;
+					const record = yield* store.repositories.get(execution.repositoryId);
+					const stream = record?.configuration?.streams[execution.stream];
+					if (!record || !stream) return undefined;
+					const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
+					const published = yield* readReleaseByTag(gateway, execution.repository, tag, token);
+					const unpublished = !(published && !published.draft)
+						&& !releases.some(other =>
+							other.publications.some(publication =>
+								publication.outcome === 'succeeded' && !publication.id.startsWith('refs:')
+							)
+						)
+						&& (yield* registriesUnpublished(
+							execution,
+							version,
+							publishablePackages(record.inventory.packages, stream.packages),
+							releases,
+						));
+					if (!unpublished && !(reason === 'retry' && missing)) return undefined;
+					if (!plan.distribution) return { tagMoves: unpublished ? unsigned : [] };
+					const changes = yield* Effect.forEach(plan.changes, change => {
+						const ref = refs.find(ref => ref.name === change.name);
+						if (!ref) return Effect.succeed({ ...change, expected: null });
+						return Effect.map(
+							plannedTagOid(change, change === plan.changes[0] ? execution.confirmedTagOid : undefined),
+							oid => ref.oid === oid ? { ...change, expected: oid } : change,
+						);
+					});
+					return { tagMoves: [], refPlan: { ...plan, changes, distribution: { ...plan.distribution, landed: true } } };
 				}),
 				reclaimable: Effect.fnUntraced(function*(
 					repositoryId: number,

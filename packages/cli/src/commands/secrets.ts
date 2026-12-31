@@ -12,7 +12,7 @@ import { credentialTables, workflowGrantUse } from '@/cli/render/views.ts';
 import { streamNameFlag } from '@/cli/stream-flag.ts';
 import { routes } from '@/contract/routes.ts';
 import { registryLabel, workflowFilePattern } from '@/domain/catalog.ts';
-import { operations, streamValueFields } from '@/domain/configuration/schema.ts';
+import { runners, streamValueFields } from '@/domain/configuration/schema.ts';
 import {
 	grantDeliveries,
 	RegistryGrantTarget,
@@ -424,7 +424,7 @@ export const credentials = group('credentials').description(
 					}
 					const configuredStream = safeDecode(mutableStruct(streamValueFields), target.configuration.streams[stream]);
 					if (!configuredStream.success) return yield* invalidGrant(configuredStream.error.message);
-					const binding = operations(configuredStream.data).get(operation);
+					const binding = runners(configuredStream.data).get(operation);
 					if (!binding) return yield* invalidGrant(`No workflow configured for ${stream}/${operation}`);
 					const revision = yield* reviewedCredential(client, out, alias);
 					const source = { workflow: binding.file, ref: qualifiedRefName(binding.ref ?? target.defaultBranch) };

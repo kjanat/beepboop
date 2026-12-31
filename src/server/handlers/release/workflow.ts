@@ -20,6 +20,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
+import { createsLightweightVersionTags } from '@/domain/ref-policy.ts';
 import type { RefPlan } from '@/domain/refs.ts';
 import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
@@ -232,7 +233,7 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	const token = yield* gateway.token(identity.repository, identity.repositoryId, { contents: 'read' });
 	const ref = yield* readGitRef(gateway, identity.repository, 'tags', tag, token);
 	const policy = parents[0]?.workflow?.refs;
-	const lightweight = purpose === 'promotion' && policy?.phase === 'version' && policy.annotated === false;
+	const lightweight = purpose === 'promotion' && createsLightweightVersionTags(policy);
 	if (ref?.object.type !== (lightweight ? 'commit' : 'tag')) {
 		return yield* forbidden(
 			lightweight ? 'Expected a lightweight release tag' : 'Release tag must exist and be annotated',

@@ -11,6 +11,7 @@ import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { tagForm } from '@/domain/ref-policy.ts';
 import type { ReservedOperation } from '@/domain/release-operation.ts';
 import { configuredOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
@@ -78,7 +79,7 @@ export function suggested(
 		const packages = current?.packages?.map(key) ?? [];
 		const covered = current?.packages ? packages : inventory.packages.filter(publishable).map(packageId);
 		const observe = Object.entries(current?.workflows ?? {}).flatMap(([binding, workflow]) => {
-			if (workflow.mode !== observeMode) return [];
+			if (workflow.mode !== observeMode || workflow.file === undefined) return [];
 			const needs = workflow.needs ?? [];
 			return [{
 				name: binding,
@@ -132,7 +133,7 @@ export function suggested(
 		};
 		const operations = Object.entries(current?.workflows ?? {}).flatMap(([operation, binding]) => {
 			const configuredName = safeDecode(configuredOperation, operation);
-			if (!configuredName.success || binding.mode === observeMode) return [];
+			if (!configuredName.success || binding.mode === observeMode || binding.file === undefined) return [];
 			const before = previous?.operations?.find(entry => entry.name === operation);
 			const input = generator(binding, before);
 			const needs = [...(binding.needs ?? [])];
@@ -155,7 +156,7 @@ export function suggested(
 		const companionModules = current?.companionModules?.map(key) ?? [];
 		const policy = current?.release.workflow?.refs;
 		const aliasPolicy = current?.workflows.aliases?.refs;
-		const actionRelease = actionReleaseOffer(snapshot) && policy?.immutable === true && policy.signed
+		const actionRelease = actionReleaseOffer(snapshot) && policy?.immutable === true && tagForm(policy).signed !== false
 				&& standardActionAliases(aliasPolicy?.aliases)
 			? policy.distribution
 				? { kind: 'distribution' as const, files: policy.distribution.files }

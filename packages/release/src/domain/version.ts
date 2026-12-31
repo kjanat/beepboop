@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { fitsModulePath, moduleMove } from '@/discovery/domain/managers/go-module-move.ts';
-import { operations } from '@/domain/configuration/schema.ts';
+import { runners } from '@/domain/configuration/schema.ts';
 import { continuedVersion, releasedVersion } from '@/domain/continued-version.ts';
 import type { Inventory, Package } from '@/domain/inventory.ts';
 import { matchesPackage, packageId } from '@/domain/package-identity.ts';
@@ -130,7 +130,7 @@ export function releasePaths(packages: Package[], stream: Stream): ReadonlySet<s
 				...(pkg.versionSource.kind === 'file' ? [pkg.versionSource.file] : []),
 			]),
 		...(stream.versionFiles ?? []).map(rule => rule.path),
-		...[...operations(stream).values()].map(binding => workflowPath(binding.file)),
+		...[...runners(stream).values()].map(binding => workflowPath(binding.file)),
 	]);
 }
 

@@ -20,6 +20,8 @@ const refChangeSchema = mutableStruct({
 	replaces: Schema.optional(Schema.Boolean),
 });
 export type RefChange = Decoded<typeof refChangeSchema>;
+/** A planned tag before it is made. `signed` is undefined when the policy leaves it open. */
+export type PlannedRef = Omit<RefChange, 'signed'> & { signed: boolean | undefined };
 
 const distributionEvidenceSchema = mutableStruct({
 	sourceSha: Schema.String,
@@ -28,6 +30,8 @@ const distributionEvidenceSchema = mutableStruct({
 	ancestryCommit: Schema.String,
 	branch: Schema.String,
 	expected: Schema.NullOr(Schema.String),
+	/** The branch already has the ancestry commit, and only tags are made again. */
+	landed: Schema.optional(Schema.Boolean),
 });
 export type DistributionEvidence = Decoded<typeof distributionEvidenceSchema>;
 
@@ -41,6 +45,7 @@ export const refPlanSchema = mutableStruct({
 	publicKey: Schema.optional(Schema.String),
 });
 export type RefPlan = Decoded<typeof refPlanSchema>;
+export type PlannedRefs = Omit<RefPlan, 'changes'> & { readonly changes: readonly PlannedRef[] };
 
 export interface SigningIdentity {
 	publicKey: string;
@@ -56,7 +61,7 @@ export function tagObject(change: RefChange, version: string, tagger: string, si
 		signature.endsWith('\n') ? signature : `${signature}\n`
 	}`;
 }
-export function tagPayload(change: RefChange, message: string, tagger: string): string {
+export function tagPayload(change: Pick<RefChange, 'commit' | 'name'>, message: string, tagger: string): string {
 	return `object ${change.commit}\ntype commit\ntag ${change.name}\ntagger ${tagger}\n\n${message}\n`;
 }
 export interface ModuleTag {

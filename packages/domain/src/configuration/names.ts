@@ -73,10 +73,19 @@ function renamed(value: Record<string, unknown>, renames: readonly Rename[], win
 	);
 }
 
+function refsWithTagKind(value: unknown): unknown {
+	if (!isRecord(value) || typeof value.annotated !== 'boolean') return value;
+	const { annotated, ...refs } = value;
+	return { kind: annotated ? 'annotated' : 'lightweight', ...refs };
+}
+
 function binding(value: unknown, names: Names): unknown {
-	return isRecord(value) && isRecord(value.setup)
-		? { ...value, setup: renamed(value.setup, names.setup, names.winner) }
-		: value;
+	if (!isRecord(value)) return value;
+	return {
+		...value,
+		...(isRecord(value.setup) ? { setup: renamed(value.setup, names.setup, names.winner) } : {}),
+		...('refs' in value && names.winner === 'to' ? { refs: refsWithTagKind(value.refs) } : {}),
+	};
 }
 
 const removedPrepareKeys = ['version'];
@@ -353,9 +362,25 @@ function removedKeysAt(value: unknown, removed: readonly string[], path: string)
 }
 
 function bindingDeprecations(value: unknown, path: string, replacementPath: string = path): DeprecatedKey[] {
-	return isRecord(value)
-		? renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`, `${replacementPath}.setup`)
-		: [];
+	if (!isRecord(value)) return [];
+	return [
+		...renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`, `${replacementPath}.setup`),
+		...renamedKeysAt(
+			value.refs,
+			[{ from: 'annotated', to: 'kind', values: unchanged }],
+			`${path}.refs`,
+			`${replacementPath}.refs`,
+		),
+		...(isRecord(value.refs) && Array.isArray(value.refs.aliases) ? value.refs.aliases : []).flatMap((alias, index) =>
+			isRecord(alias) && alias.kind === 'signed'
+				? [{
+					kind: 'renamed' as const,
+					key: `${path}.refs.aliases[${index}].kind "signed"`,
+					replacement: 'kind "annotated" with signed true',
+				}]
+				: []
+		),
+	];
 }
 
 function roleDeprecations(

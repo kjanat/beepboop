@@ -88,7 +88,7 @@ export function observedDistribution(
 		);
 		if (
 			commit.parents.length !== 1 || commit.parents[0]?.sha !== sourceSha
-			|| (policy.signed && commit.verification.verified !== true)
+			|| commit.verification.verified !== true
 		) return undefined;
 		const author = yield* readEndpoint(
 			gateway,

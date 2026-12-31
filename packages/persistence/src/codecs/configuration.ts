@@ -4,11 +4,13 @@ import {
 	bindingValue,
 	configurationValue,
 	defaultDistTags,
+	runnerValue,
 	streamPrepareFields,
 	streamReleaseFields,
 	streamValueFields,
 } from '@/domain/configuration/schema.ts';
 import { stringsSchema as strings, textSchema } from '@/domain/parsing/schema-result.ts';
+import { storedRefPolicy } from '@/domain/ref-policy.ts';
 import { storedReleaseStarts } from '@/domain/release-start.ts';
 import {
 	defaultPublishWhen,
@@ -26,7 +28,9 @@ import { streamNameSchema } from '@/domain/stream-name.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
 import { encodeSync, mapped, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 
-export const storedBinding = mutableStruct({ ...bindingValue.fields, setup: Schema.optional(workflowSetup) });
+const storedFields = { refs: Schema.optional(storedRefPolicy), setup: Schema.optional(workflowSetup) };
+export const storedBinding = mutableStruct({ ...bindingValue.fields, ...storedFields });
+const storedRunner = mutableStruct({ ...runnerValue.fields, ...storedFields });
 const storedDistTags = mutableStruct({ stable: textSchema, prerelease: textSchema });
 const storedStreamInput = mutableStruct({
 	...Struct.omit(streamValueFields, ['versionScope', 'prepare', 'release', 'workflows', 'mustPublish', 'distTags']),
@@ -34,13 +38,13 @@ const storedStreamInput = mutableStruct({
 	versioning: Schema.optional(Schema.Literals(legacyVersionings)),
 	prepare: mutableStruct({
 		...streamPrepareFields,
-		workflow: Schema.optional(storedBinding),
+		workflow: Schema.optional(storedRunner),
 		version: Schema.optional(Schema.Literal('manual')),
 		bump: Schema.optional(legacyVersionLandingSchema),
 	}),
 	release: mutableStruct({
 		...Struct.omit(streamReleaseFields, ['publishWhen']),
-		workflow: Schema.optional(storedBinding),
+		workflow: Schema.optional(storedRunner),
 		publishWhen: Schema.optional(publishWhenSchema),
 		approval: Schema.optional(Schema.Literals(legacyApprovalPolicies)),
 	}),

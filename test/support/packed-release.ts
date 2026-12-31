@@ -97,7 +97,7 @@ export async function packedRelease(
 		aliases: [],
 		signed: signing !== undefined,
 	};
-	if (signing?.signer) world.env.SIGNER = signing.signer;
+	if (signing) world.env.SIGNER = signing.signer;
 	if (packageTags) configuration.streams.main.packageTags = ['pkg:npm/widget'];
 	if (companionModule !== undefined) {
 		configuration.streams.main.companionModules = [`pkg:golang/${companionModule}`];

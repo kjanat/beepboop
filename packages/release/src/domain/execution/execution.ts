@@ -139,7 +139,7 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		}
 		const workflow = source.workflows.find((w) => w.file === binding.file);
 		if (
-			!observed
+			!observed && binding.file !== undefined
 			&& (!workflow?.events.includes('workflow_dispatch')
 				|| !workflow.dispatchInputs.includes(executionIdInput)
 				|| binding.mode === 'observe')

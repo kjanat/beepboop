@@ -306,6 +306,7 @@ test('a backfill never moves a package tag that targets another commit', async (
 }, 30_000);
 
 test('a backfill without the tag signer creates no tag', async () => {
+	world.env.SIGNER = undefined;
 	const { repository, second, tags } = await released();
 	expect(await tags(true)).toContainEqual({
 		tag: 'widget-v1.0.0',

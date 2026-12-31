@@ -372,45 +372,60 @@ itself translate arbitrary existing workflow inputs or preparation outputs.
 
 ## Version tags and moving aliases
 
-Set `refs.phase` to `version` on the release workflow. The service publishes
-the version and companion module tags together. Version tags default to
-unsigned annotated tags. Set `signed: true` to sign them or `annotated: false`
-to use lightweight tags. Distribution releases require signing and immutable
-Releases. The distribution commit becomes the target for both phases.
+Set `refs.phase` to `version` on the release workflow:
 
-For a separate aliases workflow, include the release and any required registry
-operations in its dependencies. Use the same version prefix in both phases.
-For example, the following `refs` policy looks up `rshellcheck-v3.0.0` for
-a release of 3.0.0. If the approved commit has `"version": "0.12.0"` in
-`tools/oracle.json`, the service signs `upstream-0.12.0` at that commit.
+```json
+{ "phase": "version", "prefix": "rshellcheck-v", "signed": true }
+```
+
+`kind` picks the Git tag. `signed` only exists for annotated tags:
+
+| Setting               | Tag                                                   |
+| --------------------- | ----------------------------------------------------- |
+| `kind: "annotated"`   | a tag object with a message, the default for versions |
+| `kind: "lightweight"` | only a name for a commit, the default for aliases     |
+| `signed` left out     | signed whenever the signing service is available      |
+| `signed: true`        | the release stops when the tag cannot be signed       |
+| `signed: false`       | never signed                                          |
+
+The service publishes the version and companion module tags together.
+Distribution releases require signing and immutable Releases. The
+distribution commit becomes the target for both phases.
+
+Aliases such as `v3` move in an operation of their own, after the operations in
+its `needs`. It has no workflow file, because Beepboop moves the tags itself:
+
+```json
+{
+  "workflows": {
+    "aliases": {
+      "needs": ["release"],
+      "refs": { "phase": "aliases", "aliases": ["major", "minor"] }
+    }
+  }
+}
+```
+
+Releasing 3.0.0 then moves the lightweight tags `v3` and `v3.0`. Put the
+operations that publish to registries in `needs` as well when an alias has to
+wait for them. Use the same version `prefix` as the release workflow.
+
+An alias can also be named after a version in a file of the release. If the
+release has `"version": "0.12.0"` in `tools/oracle.json`, this one points
+`upstream-0.12.0` at it:
 
 ```json
 {
   "phase": "aliases",
   "prefix": "rshellcheck-v",
-  "promotionJob": "Promote all stable registry aliases",
   "aliases": [
     {
       "prefix": "upstream-",
-      "metadata": { "path": "tools/oracle.json", "format": "json", "key": ["version"] },
-      "kind": "signed"
+      "metadata": { "path": "tools/oracle.json", "format": "json", "key": ["version"] }
     }
   ]
 }
 ```
-
-For an observed workflow, set `mode` to `observe` and `needs` to `["release"]`
-on the workflow binding. The `promotionJob` field names the GitHub job that must
-succeed before the alias request. Use the job's display name. Run that job
-only for a full registry promotion. In a subsequent job with
-`contents: read` and `id-token: write`, register a tag push with
-`actions/begin` for the observed operation. An owner can also resume
-the full promotion by dispatching the approved workflow on the release
-tag. In both cases, send `{"kind":"aliases"}` to
-`POST /api/workflow/promote-refs` with a GitHub OIDC bearer token whose
-audience is the service origin. Fail the job on a non-success response.
-The service reads the immutable release and the job results for that run
-attempt before it moves any alias.
 
 `metadata` uses the same selectors as `versionFiles`. Supply a repository-relative
 `path` and a `format`. For JSON, YAML and TOML, use a `key` array of property names
@@ -428,9 +443,23 @@ selector at the current alias target and any newer stable releases. It refuses
 to move an alias outside its series or roll a series back. Prereleases leave
 aliases untouched.
 
-Use `"aliases": ["major", "minor"]` for lightweight aliases such as `v3` and
-`v3.0`. Set `signed: true` or `annotated: true` on the alias policy to change
-the default. Individual entries can override the prefix and kind, for example
-`{ "series": "major", "prefix": "cli/v", "kind": "signed" }`. The supported
-kinds are `lightweight`, `annotated` and `signed`. Each signed alias has its
-own signature over its name and target.
+To sign only `cli/v3`, write that alias out:
+
+```json
+{
+  "phase": "aliases",
+  "aliases": [{ "series": "major", "prefix": "cli/v", "kind": "annotated" }, "minor"]
+}
+```
+
+### Aliases that a workflow asks for
+
+An operation with a `file` moves its aliases when that workflow calls
+`actions/publish-refs`. An observed workflow can ask for them from one of its
+jobs. Set `mode` to `observe`, `needs` to `["release"]` and `refs.promotionJob`
+to the display name of the job that must succeed first. In a later job with
+`contents: read` and `id-token: write`, register a tag push with
+`actions/begin` and send `{"kind":"aliases"}` to
+`POST /api/workflow/promote-refs` with a GitHub OIDC bearer token whose
+audience is the service origin. An owner can also resume the full promotion by
+dispatching the approved workflow on the release tag.

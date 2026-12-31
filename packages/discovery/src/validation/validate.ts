@@ -1,7 +1,7 @@
 import { Result } from 'effect';
 import { backfillRefusal, backfillRefusalMessage } from '@/domain/configuration/backfill.ts';
 import type { Configuration, Stream } from '@/domain/configuration/schema.ts';
-import { operationNamed, operations as operationsOf } from '@/domain/configuration/schema.ts';
+import { operationNamed, operations as operationsOf, runners } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, parseIdentityUpgradingLegacyTypes, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
@@ -149,7 +149,7 @@ export function validateAgainst(
 				`Stream ${name} pushes no version tag, so Beepboop creates no package tags for it`,
 			);
 		}
-		for (const [operation, binding] of operations) {
+		for (const [operation, binding] of runners(stream)) {
 			const at: DiagnosticSubject = { kind: 'binding', stream: name, operation };
 			const severity = binding.backfill || dispatched.has(operation) ? 'blocking' : 'warning';
 			if (!paths.has(workflowPath(binding.file))) {

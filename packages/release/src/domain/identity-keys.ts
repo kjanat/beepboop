@@ -21,6 +21,7 @@ import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { refPolicyValue, tagForm } from '@/domain/ref-policy.ts';
 import {
 	observedReleaseWorkflowName,
 	observedReleaseWorkflowWithSuffix,
@@ -39,7 +40,7 @@ import { versionSourceText } from '@/domain/version-tags.ts';
 import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
 import { sha256Hex } from '@/kernel/crypto/sha256.ts';
-import { encodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
+import { encodeSync, mutableStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { ExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import { executionTriggerKey, sameExecutionTrigger } from '@/release/domain/execution/trigger.ts';
 import type { Execution, ReleasePlan } from '@/release/domain/execution/types.ts';
@@ -92,9 +93,34 @@ function identifiedWorkflowSetup(setup: unknown): unknown {
 
 function identifiedBinding(binding: unknown, operations: OperationNames, publications: OperationNames): unknown {
 	const renamed = bindingWithRenamedReferences(binding, operations, publications);
-	return isRecord(renamed) && 'setup' in renamed
-		? { ...renamed, setup: identifiedWorkflowSetup(renamed.setup) }
-		: renamed;
+	if (!isRecord(renamed)) return renamed;
+	return {
+		...renamed,
+		...('refs' in renamed ? { refs: identifiedRefs(renamed.refs) } : {}),
+		...('setup' in renamed ? { setup: identifiedWorkflowSetup(renamed.setup) } : {}),
+	};
+}
+
+// Stored identities hash the names from before `annotated` became a tag kind.
+function identifiedRefs(refs: unknown): unknown {
+	const policy = safeDecode(refPolicyValue, refs);
+	if (!policy.success) return refs;
+	const { phase, prefix, aliases, kind, signed = false, promotionJob, ...rest } = policy.data;
+	return {
+		phase,
+		prefix,
+		aliases: aliases.map(alias => {
+			if (typeof alias === 'string' || alias.kind !== 'annotated' || !alias.signed) return alias;
+			const { signed: _signed, ...rest } = alias;
+			return { ...rest, kind: 'signed' };
+		}),
+		...(kind !== undefined && (policy.data.signed !== false || kind !== tagForm({ phase }).kind)
+			? { annotated: kind === 'annotated' }
+			: {}),
+		...(promotionJob === undefined ? {} : { promotionJob }),
+		signed,
+		...rest,
+	};
 }
 
 function identifiedRole(

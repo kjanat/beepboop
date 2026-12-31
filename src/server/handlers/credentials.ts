@@ -17,7 +17,7 @@ import {
 	revokeGrant,
 } from '@/credentials/http/credentials.ts';
 import { triageCredentialAlias, triageEvents, triageOperation, triageRefusal } from '@/credentials/triage.ts';
-import { observeMode, operations } from '@/domain/configuration/schema.ts';
+import { observeMode, operations, runners } from '@/domain/configuration/schema.ts';
 import type { WorkflowRuntimeGrant } from '@/domain/credential-grants.ts';
 import type { CredentialRequest } from '@/domain/credential-policy.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
@@ -58,7 +58,7 @@ const wakeForWorkflowGrant = Effect.fnUntraced(function*(service: AutomationServ
 		if (
 			!execution.reason?.startsWith(prefix) || !execution.reason.slice(prefix.length).split(', ').includes(grant.alias)
 		) return [];
-		return [...operations(stream).values()].filter(binding => binding.mode !== observeMode).map(binding => ({
+		return [...runners(stream).values()].filter(binding => binding.mode !== observeMode).map(binding => ({
 			repositoryId: execution.repositoryId,
 			file: binding.file,
 			ref: binding.ref,

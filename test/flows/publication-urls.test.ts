@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { operationOf } from '@root/test/support/execution-ids.ts';
 import { widgetConfiguration } from '@root/test/support/repositories.ts';
 import { Effect } from 'effect';
+import type { RunnerBinding } from '@/domain/configuration/schema.ts';
 import { configurationSchema } from '@/domain/configuration/schema.ts';
 import type { Package } from '@/domain/inventory.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
@@ -26,13 +27,13 @@ const run: Target = {
 	stream: defaultStreamName,
 	publications: [],
 };
-const workflow: NonNullable<Execution['workflow']> = { ref: 'master', file: 'release.yml', inputs: {}, required: true };
+const workflow: RunnerBinding & { ref: string } = { ref: 'master', file: 'release.yml', inputs: {}, required: true };
 const crate = 'pkg:cargo/git-remote-refs';
 const crateUrl = 'https://crates.io/crates/git-remote-refs/0.1.1';
 const release = 'github-release:kjanat/git-remote-refs';
 const go = 'pkg:golang/github.com/kjanat/git-remote-refs/go';
 const goUrl = 'https://pkg.go.dev/github.com/kjanat/git-remote-refs/go@v0.1.1';
-const policy = { phase: 'version', prefix: 'v', aliases: [], signed: true } as const;
+const policy = { phase: 'version', prefix: 'v', aliases: [] } as const;
 const runWithoutConfiguredStreamPackages: Target = (() => {
 	const configuration = structuredClone(run.configuration);
 	for (const stream of Object.values(configuration.streams)) delete stream.packages;

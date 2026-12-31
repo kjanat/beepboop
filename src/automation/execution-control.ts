@@ -28,6 +28,7 @@ import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/d
 import { approvalShaPattern } from '@/domain/release-start.ts';
 import type { ReleaseStopProgress } from '@/domain/release-stop.ts';
 import { stopNotice } from '@/domain/release-stop.ts';
+import { requireReady } from '@/domain/repository.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import { releaseTagInput } from '@/domain/workflow-inputs.ts';
 import { readReleaseById } from '@/github/release-resources.ts';
@@ -57,6 +58,7 @@ import {
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
 	acceptsOwnerMerge,
+	createExecution,
 	currentWorkflowRedispatchable,
 	deriveExecution,
 	inState,
@@ -84,7 +86,7 @@ import type {
 	ResumableDependentOperations,
 } from '@/release/domain/execution/types.ts';
 import { canResumeSuccessfulExecution } from '@/release/domain/execution-facts.ts';
-import { releaseEventId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { managedReleaseForObservedTag, releaseEventId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
 import { landsByCommit } from '@/release/domain/preparation-request.ts';
@@ -258,7 +260,28 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					yield* executions.put(cancelled);
 				}
 			});
-			const storeReleasePlan = Effect.fnUntraced(function*(releaseExecution: Execution, existing: boolean) {
+			/** Its version tag gets a new object, so aliases need a new plan. */
+			const freshMember = (stored: Execution, workflow: Execution['workflow']): Execution => ({
+				...readyForFreshRun(stored, workflow),
+				...(stored.workflow?.refs?.phase === 'aliases' ? { refPlan: undefined } : {}),
+			});
+			/** A release that starts over takes its operations along: failed ones run again, and all get its configuration. */
+			const restartedMember = (stored: Execution, member: Execution): Execution => ({
+				...(stored.state === 'failed' && stored.workflow?.mode !== 'observe'
+					? freshMember(stored, member.workflow)
+					: stored),
+				...(stored.state !== 'succeeded' && stored.workflow?.mode !== 'observe'
+					? { workflow: member.workflow, dependencies: member.dependencies }
+					: {}),
+				configuration: member.configuration,
+				configurationSha: member.configurationSha,
+				...(member.presetShas ? { presetShas: member.presetShas } : {}),
+			});
+			const storeReleasePlan = Effect.fnUntraced(function*(
+				releaseExecution: Execution,
+				existing: boolean,
+				restarts = false,
+			) {
 				if (
 					releaseExecution.operation !== releaseOperation || releaseExecution.releaseSet
 					|| releaseExecution.trigger.kind !== 'release'
@@ -289,13 +312,14 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						sourceSha: releaseExecution.sourceSha,
 						version: releaseExecution.version,
 					});
-					if (!(yield* executions.stored(member.id))) {
+					const stored = yield* executions.stored(member.id);
+					if (!stored || restarts) {
 						incoming.set(operation, member.id);
 						entries.push({
 							entity: 'execution',
 							id: member.id,
 							repositoryId: member.repositoryId,
-							value: identifyExecution(member),
+							value: identifyExecution(stored ? restartedMember(stored, member) : member),
 						});
 					}
 				}
@@ -550,6 +574,20 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				return yield* executions.get(anchor.id);
 			});
 
+			const liftCancellation = Effect.fnUntraced(function*(execution: Execution) {
+				const scope = releaseScope(execution);
+				const cancelled = (yield* executions.all).find(entry =>
+					entry.releaseCancelledBy !== undefined && releaseScope(entry) === scope
+				);
+				if (!cancelled || (yield* executions.releaseStopped(execution, scope))) {
+					return yield* precondition(releaseCancelled);
+				}
+				if (cancelled.stopProgress?.phase === 'unconfirmed') {
+					return yield* precondition(stopNotice(cancelled.stopProgress));
+				}
+				yield* executions.put(cancelled).pipe(Effect.provideService(ResumingExecution, cancelled.id));
+			});
+
 			const stalledDependentOperations = Effect.fnUntraced(function*(stream: StreamName) {
 				const all = yield* executions.all;
 				const releases = all.filter(run =>
@@ -568,6 +606,150 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					);
 				const duplicates = releases.filter(run => run.version === latest?.version && unapprovedRelease(run));
 				return { all, latest, stalled, duplicates };
+			});
+
+			const enqueue = Effect.fnUntraced(function*(
+				requested: Execution,
+				inferredFromRef?: string,
+				reason: 'start' | 'retry' = 'start',
+			) {
+				let execution = requested;
+				if (Boolean(execution.workflow) === (execution.preparation?._tag === 'Managed')) {
+					return yield* precondition('Execution needs exactly one runner');
+				}
+				if (
+					execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
+					&& !execution.manifestTargets && !execution.manifestVersions && execution.workflow?.publications?.length
+				) {
+					execution.manifestTargets = yield* resolveTargets(execution);
+				}
+				const stored = yield* executions.stored(execution.id);
+				const startsRelease = execution.operation === releaseOperation && execution.started !== undefined
+					&& !execution.started.ownerMerge && execution.approvedBy === startApprover && !execution.releaseSet;
+				const restore = startsRelease && stored?.state === 'succeeded'
+					? yield* refs.tagsToRestore(stored, execution.workflow?.refs, reason)
+					: undefined;
+				if (yield* executions.releaseStopped(execution)) {
+					const restarts = startsRelease
+						&& (!stored || restore || restartedRelease(stored, execution).kind !== 'unchanged');
+					const resumes = !restarts && startsRelease && stored?.state === 'succeeded' && (yield* refs.tagged(stored));
+					if (!restarts && !resumes) return yield* precondition(releaseCancelled);
+					const stopped = resumes
+						? (yield* executions.all).filter(other =>
+							other.operation !== releaseOperation && other.stream === execution.stream
+							&& other.version === execution.version && retiredStates.includes(other.state) && other.releaseCancelledBy
+							&& other.runId !== undefined
+						)
+						: [];
+					yield* liftCancellation(execution);
+					for (const { id } of stopped) {
+						const run = yield* executions.get(id);
+						yield* dispatcher.redispatch(run, reopened(run.publications), { kind: 'retry-requested' });
+					}
+				}
+				if (stored && restore) {
+					execution = {
+						...execution,
+						sourceSha: stored.sourceSha,
+						changelogCorrection: stored.changelogCorrection,
+						...(restore.tagMoves.length ? { tagMoves: restore.tagMoves } : {}),
+						...(restore.refPlan ? { refPlan: restore.refPlan, moduleTags: stored.moduleTags } : {}),
+						supersededRuns: [...(stored.supersededRuns ?? []), ...(stored.runId === undefined ? [] : [stored.runId])],
+					};
+				}
+				const registration = inferredFromRef === undefined
+					? undefined
+					: yield* workflowRegistration(execution, inferredFromRef);
+				const prior = restore ? undefined : yield* executions.stored(execution.id);
+				if (prior && execution.started?.ownerMerge && !acceptsOwnerMerge(prior, execution.started)) return prior;
+				if (prior?.operation === prepareOperation && prior.versionPrMerge !== execution.versionPrMerge) {
+					return yield* precondition(
+						`${execution.version} of ${execution.stream} is already being prepared with versionPrMerge ${
+							prior.versionPrMerge ?? 'from the stream'
+						}`,
+					);
+				}
+				if (
+					prior?.state === 'awaiting-approval' && prior.approvedBy === undefined
+					&& execution.approvedBy === startApprover
+				) {
+					const started = withoutApprovalRequest({
+						...prior,
+						approvedBy: execution.approvedBy,
+						...(execution.started ? { started: execution.started } : {}),
+						...(execution.initiatedBy ? { initiatedBy: execution.initiatedBy } : {}),
+					});
+					yield* executions.put(started);
+					return started;
+				}
+				if (prior?.operation === releaseOperation && execution.approvedBy === startApprover) {
+					return yield* restartRelease(prior, execution);
+				}
+				if (prior?.operation === prepareOperation && execution.started && retiredStates.includes(prior.state)) {
+					return yield* restartPreparation(prior, execution.started);
+				}
+				if (
+					prior?.operation === prepareOperation && execution.started
+					&& (!prior.started || (execution.started.force && !prior.started.force))
+				) {
+					const upgraded = startedPreparation(prior, execution.started);
+					yield* executions.put(upgraded);
+					yield* restate(prior, upgraded);
+					return upgraded;
+				}
+				if (prior) {
+					if (registration) yield* storage.writeAll([registration]);
+					return prior;
+				}
+				if (!(yield* storeReleasePlan(execution, false, restore !== undefined))) {
+					yield* supersedePending(execution);
+					yield* executions.put(execution, registration ? [registration] : []);
+				}
+				return execution;
+			});
+			const restoreTags = Effect.fnUntraced(function*(
+				execution: Execution,
+				action: 'retry' | 'redispatch',
+				actor: Actor,
+			) {
+				if (execution.operation !== releaseOperation && !retiredStates.includes(execution.state)) return false;
+				const release = (yield* executions.all).find(other =>
+					other.operation === releaseOperation && other.state === 'succeeded' && !other.releaseSet
+					&& other.stream === execution.stream && other.version === execution.version
+					&& (other.sourceSha === execution.sourceSha || managedReleaseForObservedTag(execution, other))
+				);
+				const record = yield* store.repositories.get(execution.repositoryId);
+				const stream = release && record?.configuration?.streams[release.stream];
+				if (!release || !record || !stream) return false;
+				if (!(yield* refs.tagsToRestore(release, stream.release.workflow?.refs, 'retry'))) return false;
+				const request = yield* createExecution(yield* requireReady(record), {
+					stream: release.stream,
+					operation: releaseOperation,
+					trigger: release.trigger,
+					sourceSha: release.sourceSha,
+					version: release.version,
+				});
+				if (request.id !== release.id) return false;
+				yield* enqueue(
+					{
+						...request,
+						approvedBy: startApprover,
+						initiatedBy: actor,
+						started: { via: release.started?.via ?? 'dashboard', actor },
+						...(action === 'redispatch' ? { currentWorkflow: true } : {}),
+					},
+					undefined,
+					'retry',
+				);
+				// Starting the release over leaves cancelled operations cancelled, except the one that is retried.
+				const retried = yield* executions.get(execution.id);
+				if (retried.id !== release.id && retried.workflow?.mode !== 'observe') {
+					yield* executions.put({
+						...(retried.state === 'cancelled' ? freshMember(retried, retried.workflow) : retried),
+						...(action === 'redispatch' ? { currentWorkflow: true } : {}),
+					});
+				}
+				return true;
 			});
 
 			return ExecutionControl.of({
@@ -708,67 +890,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					yield* gateway.ensureIssue(repository, repositoryId, issue);
 					yield* subscriptionIssues.markOpened(id);
 				}),
-				enqueue: Effect.fnUntraced(function*(execution: Execution, inferredFromRef?: string) {
-					if (Boolean(execution.workflow) === (execution.preparation?._tag === 'Managed')) {
-						return yield* precondition('Execution needs exactly one runner');
-					}
-					if (
-						execution.trigger.kind === 'observed' && execution.refNamespace === 'heads'
-						&& !execution.manifestTargets && !execution.manifestVersions && execution.workflow?.publications?.length
-					) {
-						execution.manifestTargets = yield* resolveTargets(execution);
-					}
-					if (yield* executions.releaseStopped(execution)) return yield* precondition(releaseCancelled);
-					const registration = inferredFromRef === undefined
-						? undefined
-						: yield* workflowRegistration(execution, inferredFromRef);
-					const prior = yield* executions.stored(execution.id);
-					if (prior && execution.started?.ownerMerge && !acceptsOwnerMerge(prior, execution.started)) return prior;
-					if (prior?.operation === prepareOperation && prior.versionPrMerge !== execution.versionPrMerge) {
-						return yield* precondition(
-							`${execution.version} of ${execution.stream} is already being prepared with versionPrMerge ${
-								prior.versionPrMerge ?? 'from the stream'
-							}`,
-						);
-					}
-					if (
-						prior?.state === 'awaiting-approval' && prior.approvedBy === undefined
-						&& execution.approvedBy === startApprover
-					) {
-						const started = withoutApprovalRequest({
-							...prior,
-							approvedBy: execution.approvedBy,
-							...(execution.started ? { started: execution.started } : {}),
-							...(execution.initiatedBy ? { initiatedBy: execution.initiatedBy } : {}),
-						});
-						yield* executions.put(started);
-						return started;
-					}
-					if (prior?.operation === releaseOperation && execution.approvedBy === startApprover) {
-						return yield* restartRelease(prior, execution);
-					}
-					if (prior?.operation === prepareOperation && execution.started && retiredStates.includes(prior.state)) {
-						return yield* restartPreparation(prior, execution.started);
-					}
-					if (
-						prior?.operation === prepareOperation && execution.started
-						&& (!prior.started || (execution.started.force && !prior.started.force))
-					) {
-						const upgraded = startedPreparation(prior, execution.started);
-						yield* executions.put(upgraded);
-						yield* restate(prior, upgraded);
-						return upgraded;
-					}
-					if (prior) {
-						if (registration) yield* storage.writeAll([registration]);
-						return prior;
-					}
-					if (!(yield* storeReleasePlan(execution, false))) {
-						yield* supersedePending(execution);
-						yield* executions.put(execution, registration ? [registration] : []);
-					}
-					return execution;
-				}),
+				enqueue: (execution, inferredFromRef) => enqueue(execution, inferredFromRef),
 				approve: Effect.fnUntraced(
 					function*(id: string, commitSha: string, actor: Actor, mode: ApprovalMode) {
 						const execution = yield* executions.get(id);
@@ -870,6 +992,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 							return yield* precondition(
 								`Release ${takeover.id} takes over the version tag of ${execution.version}; retry that release instead`,
 							);
+						}
+						if ((action === 'retry' || action === 'redispatch') && (yield* restoreTags(execution, action, actor))) {
+							yield* store.audit(actor, `execution.${action}`, id);
+							return yield* executions.get(id);
 						}
 						// A stopped member remains retryable until Cloudflare accepts the restart.
 						const stopped = Boolean(execution.releaseCancelledBy);

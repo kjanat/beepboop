@@ -1,7 +1,7 @@
 import { Clock, Context, Effect, Layer, Option } from 'effect';
 import { Automation } from '@/automation/service.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
-import type { RefChange, RefPlan } from '@/domain/refs.ts';
+import type { PlannedRef, PlannedRefs, RefChange, RefPlan } from '@/domain/refs.ts';
 import { plannedTagOid, tagObjectId, tagPayload } from '@/domain/refs.ts';
 import { compareCommits } from '@/github/commit-resources.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
@@ -10,6 +10,8 @@ import type { Signer } from '@/github/signing.ts';
 import { TagSigner } from '@/github/signing.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { re2 } from '@/kernel/text/re2.ts';
+
+const signerMissing = 'Signed tags require the signing service. Remove refs.signed to publish unsigned tags.';
 
 const signingKey = Effect.fnUntraced(function*(signer: Signer) {
 	const identity = yield* signer.identity;
@@ -38,7 +40,8 @@ export const containsAncestry = Effect.fnUntraced(function*(
 });
 
 export class TagSigning extends Context.Service<TagSigning, {
-	readonly sign: (plan: RefPlan, message?: string) => Effect.Effect<RefPlan, DomainError>;
+	/** Decides about signing where the policy leaves it open: a new annotated tag is signed when a signer is available. */
+	readonly sign: (plan: PlannedRefs, message?: string) => Effect.Effect<RefPlan, DomainError>;
 	readonly publish: (
 		repositoryId: number,
 		plan: RefPlan,
@@ -82,16 +85,22 @@ export class TagSigning extends Context.Service<TagSigning, {
 				});
 			});
 			return TagSigning.of({
-				sign: Effect.fnUntraced(function*(plan: RefPlan, message = `Release ${plan.version}`) {
-					const needsObject = (change: RefChange) =>
-						change.annotated && !change.object && (change.expected === null || change.replaces);
-					const signed = plan.changes.some(change => needsObject(change) && change.signed);
-					const signer = signed ? yield* signers.current : Option.none<Signer>();
-					if (signed && Option.isNone(signer)) return yield* precondition('Signed tags require the signing service');
+				sign: Effect.fnUntraced(function*(plan: PlannedRefs, message = `Release ${plan.version}`) {
+					const needsObject = (change: PlannedRef) =>
+						change.annotated && !change.object && (change.expected === null || change.replaces === true);
+					const signable = plan.changes.some(change => needsObject(change) && change.signed !== false);
+					const signer = signable ? yield* signers.current : Option.none<Signer>();
+					const planned = plan.changes.map((change): RefChange => ({
+						...change,
+						signed: change.signed ?? (needsObject(change) && Option.isSome(signer)),
+					}));
+					if (Option.isNone(signer) && planned.some(change => needsObject(change) && change.signed)) {
+						return yield* precondition(signerMissing);
+					}
 					const key = Option.isSome(signer) ? yield* signingKey(signer.value) : undefined;
 					const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
 					const changes = yield* Effect.forEach(
-						plan.changes,
+						planned,
 						Effect.fnUntraced(function*(change) {
 							if (!needsObject(change)) return change;
 							if (!change.signed) {
@@ -104,7 +113,7 @@ export class TagSigning extends Context.Service<TagSigning, {
 									),
 								};
 							}
-							if (!key || Option.isNone(signer)) return yield* precondition('Signed tags require the signing service');
+							if (!key || Option.isNone(signer)) return yield* precondition(signerMissing);
 							const payload = tagPayload(change, message, key.tagger);
 							const signature = yield* signer.value.sign(payload, `beepboop:${plan.repository}`);
 							return { ...change, object: payload + signature + (signature.endsWith('\n') ? '' : '\n') };
@@ -172,7 +181,12 @@ export class TagSigning extends Context.Service<TagSigning, {
 								token,
 							);
 							const current = head?.object.sha ?? null;
-							if (current === ancestry.oid) landed.push(ancestry.ref);
+							if (distribution?.landed) {
+								if (
+									head?.object.type !== 'commit'
+									|| !(yield* containsAncestry(gateway, repository, token, ancestry.oid, head.object.sha))
+								) return yield* precondition(`${ancestry.ref} no longer contains the distribution of this release`);
+							} else if (current === ancestry.oid) landed.push(ancestry.ref);
 							else if (current === ancestry.expected) updates.push(ancestry);
 							else if (
 								distribution && !updates.length && head?.object.type === 'commit'

@@ -657,7 +657,7 @@ describe('1.1.0 was published, then the same version was pushed again', () => {
 			workflow: {
 				...defined(release.workflow),
 				publications: [notes.id],
-				refs: { phase: 'version', prefix: 'v', signed: true, aliases: [] },
+				refs: { phase: 'version', prefix: 'v', aliases: [] },
 			},
 			moduleTags: [libTag],
 			publications: [notes, tags],
@@ -2611,7 +2611,7 @@ describe('following a release', () => {
 				attempts: 1,
 				runId: 321,
 				workflowSha: commit,
-				workflow: { ...workflow, refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } },
+				workflow: { ...workflow, refs: { phase: 'version', prefix: 'v', aliases: [], kind: 'annotated' } },
 			});
 			return {
 				failedJob,

@@ -3,9 +3,11 @@ import { Effect, Exit, Schema } from 'effect';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { registry } from '@/domain/package-publication.ts';
+import { refPolicy } from '@/domain/ref-policy.ts';
 import type { RefPolicy } from '@/domain/refs.ts';
 import { semVer } from '@/domain/version.ts';
 import { fileSource, tagSource } from '@/domain/version-tags.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import { planRefs, streamModuleTagPrefixes, versionTagged } from '@/release/domain/refs.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
 
@@ -56,6 +58,19 @@ test('a version ref plan keeps a module tag that already names the release commi
 		planRefs(policy, '1.1.0', commit, [{ name: 'go/v1.1.0', oid, commit }], ['go/v']),
 	);
 	expect(changes[1]).toEqual({ name: 'go/v1.1.0', expected: oid, commit, annotated: true, signed: false });
+});
+
+test.each([
+	{ setting: {}, annotated: true, signed: undefined },
+	{ setting: { kind: 'annotated' }, annotated: true, signed: undefined },
+	{ setting: { kind: 'lightweight' }, annotated: false, signed: false },
+	{ setting: { signed: true }, annotated: true, signed: true },
+	{ setting: { signed: false }, annotated: true, signed: false },
+	{ setting: { annotated: false }, annotated: false, signed: false },
+])('refs with $setting create version tags with annotated: $annotated, signed: $signed', async expected => {
+	const written = decodeSync(refPolicy, { phase: 'version', ...expected.setting });
+	const [tag] = await Effect.runPromise(planRefs(written, '1.1.0', commit, []));
+	expect(tag).toMatchObject({ annotated: expected.annotated, signed: expected.signed });
 });
 
 test('a version ref plan refuses a module tag on another commit', async () => {

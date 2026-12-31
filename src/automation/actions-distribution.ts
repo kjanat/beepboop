@@ -10,7 +10,7 @@ import type { GitFileMode } from '@/domain/git-file-modes.ts';
 import { isGitFileMode } from '@/domain/git-file-modes.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import type { RefPlan } from '@/domain/refs.ts';
+import type { PlannedRefs } from '@/domain/refs.ts';
 import { compareVersions } from '@/domain/semver.ts';
 import type { RevisionFiles } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
@@ -56,7 +56,7 @@ export const prepareActions = Effect.fn('prepareActions')(function*(
 	files: readonly ActionFile[],
 	previous: string | null,
 	signer: Signer,
-): Effect.fn.Return<{ plan: RefPlan; branch: RefUpdate } | undefined, DomainError> {
+): Effect.fn.Return<{ plan: PlannedRefs; branch: RefUpdate } | undefined, DomainError> {
 	const { repository, repositoryId, sha } = identity;
 	const problem = distributionPathProblem(files.map(file => file.path));
 	if (problem) return yield* precondition(problem);
@@ -195,7 +195,7 @@ export const prepareActions = Effect.fn('prepareActions')(function*(
 	const versions = yield* planRefs({ phase: 'version', prefix: 'v', signed: true, aliases: [] }, version, oid, tags);
 	// The version and its aliases land in the same push, so evaluate series membership with the pending version.
 	const aliases = yield* planRefs(
-		{ phase: 'aliases', prefix: 'v', signed: false, aliases: ['major', 'minor'] },
+		{ phase: 'aliases', prefix: 'v', aliases: ['major', 'minor'] },
 		version,
 		oid,
 		[...tags, { name: `v${version}`, oid, commit: oid }],

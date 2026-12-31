@@ -14,7 +14,7 @@ import { discover } from '@/discovery/domain/discover.ts';
 import { builtinPresets } from '@/domain/configuration/builtin-presets.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
-import { actionAliasesWorkflowFile, actionReleaseWorkflowFile } from '@/domain/setup-choices-and-requests.ts';
+import { actionReleaseWorkflowFile } from '@/domain/setup-choices-and-requests.ts';
 import { parseSetupPlan } from '@/domain/setup-plan.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
@@ -56,21 +56,19 @@ test('ref publisher inspection preserves a failed metadata response read and its
 	expect(inspected.failure.cause).toBe(cause);
 });
 
-test('the github-action preset names the release and aliases workflows that setup generates', () => {
+test('the github-action preset names the release workflow that setup generates', () => {
 	const file = mutableStruct({ file: Schema.String });
 	const preset = decodeSync(
 		mutableStruct({
 			streams: mutableStruct({
 				main: mutableStruct({
 					release: mutableStruct({ workflow: file }),
-					workflows: mutableStruct({ aliases: file }),
 				}),
 			}),
 		}),
 		builtinPresets['github-action'],
 	);
 	expect(preset.streams.main.release.workflow.file).toBe(actionReleaseWorkflowFile);
-	expect(preset.streams.main.workflows.aliases.file).toBe(actionAliasesWorkflowFile(defaultStreamName));
 });
 
 test('Yarn build suggestions respect the packageManager major version', () => {
@@ -140,7 +138,7 @@ test('manual publication workflows inherit their configured ref prefix and recei
 	const files = { ...source.files, ...Object.fromEntries(first.edits.map(edit => [edit.path, edit.after])) };
 	const config = JSON.parse(defined(files['.github/beepboop.json']));
 	delete config.streams.main.release.workflow.setup;
-	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'tool-v', signed: true };
+	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'tool-v' };
 	delete config.streams.main.workflows;
 	files['.github/beepboop.json'] = JSON.stringify(config);
 	delete files['.github/workflows/action-aliases.yml'];
@@ -289,7 +287,6 @@ runs:
 		expect(config.streams.main.release.workflow.refs).toEqual({
 			phase: 'version',
 			prefix: 'v',
-			signed: true,
 			immutable: true,
 		});
 		expect(config.streams.main.versionSource).toEqual({ kind: 'tags', prefix: 'v' });
@@ -300,9 +297,8 @@ runs:
 		const release = defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after;
 		expect(release).toContain('/actions/publish-release@');
 		expect(release).not.toContain('bun run build');
-		const aliases = defined(plan.edits.find(edit => edit.path === '.github/workflows/action-aliases.yml')).after;
-		expect(aliases).toContain('operation: aliases');
-		expect(aliases).toContain('/actions/publish-refs@');
+		expect(config.streams.main.workflows.aliases.file).toBeUndefined();
+		expect(plan.edits.some(edit => edit.path.endsWith('action-aliases.yml'))).toBe(false);
 	}
 });
 
@@ -354,8 +350,8 @@ runs:
 	expect(stream.workflows.aliases.refs.aliases).toEqual(['major', 'minor']);
 });
 
-test.each([{ signed: true }, { annotated: true }])(
-	'setup preserves the alias policy %j and checks unchanged alias workflow pins',
+test.each([{ signed: true }, { kind: 'annotated' }])(
+	'setup preserves the alias policy %j',
 	async policy => {
 		const source = snapshot({ 'action.yml': 'runs: {using: composite, steps: []}' });
 		const choices: SetupChoices = {
@@ -378,14 +374,41 @@ test.each([{ signed: true }, { annotated: true }])(
 			plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after ?? files['.github/beepboop.json'],
 		);
 		expect(next.streams.main.workflows.aliases.refs).toEqual(config.streams.main.workflows.aliases.refs);
-		const aliasPath = '.github/workflows/action-aliases.yml';
-		const pin = 'kjanat/beepboop/actions/publish-refs@v1.17.7';
-		files[aliasPath] = defined(files[aliasPath]).replace('kjanat/beepboop/actions/publish-refs@v1', pin);
-		const pinned = await preview(snapshot(files), choices);
-		expect(pinned.edits.some(edit => edit.path === aliasPath)).toBe(false);
-		expect(pinned.blockers.join(' ')).toContain(`Cannot verify server-side ref publication for ${pin}`);
 	},
 );
+
+test('setup hands the aliases of an earlier generated workflow to Beepboop and says to delete that file', async () => {
+	const workflow = '.github/workflows/action-aliases.yml';
+	const refs = { phase: 'aliases', prefix: 'v', aliases: ['major', 'minor'] };
+	const source = snapshot({
+		'action.yml': 'runs: {using: composite, steps: []}',
+		[workflow]: 'on: workflow_dispatch\njobs: {}\n',
+		'.github/workflows/release.yml': 'on: workflow_dispatch\njobs: {}\n',
+		'.github/beepboop.json': JSON.stringify({
+			streams: {
+				main: {
+					versionSource: { kind: 'tags', prefix: 'v' },
+					release: { workflow: { file: 'release.yml', refs: { phase: 'version', immutable: true } } },
+					workflows: {
+						aliases: { file: 'action-aliases.yml', ref: 'master', needs: ['release'], publications: [], refs },
+					},
+				},
+			},
+		}),
+	});
+	const plan = await preview(source, {
+		streams: [{
+			name: defaultStreamName,
+			packages: [],
+			mustPublish: [],
+			versionScope: 'none',
+			actionRelease: { kind: 'source' },
+		}],
+	});
+	const config = JSON.parse(defined(plan.edits.find(edit => edit.path === '.github/beepboop.json')).after);
+	expect(config.streams.main.workflows.aliases).toEqual({ needs: ['release'], refs });
+	expect(plan.notes).toContain('action-aliases.yml: Beepboop now moves the aliases itself. Delete this workflow.');
+});
 
 test('adopting action aliases blocks an unrelated aliases operation without replacing it', async () => {
 	const source = snapshot({
@@ -418,7 +441,7 @@ runs:
 	config.streams.main.workflows.aliases = ownerAliases;
 	files['.github/beepboop.json'] = JSON.stringify(config);
 	const plan = await preview(snapshot(files), choices);
-	expect(plan.blockers.some(blocker => blocker.includes('aliases operation or workflow is already in use'))).toBe(true);
+	expect(plan.blockers.some(blocker => blocker.includes('aliases operation is already in use'))).toBe(true);
 	const next = JSON.parse(
 		plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after ?? files['.github/beepboop.json'],
 	);
@@ -523,7 +546,6 @@ runs:
 	const config = JSON.parse(defined(plan.edits.find(edit => edit.path === '.github/beepboop.json')).after);
 	expect(config.streams.main.release.workflow.refs).toMatchObject({
 		immutable: true,
-		signed: true,
 		distribution: { files, ancestry: 'ours' },
 	});
 	const content = defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after;

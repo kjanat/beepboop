@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
+import { begin, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, FakeGitHub, filesAt, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
+import { executions } from '@root/test/support/releases.ts';
 import { npmManifest, passChecks, publishWorkflow, runWorkflow } from '@root/test/support/repositories.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
@@ -205,7 +207,7 @@ async function fixture(
 		return { execution, identity };
 	};
 	const releaseExecution = await create('release');
-	return { repository, source, coordinator, signer, releaseExecution, create, settings };
+	return { repository, source, api, coordinator, signer, releaseExecution, create, settings };
 }
 
 function recordRelease(repository: Repository, target: string, authorId: number) {
@@ -632,6 +634,71 @@ test.each(['push', 'workflow_dispatch'])(
 		expect((await coordinator.execution(id))?.sourceSha).toBe(source);
 	},
 );
+
+test('deleting the tags of one distribution one after the other brings each back unchanged', async () => {
+	const { coordinator, releaseExecution, repository, api } = await fixture({ companion: true });
+	const { execution, identity } = releaseExecution;
+	const plan = await coordinator.refs(execution.id, identity, files);
+	await coordinator.publishRelease(execution.id, identity);
+	await completeRun(repository, identity.runId, 'success');
+	for (const { id } of await executions(api)) {
+		if (id !== execution.id) await api('/api/executions/cancel', { id });
+	}
+	for (const tag of ['tags/go/v1.2.3', 'tags/v1.2.3']) {
+		const oid = defined(repository.refs.get(tag));
+		repository.refs.delete(tag);
+		const reply = await api('/api/executions/recover', { id: execution.id, recovery: 'retry' });
+		expect(reply).toMatchObject({ status: 200 });
+		await world.wait(16_000);
+		const run = defined(repository.runs.findLast(entry => entry.path === '.github/workflows/publish.yml'));
+		run.status = 'in_progress';
+		await begin(world, runIdentity(repository, run, 'publish.yml'), execution.id, 'main', 'release');
+		const again = { ...identity, runId: run.id, sha: run.headSha, workflowSha: run.headSha };
+		const restored = await coordinator.refs(execution.id, again, files);
+		expect(restored.distribution).toMatchObject(defined(plan.distribution));
+		expect(repository.refs.get(tag)).toBe(oid);
+		await coordinator.publishRelease(execution.id, again);
+		await completeRun(repository, run.id, 'success');
+	}
+});
+
+test('retrying a workflow that ran on a deleted distribution tag makes that tag again', async () => {
+	const { coordinator, releaseExecution, repository, api, source } = await fixture({ observeAliases: true });
+	const { execution, identity } = releaseExecution;
+	const plan = await coordinator.refs(execution.id, identity, files);
+	await coordinator.publishRelease(execution.id, identity);
+	await completeRun(repository, identity.runId, 'success');
+	const commit = defined(plan.distribution).commit;
+	repository.runs.push({
+		...defined(repository.runs.find(entry => entry.id === identity.runId)),
+		id: 9001,
+		path: '.github/workflows/aliases.yml',
+		event: 'push',
+		headSha: commit,
+		headBranch: 'v1.2.3',
+		inputs: {},
+	});
+	const observed = defined(repository.runs.at(-1));
+	observed.conclusion = 'failure';
+	await world.workflowRun(repository, observed, 'failure', 'push');
+	await world.wait(16_000);
+	const failed = defined((await executions(api)).find(entry => entry.operation === 'aliases'));
+	expect([failed.state, failed.sourceSha === commit, commit === source]).toEqual(['failed', true, false]);
+	for (const { id } of await executions(api)) {
+		if (id !== execution.id && id !== failed.id) await api('/api/executions/cancel', { id });
+	}
+
+	repository.refs.delete('tags/v1.2.3');
+	expect(await api('/api/executions/recover', { id: failed.id, recovery: 'retry' })).toMatchObject({ status: 200 });
+	await world.wait(16_000);
+	const run = defined(repository.runs.findLast(entry => entry.path === '.github/workflows/publish.yml'));
+	expect(run.id).not.toBe(identity.runId);
+	run.status = 'in_progress';
+	await begin(world, runIdentity(repository, run, 'publish.yml'), execution.id, 'main', 'release');
+	const again = { ...identity, runId: run.id, sha: run.headSha, workflowSha: run.headSha };
+	expect((await coordinator.refs(execution.id, again, files)).distribution?.commit).toBe(commit);
+	expect(repository.refs.has('tags/v1.2.3')).toBe(true);
+});
 
 test('aliases inherit the completed release distribution without changing source identity', async () => {
 	const { coordinator, releaseExecution, repository, source, create } = await fixture();

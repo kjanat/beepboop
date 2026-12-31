@@ -86,7 +86,7 @@ test('setup leaves a partial ref policy for preset resolution', async () => {
 	expect(JSON.stringify(document.streams?.main)).toBe(JSON.stringify(main));
 	const { configuration } = await resolvedRepositoryConfiguration(snapshot);
 	const stream = configuration.streams[streamName('main')];
-	expect(stream?.release.workflow?.refs).toMatchObject({ phase: 'version', signed: true, immutable: true });
+	expect(stream?.release.workflow?.refs).toMatchObject({ phase: 'version', immutable: true });
 	expect(stream?.workflows.aliases?.refs).toMatchObject({ phase: 'aliases', aliases: ['major'] });
 });
 

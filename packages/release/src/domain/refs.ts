@@ -6,7 +6,8 @@ import { matchesPackage, packageId } from '@/domain/package-identity.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 import type { AliasMetadata } from '@/domain/ref-policy.ts';
-import type { ModuleTag, RefChange, RefPolicy, RefState } from '@/domain/refs.ts';
+import { tagForm } from '@/domain/ref-policy.ts';
+import type { ModuleTag, PlannedRef, RefPolicy, RefState } from '@/domain/refs.ts';
 import { aliasSeries, compareVersions, isPrerelease } from '@/domain/semver.ts';
 import type { SemVer } from '@/domain/version.ts';
 import { parseTag, semVer, tagFor } from '@/domain/version.ts';
@@ -119,7 +120,7 @@ type Alias = Exclude<RefPolicy['aliases'][number], string>;
 interface AliasTarget {
 	alias: Alias;
 	series: string;
-	change: RefChange;
+	change: PlannedRef;
 	previous: string | undefined;
 }
 
@@ -170,7 +171,7 @@ export function planRefs(
 	modulePrefixes: string[] = [],
 	reclaims: readonly RefState[] = [],
 	read?: ReadMetadata,
-): Effect.Effect<RefChange[], DomainError> {
+): Effect.Effect<PlannedRef[], DomainError> {
 	return Effect.gen(function*() {
 		const normalized = yield* fromSync(() => Schema.decodeSync(semVer)(version));
 		const conflict = tagConflict(
@@ -185,15 +186,16 @@ export function planRefs(
 		const tag = tagFor(policy, normalized);
 		const full = refs.find(ref => ref.name === tag);
 		if (policy.phase === 'version') {
+			const form = tagForm(policy);
 			return versionTags(policy, normalized, modulePrefixes).map(name => {
 				const existing = refs.find(ref => ref.name === name);
 				return {
 					name,
 					expected: existing?.oid ?? null,
 					commit,
-					annotated: policy.annotated !== false,
-					signed: policy.signed,
-					...(existing && existing.commit !== commit ? { replaces: true } : {}),
+					annotated: form.kind === 'annotated',
+					signed: form.signed,
+					...(existing && (existing.commit !== commit || reclaimed(existing, reclaims)) ? { replaces: true } : {}),
 				};
 			});
 		}
@@ -212,15 +214,14 @@ export function planRefs(
 			}
 			if (targets.some(target => target.change.name === name)) return yield* precondition(`Duplicate alias ${name}`);
 			const old = refs.find(ref => ref.name === name);
-			const kind = alias.kind ?? (policy.signed ? 'signed' : policy.annotated ? 'annotated' : 'lightweight');
-			const annotated = kind !== 'lightweight';
+			const form = tagForm(policy, alias);
 			const change = {
 				name,
 				expected: old?.oid ?? null,
 				commit,
-				annotated,
-				signed: kind === 'signed',
-				...(old && (annotated || old.oid !== commit) ? { replaces: true } : {}),
+				annotated: form.kind === 'annotated',
+				signed: form.signed,
+				...(old && (form.kind === 'annotated' || old.oid !== commit) ? { replaces: true } : {}),
 			};
 			targets.push({ alias, series, previous: old?.commit, change });
 		}
@@ -246,7 +247,7 @@ export function refsLanded(
 			const ref = refs.find(ref => ref.name === change.name);
 			if (!ref || ref.commit !== change.commit || change.annotated !== (ref.oid !== ref.commit)) return false;
 			if (change.signed && !verify) return false;
-			if (verify) yield* verify(ref, change.signed);
+			if (verify) yield* verify(ref, change.signed ?? false);
 		}
 		return true;
 	});

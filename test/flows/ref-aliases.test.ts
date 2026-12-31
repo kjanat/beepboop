@@ -11,13 +11,12 @@ const commit = 'a'.repeat(40), previous = 'b'.repeat(40), newer = 'c'.repeat(40)
 const version = { name: 'rshellcheck-v3.0.0', oid: 'd'.repeat(40), commit };
 const old = { name: 'upstream-0.12.0', oid: 'e'.repeat(40), commit: previous };
 const metadata = { file: 'tools/oracle.json', key: 'version' };
-const alias = { prefix: 'upstream-', metadata, kind: 'signed' } as const;
+const alias = { prefix: 'upstream-', metadata, kind: 'annotated', signed: true } as const;
 const policy: RefPolicy = {
 	phase: 'aliases',
 	promotionJob: 'Promote all stable registry aliases',
 	prefix: 'rshellcheck-v',
-	aliases: [alias, 'major', { series: 'minor', prefix: 'cli/v', kind: 'annotated' }],
-	signed: false,
+	aliases: [alias, 'major', { series: 'minor', prefix: 'cli/v', kind: 'annotated', signed: false }],
 };
 const refs = [version, { name: 'rshellcheck-v2.9.9', commit: previous, oid: previous }, old];
 
@@ -75,9 +74,9 @@ test.each([
 	{ reason: 'duplicate aliases', input: { aliases: [alias, alias] }, field: 'aliases', message: 'Duplicate alias' },
 	{
 		reason: 'signing a lightweight tag',
-		input: { signed: true, annotated: false },
-		field: 'annotated',
-		message: 'Signing requires an annotated tag',
+		input: { kind: 'lightweight', signed: true },
+		field: 'signed',
+		message: 'Only an annotated tag can be signed',
 	},
 	{
 		reason: 'empty promotion job',
@@ -237,7 +236,7 @@ test('prereleases skip metadata lookups and lightweight companion tags follow th
 	expect(
 		await Effect.runPromise(planRefs(policy, prerelease, commit, [{ ...version, name: policy.prefix + prerelease }])),
 	).toEqual([]);
-	const lightweight = { ...policy, phase: 'version', annotated: false, promotionJob: undefined } as const;
+	const lightweight = { ...policy, phase: 'version', kind: 'lightweight', promotionJob: undefined } as const;
 	const changes = await Effect.runPromise(planRefs(lightweight, '3.0.0', commit, [], ['go/v']));
 	expect(changes.map(change => [change.name, change.annotated, change.signed])).toEqual([
 		['rshellcheck-v3.0.0', false, false],

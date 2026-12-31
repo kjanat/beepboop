@@ -475,6 +475,15 @@
 								{
 									"type": "object",
 									"additionalProperties": {}
+								},
+								{
+									"properties": {
+										"workflow": {
+											"required": [
+												"file"
+											]
+										}
+									}
 								}
 							],
 							"propertyNames": {
@@ -1176,6 +1185,14 @@
 				}
 			]
 		},
+		"tagKind": {
+			"type": "string",
+			"enum": [
+				"annotated",
+				"lightweight"
+			],
+			"description": "annotated: a tag object with a message, which can be signed. lightweight: only a name for a commit. Default: annotated version tags, lightweight aliases."
+		},
 		"versionField": {
 			"anyOf": [
 				{
@@ -1429,12 +1446,21 @@
 							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
 						},
 						"kind": {
-							"type": "string",
-							"enum": [
-								"lightweight",
-								"annotated",
-								"signed"
+							"anyOf": [
+								{
+									"$ref": "#/$defs/tagKind"
+								},
+								{
+									"type": "string",
+									"enum": [
+										"signed"
+									]
+								}
 							]
+						},
+						"signed": {
+							"type": "boolean",
+							"description": "Annotated tags only. true: refuse to release without a signature. false: never sign. Default: sign whenever the signing service is available."
 						}
 					},
 					"required": [
@@ -1450,7 +1476,8 @@
 						"enum": [
 							"series",
 							"prefix",
-							"kind"
+							"kind",
+							"signed"
 						]
 					}
 				},
@@ -1498,12 +1525,21 @@
 							]
 						},
 						"kind": {
-							"type": "string",
-							"enum": [
-								"lightweight",
-								"annotated",
-								"signed"
+							"anyOf": [
+								{
+									"$ref": "#/$defs/tagKind"
+								},
+								{
+									"type": "string",
+									"enum": [
+										"signed"
+									]
+								}
 							]
+						},
+						"signed": {
+							"type": "boolean",
+							"description": "Annotated tags only. true: refuse to release without a signature. false: never sign. Default: sign whenever the signing service is available."
 						}
 					},
 					"required": [
@@ -1520,7 +1556,8 @@
 						"enum": [
 							"prefix",
 							"metadata",
-							"kind"
+							"kind",
+							"signed"
 						]
 					}
 				}
@@ -1542,6 +1579,20 @@
 							"type": "string",
 							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
 						},
+						"kind": {
+							"$ref": "#/$defs/tagKind"
+						},
+						"signed": {
+							"type": "boolean",
+							"description": "Annotated tags only. true: refuse to release without a signature. false: never sign. Default: sign whenever the signing service is available."
+						},
+						"promotionJob": {
+							"type": "string",
+							"minLength": 1
+						},
+						"immutable": {
+							"type": "boolean"
+						},
 						"aliases": {
 							"type": "array",
 							"items": {
@@ -1549,16 +1600,6 @@
 							}
 						},
 						"annotated": {
-							"type": "boolean"
-						},
-						"promotionJob": {
-							"type": "string",
-							"minLength": 1
-						},
-						"signed": {
-							"type": "boolean"
-						},
-						"immutable": {
 							"type": "boolean"
 						},
 						"distribution": {
@@ -1578,11 +1619,12 @@
 						"enum": [
 							"phase",
 							"prefix",
+							"kind",
+							"signed",
+							"promotionJob",
+							"immutable",
 							"aliases",
 							"annotated",
-							"promotionJob",
-							"signed",
-							"immutable",
 							"distribution"
 						]
 					}
@@ -1600,13 +1642,13 @@
 							"type": "string",
 							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
 						},
-						"aliases": {
-							"type": "array",
-							"items": {
-								"$ref": "#/$defs/refAlias"
-							}
+						"kind": {
+							"type": "string",
+							"enum": [
+								"annotated"
+							]
 						},
-						"annotated": {
+						"signed": {
 							"type": "boolean",
 							"enum": [
 								true
@@ -1615,13 +1657,19 @@
 						"promotionJob": {
 							"not": {}
 						},
-						"signed": {
+						"immutable": {
 							"type": "boolean",
 							"enum": [
 								true
 							]
 						},
-						"immutable": {
+						"aliases": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/refAlias"
+							}
+						},
+						"annotated": {
 							"type": "boolean",
 							"enum": [
 								true
@@ -1666,7 +1714,6 @@
 					},
 					"required": [
 						"phase",
-						"signed",
 						"immutable",
 						"distribution"
 					],
@@ -1680,17 +1727,34 @@
 						"enum": [
 							"phase",
 							"prefix",
+							"kind",
+							"signed",
+							"promotionJob",
+							"immutable",
 							"aliases",
 							"annotated",
-							"promotionJob",
-							"signed",
-							"immutable",
 							"distribution"
 						]
 					}
 				}
 			],
 			"allOf": [
+				{
+					"not": {
+						"required": [
+							"kind",
+							"signed"
+						],
+						"properties": {
+							"kind": {
+								"const": "lightweight"
+							},
+							"signed": {
+								"const": true
+							}
+						}
+					}
+				},
 				{
 					"properties": {
 						"aliases": {
@@ -1907,6 +1971,7 @@
 				},
 				"file": {
 					"type": "string",
+					"description": "Leave this out to let Beepboop move the aliases in refs itself",
 					"pattern": "^[\\w-][\\w.-]*\\.ya?ml$"
 				},
 				"ref": {
@@ -2191,9 +2256,6 @@
 					}
 				}
 			},
-			"required": [
-				"file"
-			],
 			"allOf": [
 				{
 					"type": "object",
@@ -2259,6 +2321,15 @@
 				{
 					"type": "object",
 					"additionalProperties": {}
+				},
+				{
+					"properties": {
+						"workflow": {
+							"required": [
+								"file"
+							]
+						}
+					}
 				}
 			],
 			"propertyNames": {
