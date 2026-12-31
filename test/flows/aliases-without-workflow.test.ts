@@ -17,7 +17,6 @@ eachWorld(created => {
 
 const npm = {
 	file: 'npm.yml',
-	mode: 'observe',
 	ref: 'refs/tags/v*',
 	needs: ['release'],
 	publications: ['pkg:npm/widget'],
@@ -36,7 +35,7 @@ const configuration = (refs: object) => ({
 	},
 });
 
-/** Releases a version: publish.yml pushes its tag, and that push starts npm.yml. */
+/** Releases a version: publish.yml pushes its tag, and Beepboop then starts npm.yml on that tag. */
 async function release(version: string, refs: object = majorAndMinor) {
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
@@ -45,7 +44,11 @@ async function release(version: string, refs: object = majorAndMinor) {
 		LICENSE: 'MIT License\n',
 		'.github/beepboop.json': JSON.stringify(configuration(refs)),
 		'.github/workflows/publish.yml': dispatchedPublishWorkflow('Publish', 'main', 'release', ''),
-		'.github/workflows/npm.yml': "on: { push: { tags: ['v*'] } }\njobs: {}\n",
+		'.github/workflows/npm.yml': dispatchedPublishWorkflow('npm', 'main', 'begin', '      - run: npm publish\n')
+			.replace(
+				'operation: release',
+				'operation: npm',
+			),
 	});
 	world.npm.publish('widget', '1.0.0');
 	const api = bearer(world, await world.cliSession());
@@ -71,19 +74,13 @@ async function release(version: string, refs: object = majorAndMinor) {
 	await world.workflowRun(repository, publish, 'success', 'workflow_dispatch');
 	await world.wait(16_000);
 
-	const npmRun: Run = {
-		...publish,
-		id: 9001,
-		path: '.github/workflows/npm.yml',
-		event: 'push',
-		headSha: sha,
-		headBranch: `v${version}`,
-		inputs: {},
-	};
 	const finishNpm = async () => {
 		world.npm.publish('widget', version);
-		repository.runs.push(npmRun);
-		await world.workflowRun(repository, npmRun, 'success', 'push');
+		const npmRun = repository.runs.find(run => run.path === '.github/workflows/npm.yml');
+		if (!npmRun) return;
+		npmRun.status = 'completed';
+		npmRun.conclusion = 'success';
+		await world.workflowRun(repository, npmRun, 'success', 'workflow_dispatch');
 		await world.wait(60_000);
 	};
 	const find = async (operation: string) =>
@@ -165,9 +162,7 @@ test('a cancelled release moves no alias', async () => {
 test.each([
 	{ what: 'moves no aliases', step: {} },
 	{ what: 'pushes version tags', step: { refs: { phase: 'version' } } },
-	{ what: 'observes a run', step: { mode: 'observe', refs: majorAndMinor } },
 	{ what: 'publishes a package', step: { publications: ['pkg:npm/widget'], refs: majorAndMinor } },
-	{ what: 'waits for a job', step: { refs: { ...majorAndMinor, promotionJob: 'Promote' } } },
 ])('an operation that $what needs a workflow file', ({ step }) => {
 	const parsed = parseRepositoryConfiguration({
 		streams: {

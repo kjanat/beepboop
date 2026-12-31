@@ -5,7 +5,6 @@ import { workflowEvidence } from '@/discovery/domain/workflow-analysis/workflow-
 import type { BinaryCandidate, BinaryRelease } from '@/domain/binary-platforms.ts';
 import { defaultBinaryTargets, unconfigured } from '@/domain/binary-platforms.ts';
 import type { Configuration, Stream, WorkflowBinding } from '@/domain/configuration/schema.ts';
-import { observeMode } from '@/domain/configuration/schema.ts';
 import { continuedVersion } from '@/domain/continued-version.ts';
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId, selectorKey } from '@/domain/package-identity.ts';
@@ -19,9 +18,9 @@ import { defaultStreamName, isStreamName } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
+import { withReleaseStages } from '@/setup/adopted-release-stages.ts';
 import { adoptionChoices } from '@/setup/adoption.ts';
 import { preparationWorkflowOf } from '@/setup/choices.ts';
-import { addGeneratedWorkflowsToObservedTagStreams } from '@/setup/observed-tag-stream-workflows.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
 import { actionReleaseOffer, standardActionAliases } from '@/setup/workflows/action-release.ts';
 
@@ -68,7 +67,7 @@ export function suggested(
 	if (!names.size) {
 		const adopted = adoptionChoices(graph, inventory, snapshot.repository.name);
 		if (adopted.length) {
-			return { streams: addGeneratedWorkflowsToObservedTagStreams(adopted, snapshot, inventory, graph) };
+			return { streams: withReleaseStages(adopted, snapshot, inventory, graph) };
 		}
 		names.add(defaultStreamName);
 	}
@@ -78,21 +77,10 @@ export function suggested(
 		const current: Stream | undefined = configured[name];
 		const packages = current?.packages?.map(key) ?? [];
 		const covered = current?.packages ? packages : inventory.packages.filter(publishable).map(packageId);
-		const observe = Object.entries(current?.workflows ?? {}).flatMap(([binding, workflow]) => {
-			if (workflow.mode !== observeMode || workflow.file === undefined) return [];
-			const needs = workflow.needs ?? [];
-			return [{
-				name: binding,
-				file: workflow.file,
-				...(workflow.ref === undefined ? {} : { ref: workflow.ref }),
-				publications: workflow.publications?.map(key) ?? covered,
-				...(needs.length ? { needs: [...needs] } : {}),
-			}];
-		});
 		const versionSource: SetupChoices['streams'][number]['versionSource'] = current?.versionSource
 			? { kind: 'tags', prefix: current.versionSource.prefix }
 			: undefined;
-		const selected = current?.packages || observe.length
+		const selected = current?.packages
 			? covered
 			: inventory.packages.filter(pkg =>
 				publishable(pkg) && (
@@ -133,7 +121,7 @@ export function suggested(
 		};
 		const operations = Object.entries(current?.workflows ?? {}).flatMap(([operation, binding]) => {
 			const configuredName = safeDecode(configuredOperation, operation);
-			if (!configuredName.success || binding.mode === observeMode || binding.file === undefined) return [];
+			if (!configuredName.success || binding.file === undefined) return [];
 			const before = previous?.operations?.find(entry => entry.name === operation);
 			const input = generator(binding, before);
 			const needs = [...(binding.needs ?? [])];
@@ -144,6 +132,7 @@ export function suggested(
 				...input,
 				name: configuredName.data,
 				file: binding.file,
+				...(binding.ref === undefined ? {} : { ref: binding.ref }),
 				needs,
 				...(backfill ? { backfill: true as const } : {}),
 				...(Object.keys(needsJobs).length
@@ -165,7 +154,6 @@ export function suggested(
 		streams.push({
 			name,
 			...(actionRelease ? { actionRelease } : {}),
-			...(observe.length ? { observe } : {}),
 			...(versionSource ? { versionSource } : {}),
 			...(companionModules.length ? { companionModules } : {}),
 			...(current?.versionFiles?.length ? { versionFiles: current.versionFiles } : {}),
@@ -186,7 +174,9 @@ export function suggested(
 			release: proposeBinaries(
 				choose(releaseOperation),
 				current?.release.workflow?.setup !== undefined
-					|| observe.some(entry => entry.publications.includes(key(`pkg:github/${snapshot.repository.name}`))),
+					|| Object.values(current?.workflows ?? {}).some(binding =>
+						binding.publications?.map(key).includes(key(`pkg:github/${snapshot.repository.name}`))
+					),
 				candidates.filter(candidate => selected.includes(candidate.package)),
 			),
 		});

@@ -3,6 +3,7 @@ import type { ManagerName } from '@/domain/catalog.ts';
 import { managerNames } from '@/domain/catalog.ts';
 import {
 	legacyStreamKey,
+	observedReleaseWorkflowName,
 	previousObservedReleaseWorkflowName,
 	previousReleaseStageName,
 } from '@/domain/configuration/legacy-names.ts';
@@ -20,14 +21,8 @@ import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
-import { precondition } from '@/domain/problems/domain-error.ts';
 import { refPolicyValue, tagForm } from '@/domain/ref-policy.ts';
-import {
-	observedReleaseWorkflowName,
-	observedReleaseWorkflowWithSuffix,
-	prepareOperation,
-	releaseOperation,
-} from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import {
 	legacyApprovalOfPublishWhen,
 	legacyBumpOfVersionLanding,
@@ -105,7 +100,7 @@ function identifiedBinding(binding: unknown, operations: OperationNames, publica
 function identifiedRefs(refs: unknown): unknown {
 	const policy = safeDecode(refPolicyValue, refs);
 	if (!policy.success) return refs;
-	const { phase, prefix, aliases, kind, signed = false, promotionJob, ...rest } = policy.data;
+	const { phase, prefix, aliases, kind, signed = false, ...rest } = policy.data;
 	return {
 		phase,
 		prefix,
@@ -117,7 +112,6 @@ function identifiedRefs(refs: unknown): unknown {
 		...(kind !== undefined && (policy.data.signed !== false || kind !== tagForm({ phase }).kind)
 			? { annotated: kind === 'annotated' }
 			: {}),
-		...(promotionJob === undefined ? {} : { promotionJob }),
 		signed,
 		...rest,
 	};
@@ -186,44 +180,6 @@ export function executionId(
 	return identityHash(repositoryId, stream, identifiedOperation(operation), executionTriggerKey(trigger)).pipe(
 		Effect.map(id => executionIdentifier.make(id)),
 	);
-}
-
-export type ReadStoredExecution = (id: ExecutionId) => Effect.Effect<Execution | undefined, DomainError>;
-
-export function resolveObservedExecution(
-	read: ReadStoredExecution,
-	repositoryId: number,
-	stream: StreamName,
-	operation: string,
-	trigger: Extract<ExecutionTrigger, { kind: 'observed' }>,
-): Effect.Effect<{ id: ExecutionId; existing?: Execution }, DomainError> {
-	return Effect.gen(function*() {
-		const preferred = identifiedOperation(operation);
-		// A migrated release workflow may have gained a suffix. Its sibling may own the literal
-		// observe-release hash, even though new identities normally hash that name as release.
-		const historical = operation === observedReleaseWorkflowName
-			? operation
-			: observedReleaseWorkflowWithSuffix.test(operation)
-			? observedReleaseWorkflowIdentityName
-			: undefined;
-		const candidates = historical === undefined ? [preferred] : [preferred, historical];
-		let available: ExecutionId | undefined;
-		for (const name of candidates) {
-			const hash = yield* identityHash(repositoryId, stream, name, executionTriggerKey(trigger));
-			const id = executionIdentifier.make(hash);
-			const existing = yield* read(id);
-			if (
-				existing?.repositoryId === repositoryId && existing.stream === stream
-				&& existing.operation === operation && sameExecutionTrigger(existing.trigger, trigger)
-			) return { id, existing };
-			// Only reuse the old release hash for a suffixed binding when its record already exists.
-			if (!existing && (name === preferred || operation === observedReleaseWorkflowName)) available ??= id;
-		}
-		if (available === undefined) {
-			return yield* precondition(`Execution ID already belongs to another operation: ${operation}`);
-		}
-		return { id: available };
-	});
 }
 
 function identityHash(repositoryId: number, scope: string, operation: string, key: string) {
@@ -376,24 +332,9 @@ export function releaseEventId(
 	}`;
 }
 
-export function observedTagNeedsRelease(execution: Execution): boolean {
-	return execution.trigger.kind === 'observed' && execution.workflow?.mode === 'observe'
-		&& (execution.refNamespace === 'tags' || execution.recoveryTag !== undefined)
-		&& execution.workflow.needs?.includes(releaseOperation) === true;
-}
-
-/** A distribution tag starts its workflow on the built commit, while approval stays bound to its source. */
+/** The tag of a distribution points to the built commit, while approval stays bound to its source. */
 export function releaseTagTarget(parent: Execution): string {
 	return parent.refPlan?.distribution?.commit ?? parent.sourceSha;
-}
-
-export function managedReleaseForObservedTag(execution: Execution, parent: Execution): boolean {
-	return observedTagNeedsRelease(execution) && parent.operation === releaseOperation
-		&& parent.trigger.kind !== 'observed' && parent.workflow !== undefined && parent.workflow.mode !== 'observe'
-		&& execution.version !== undefined && parent.repositoryId === execution.repositoryId
-		&& parent.repository === execution.repository
-		&& parent.stream === execution.stream && releaseTagTarget(parent) === execution.sourceSha
-		&& parent.version === execution.version;
 }
 
 type ReleaseEvent = Pick<

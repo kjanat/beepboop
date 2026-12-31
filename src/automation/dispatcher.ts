@@ -1,5 +1,6 @@
 import { Clock, Context, DateTime, Effect, Layer } from 'effect';
 import { GitHubReleases } from '@/automation/github-releases.ts';
+import { dependenciesPastJobs } from '@/automation/job-gates.ts';
 import { PublicationRecheck } from '@/automation/publication-recheck.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
 import { ReleaseArchives } from '@/automation/release-archives.ts';
@@ -48,6 +49,8 @@ import { githubFailureReason } from '@/release/domain/execution/run-labels.ts';
 import type { RedispatchCause } from '@/release/domain/execution/transitions.ts';
 import { redispatched } from '@/release/domain/execution/transitions.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { runsOnTag, tagOfRun } from '@/release/domain/release-ref.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
@@ -151,7 +154,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				}
 				const resumesCorrection = run !== null && (yield* commits.retryChangelog(execution, run, token));
 				if (!resumesCorrection) {
-					const moved = yield* commits.moved(execution, token, { observedRef: run?.head_branch ?? undefined });
+					const moved = yield* commits.moved(execution, token);
 					if (
 						moved
 						&& !(run !== null && run.head_sha === (execution.runHeadSha ?? execution.sourceSha)
@@ -166,9 +169,9 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						);
 					}
 				}
-				if (run !== null && execution.trigger.kind === 'observed' && run.conclusion === 'success') {
+				if (run !== null && runsOnTag(execution.workflow) && run.conclusion === 'success') {
 					return yield* precondition(
-						`Workflow run ${run.id} succeeded, so it has no failed jobs to re-run. Fix the reported problem and re-run the workflow on GitHub`,
+						`Workflow run ${run.id} succeeded, so it has no failed jobs to re-run. Fix the reported problem and run all its jobs again on GitHub`,
 					);
 				}
 				if (cause.kind === 'retry-requested') yield* prepareRetry(execution, sets);
@@ -279,10 +282,11 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						run.status === 'completed' ? yield* runJobs(gateway, execution.repository, run, token) : [],
 					);
 					if (result.observation.completed) {
-						const tag = execution.trigger.kind !== 'observed'
-							? undefined
-							: execution.recoveryTag ?? (execution.refNamespace === 'tags' ? run.head_branch : undefined);
-						const probed = yield* recheck.probe(execution, result.observation.kind === 'succeeded', tag ?? undefined);
+						const probed = yield* recheck.probe(
+							execution,
+							result.observation.kind === 'succeeded',
+							tagOfRun(execution),
+						);
 						const limited = probed.publications.flatMap(publication =>
 							publication.outcome === 'rate-limited' ? [Date.parse(publication.retryAfter)] : []
 						);
@@ -380,19 +384,25 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					}
 					return;
 				}
+				if (workflow.needsJobs && !dependenciesReady(execution, all)) {
+					execution = { ...execution, dependencies: yield* dependenciesPastJobs(gateway, execution, all, token) };
+				}
 				if (!dependenciesReady(execution, all) || (execution.notBefore ?? 0) > clock.currentTimeMillisUnsafe()) {
 					return;
 				}
 				if (file === undefined) return yield* moveAliases(execution);
 				if (busy.has(execution.stream)) {
 					const releaseId = execution.releaseSet?.workflowId;
-					// Independent operations within one frozen release may run together.
-					// Other releases and legacy executions still own the stream exclusively.
+					// Independent operations within one frozen release may run together, and so may an
+					// operation and the workflow whose jobs it needs. Others own the stream exclusively.
+					const together = (other: Execution) =>
+						releaseId
+							? other.releaseSet?.workflowId === releaseId
+							: workflow.needsJobs?.[other.operation] !== undefined && sameReleaseEvent(other, execution);
 					if (
-						!releaseId || active.some(other =>
-							other.stream === execution.stream
-							&& runningStates.includes(other.state)
-							&& other.releaseSet?.workflowId !== releaseId
+						active.some(other =>
+							other.stream === execution.stream && other.id !== execution.id && runningStates.includes(other.state)
+							&& !together(other)
 						)
 					) return;
 				}

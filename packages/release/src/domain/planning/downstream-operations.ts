@@ -7,9 +7,7 @@ import { dependencyOrder } from '@/kernel/collections/dependency-order.ts';
 /** Select downstream workflows and the prerequisites they share. */
 export function downstreamOperations(stream: Stream) {
 	const workflows = new Map(
-		Object.entries(stream.workflows).filter(([, binding]) =>
-			binding.mode !== 'observe' && binding.each !== 'package' && !binding.backfill
-		),
+		Object.entries(stream.workflows).filter(([, binding]) => binding.each !== 'package' && !binding.backfill),
 	);
 	const needs = (name: string) => workflows.get(name)?.needs ?? [];
 	const cycle = (name: string) => invalid(`Operation dependency cycle: ${name}`);

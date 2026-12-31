@@ -1,7 +1,9 @@
-import { observedReleaseWorkflowName, releaseOperation } from '@/domain/release-operation.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { unusedName } from '@/kernel/text/naming.ts';
 
 export const previousReleaseStageName = 'promote';
+/** The name that a workflow got when it was called `release`, like the stage. */
+export const observedReleaseWorkflowName = 'observe-release';
 export const previousObservedReleaseWorkflowName = releaseOperation;
 export const previousOperationNames: ReadonlyMap<string, string> = new Map([
 	[previousReleaseStageName, releaseOperation],

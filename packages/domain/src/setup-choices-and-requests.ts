@@ -1,5 +1,5 @@
 import { Effect, Schema, Struct } from 'effect';
-import { jobKeyPattern, workflowFilePattern } from '@/domain/catalog.ts';
+import { jobKeyPattern } from '@/domain/catalog.ts';
 import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.ts';
 import type { RenamedConfigurationKey } from '@/domain/configuration/names.ts';
 import { credentialAlias } from '@/domain/credential-names.ts';
@@ -53,15 +53,6 @@ import { unusedName } from '@/kernel/text/naming.ts';
 
 const identifier = Schema.String.check(matchesPattern(identifierPattern));
 
-const observed = strictStruct(
-	mutableStruct({
-		name: identifier,
-		file: Schema.String.check(matchesPattern(workflowFilePattern)),
-		ref: Schema.optional(workflowRefSchema),
-		publications: mutableArray(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-		needs: Schema.optional(mutableArray(identifier)),
-	}).fields,
-);
 const operationFields = {
 	...generatedWorkflow.fields,
 	...{
@@ -70,6 +61,7 @@ const operationFields = {
 			name => !reservedOperations.some(reserved => reserved === name),
 			'prepare and release are reserved operation names',
 		),
+		ref: Schema.optional(workflowRefSchema),
 		backfill: Schema.optional(Schema.Literal(true)),
 		needs: mutableArray(identifier),
 		needsJobs: Schema.optional(
@@ -134,7 +126,6 @@ const sharedStreamFields = {
 	)),
 	versionFiles: Schema.optional(mutableArray(versionFileRuleSchema)),
 	companionModules: Schema.optional(mutableArray(Schema.String)),
-	observe: Schema.optional(mutableArray(observed)),
 	publicationNeeds: Schema.optional(mutableRecord(Schema.String, mutableArray(Schema.String))),
 };
 const setupStreamFields = {

@@ -1530,7 +1530,7 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 					initiator.workflow.events.includes('push') ? ' when its paths change on push' : ''
 				}${initiator.tags ? ', pushes the release tag' : ''}${
 					initiator.dispatches.length ? ` and dispatches ${initiator.dispatches.map(code).join(', ')}` : ''
-				}. Beepboop observes the release it starts.`,
+				}. Beepboop takes over starting the release.`,
 			});
 		}
 		streams.push({
@@ -1684,7 +1684,9 @@ export function inferReleaseGraph(snapshot: Snapshot, inventory: Inventory): Rel
 		const roles = new Set(workflow.jobs.flatMap(job => job.roles));
 		return roles.has('token') && !roles.has('begin') && !roles.has('report');
 	}).map(workflow =>
-		`${code(workflow.file)} already requests a Beepboop token, but reports no executions; observation adds that.`
+		`${
+			code(workflow.file)
+		} already requests a Beepboop token, but reports no executions; add the begin and report steps.`
 	);
 	if (!streams.length && !mirror) unresolved.push('No workflow publishes a release.');
 	return {

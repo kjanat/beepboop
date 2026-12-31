@@ -47,25 +47,20 @@ may have moved since Beepboop planned the execution. If your own tooling
 publishes the packages, send its results with
 [`actions/report`](../report/README.md) after publication.
 
-For a workflow with its own trigger, such as a push to a version tag, omit
-`execution-id`. Beepboop matches the workflow file and Git ref to an
-observed operation in the selected stream. Set `operation` if several match.
-Jobs in the same run that register the same stream and operation share the
-execution.
+A workflow that builds from the version tag is started on that tag. Set the
+`ref` of its operation to a tag pattern such as `refs/tags/v*` and `needs` to
+`["release"]`, and remove the workflow's own `push` trigger for tags.
 
 An explicit `execution-id` takes precedence over `BEEPBOOP_EXECUTION_ID`.
-With either ID, the action sends only that ID to Beepboop and ignores
-`stream`, `operation` and `version`.
 
 ## Inputs
 
-| Name           | Required                      | Default                                         | Description                                                                    |
-| -------------- | ----------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------ |
-| `execution-id` | For Beepboop dispatch         | `BEEPBOOP_EXECUTION_ID` if set, otherwise empty | Bind to an existing execution.                                                 |
-| `stream`       | No                            | `main`                                          | Stream to search for an observed operation.                                    |
-| `operation`    | When several operations match | Empty                                           | Name of the observed operation.                                                |
-| `version`      | No                            | Empty                                           | Release version for an observed run. Beepboop can infer it from a version tag. |
-| `service`      | No                            | Empty                                           | HTTPS service origin. Empty uses `https://beepboop.kjanat.dev`.                |
+| Name           | Required | Default                                         | Description                                                      |
+| -------------- | -------- | ----------------------------------------------- | ---------------------------------------------------------------- |
+| `execution-id` | Yes      | `BEEPBOOP_EXECUTION_ID` if set, otherwise empty | Execution that this run belongs to.                              |
+| `stream`       | No       | `main`                                          | Stream that this job belongs to. Setup reads it to find the job. |
+| `operation`    | No       | Empty                                           | Operation that this job runs. Setup reads it to find the job.    |
+| `service`      | No       | Empty                                           | HTTPS service origin. Empty uses `https://beepboop.kjanat.dev`.  |
 
 ## Outputs
 

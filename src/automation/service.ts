@@ -375,7 +375,6 @@ export class AutomationService {
 			reclaimable: (repositoryId, stream, version, primary, conflicts) =>
 				this.coordinators.reclaimable(repositoryId, stream, version, primary, conflicts),
 			execution: (repositoryId, id) => this.coordinators.execution(repositoryId, id),
-			observeRun: (repositoryId, runId) => this.coordinators.observeRun(repositoryId, runId),
 			enqueue: (repository, execution) => this.enqueue(repository, execution),
 			audit: (actor, action, target) => this.store.audit(actor, action, target),
 			replaceDiscovery: (saved, record) => this.store.repositories.replaceDiscovery(saved, record),
@@ -538,11 +537,8 @@ export class AutomationService {
 				return;
 			}
 			const { action, run } = event;
-			if (action !== 'completed') {
-				yield* this.coordinators.trackRun(repository.id, run.id);
-				return;
-			}
-			yield* this.coordinators.observeRun(repository.id, run.id);
+			yield* this.coordinators.runReported(repository.id, run.id, run.attempt ?? 1);
+			if (action !== 'completed') return;
 			if (
 				run.conclusion === 'success' && ['push', 'release', 'workflow_dispatch', 'schedule'].includes(run.event)
 				&& run.headRepositoryId === repository.id

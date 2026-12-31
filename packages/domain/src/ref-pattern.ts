@@ -8,7 +8,7 @@ export function refNamespace(ref: string): 'tags' | 'heads' | undefined {
 	return undefined;
 }
 
-export function observedTagPrefix(ref: string | undefined): string | undefined {
+export function tagPrefixOfRef(ref: string | undefined): string | undefined {
 	return ref?.startsWith(tagRefPrefix) && ref.endsWith('*') ? ref.slice(tagRefPrefix.length, -1) : undefined;
 }
 

@@ -45,7 +45,7 @@ import {
 } from '@/release/distribution/validation.ts';
 import { dependenciesReady, mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { managedReleaseForObservedTag, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import type { PackageTagRow, TaggedVersion } from '@/release/domain/package-tags.ts';
 import {
 	checkPackageTagPage,
@@ -148,7 +148,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 			const completedDependency = (execution: Execution, dependency: Execution) =>
 				dependency.state === 'succeeded' && dependency.stream === execution.stream
 				&& dependency.version === execution.version
-				&& (sameReleaseEvent(dependency, execution) || managedReleaseForObservedTag(execution, dependency));
+				&& sameReleaseEvent(dependency, execution);
 
 			const completedRelease = Effect.fnUntraced(function*(execution: Execution) {
 				if (execution.operation === releaseOperation) return execution;
@@ -581,7 +581,6 @@ export class RefPublication extends Context.Service<RefPublication, {
 				const policy = workflow.refs;
 				const version = execution.version;
 				if (!policy || !version) return yield* precondition('No configured ref operation');
-				if (policy.promotionJob) return yield* precondition('Use the registered promotion workflow');
 				if (
 					identity.workflowRef !== workflowRef(execution.repository, workflow.file, identity.ref)
 					|| !matchesRef(workflow.ref, identity.ref)

@@ -84,7 +84,7 @@ export class PublicationRecheck extends Context.Service<PublicationRecheck, {
 						if ([...publications, ...awaited].some(({ outcome }, i) => outcome !== prior[i]?.outcome)) {
 							const checked = { ...execution, publications, ...(awaited.length ? { awaited } : {}) };
 							if (execution.releaseCancelledBy) {
-								// Record evidence without scheduling continuations or waking a stopped Workflow.
+								// Record evidence without waking a stopped Workflow.
 								yield* executions.commit([{
 									entity: 'execution',
 									id: execution.id,

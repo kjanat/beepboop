@@ -1,5 +1,4 @@
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
-import type { ExecutionId } from '@/domain/execution-id.ts';
 import { statesClearingAnUnchangedReason } from '@/domain/execution-state-groups.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { recover } from '@/domain/problems/classify.ts';
@@ -16,10 +15,9 @@ import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import type { ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { releaseCancelled, releaseScope, versionScope } from '@/release/domain/cancellation.ts';
-import { deriveExecution, missingOnRegistry } from '@/release/domain/execution/execution.ts';
+import { missingOnRegistry } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { awaitedPublications } from '@/release/domain/execution-facts.ts';
-import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { ReconcileHistory } from '@/release/services/coordinator/reconcile-history.ts';
 import { AuditTrail } from '@/release/services/coordinator/retry-queue.ts';
@@ -77,8 +75,6 @@ export class Executions extends Context.Service<Executions, {
 		entries: readonly [Committed, ...Committed[]],
 		extra?: readonly Write[],
 	) => Effect.Effect<void, DomainError>;
-	readonly pendingContinuations: (observed: Execution) => Effect.Effect<string[], DomainError>;
-	readonly continuations: (observed: Execution) => Effect.Effect<Execution[], DomainError>;
 	readonly quarantine: (id: string, error: string) => Effect.Effect<void, DomainError>;
 	readonly isolate: (id: string, error: DomainError) => Effect.Effect<void, DomainError>;
 	readonly quarantined: Effect.Effect<string[], DomainError>;
@@ -95,7 +91,6 @@ export class Executions extends Context.Service<Executions, {
 			const history = yield* ReconcileHistory;
 			const planner = yield* AlarmPlanner;
 			const audit = yield* AuditTrail;
-			const revisions = yield* RepositoryRevisions;
 			const listeners = yield* Ref.make<
 				readonly ((committed: ExecutionCommitted) => Effect.Effect<void, DomainError>)[]
 			>(
@@ -123,46 +118,7 @@ export class Executions extends Context.Service<Executions, {
 				extra?: readonly Write[],
 				beforeWrite?: Effect.Effect<void, DomainError>,
 			) => journal.commit(entries, extra, beforeWrite).pipe(Effect.andThen(history.record(entries)));
-			const missingContinuations = Effect.fnUntraced(function*(observed: Execution) {
-				if (observed.releaseCancelledBy || observed.state !== 'succeeded' || observed.trigger.kind !== 'observed') {
-					return [];
-				}
-				const bindings = Object.entries(observed.configuration.streams[observed.stream]?.workflows ?? {}).filter((
-					[, binding],
-				) => binding.mode !== 'observe' && binding.needs?.includes(observed.operation));
-				const missing: { operation: string; id: ExecutionId }[] = [];
-				for (const [operation] of bindings) {
-					const { id, existing } = yield* resolveObservedExecution(
-						stored,
-						observed.repositoryId,
-						observed.stream,
-						operation,
-						observed.trigger,
-					);
-					if (!existing) missing.push({ operation, id });
-				}
-				return missing;
-			});
-			const continuations = Effect.fnUntraced(function*(observed: Execution) {
-				const missing = yield* missingContinuations(observed);
-				if (!missing.length) return [];
-				const record = yield* revisions.get(observed.repositoryId);
-				if (!record) return yield* precondition('Repository unavailable while completing observed execution');
-				const next: Execution[] = [];
-				for (const { operation, id } of missing) {
-					const execution = yield* deriveExecution(observed, record, {
-						stream: observed.stream,
-						operation,
-						trigger: observed.trigger,
-						sourceSha: observed.sourceSha,
-						...(observed.version ? { version: observed.version } : {}),
-						observedIdentity: { id, read: stored },
-					});
-					next.push(identifyExecution(execution));
-				}
-				return next;
-			});
-			// Pushes and observations carry a version but no release-set ID. Index the
+			// Pushes carry a version but no release-set ID. Index the
 			// frozen group versions too, retaining any other stop for the same version.
 			const stopWrites = Effect.fnUntraced(function*(owner: string, members: readonly Execution[], events?: string[]) {
 				const scopes = new Set([owner]);
@@ -220,7 +176,6 @@ export class Executions extends Context.Service<Executions, {
 				} else if (previous?.releaseCancelledBy && !execution.releaseCancelledBy) {
 					return yield* precondition(releaseCancelled);
 				}
-				const following = yield* continuations(execution);
 				if (
 					previous && previous.state !== execution.state && statesClearingAnUnchangedReason.includes(execution.state)
 					&& execution.reason === previous.reason
@@ -284,12 +239,6 @@ export class Executions extends Context.Service<Executions, {
 					[
 						{ entity: 'execution', id: execution.id, repositoryId: execution.repositoryId, value: execution },
 						...resumed,
-						...following.map((next): Committed => ({
-							entity: 'execution',
-							id: next.id,
-							repositoryId: next.repositoryId,
-							value: next,
-						})),
 					],
 					extra,
 					beforeWrite,
@@ -318,15 +267,11 @@ export class Executions extends Context.Service<Executions, {
 				stopWrites,
 				releaseStopped: Effect.fnUntraced(function*(execution: Execution, resumingOwner?: string) {
 					const scopes = new Set([releaseScope(execution)]);
-					const versions = new Set(execution.manifestVersions);
-					for (const target of execution.manifestTargets ?? []) versions.add(target.version);
+					const versions = new Set<string>();
 					if (execution.version) versions.add(execution.version);
 					const plan = execution.preparation?.plan;
 					if (plan?._tag === 'ReleaseSet') {
 						for (const group of plan.groups) versions.add(group.version);
-					}
-					if (execution.trigger.kind === 'observed' && execution.refNamespace === 'heads') {
-						for (const publication of execution.publications) versions.add(publication.version);
 					}
 					for (const version of versions) scopes.add(versionScope(execution.repositoryId, execution.stream, version));
 					for (const scope of scopes) {
@@ -339,11 +284,6 @@ export class Executions extends Context.Service<Executions, {
 				get,
 				put,
 				commit,
-				pendingContinuations: observed =>
-					missingContinuations(observed).pipe(
-						Effect.map(missing => missing.map(({ operation }) => operation)),
-					),
-				continuations,
 				quarantine,
 				isolate,
 				quarantined: storage.ids(Keys.quarantine),

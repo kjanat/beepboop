@@ -903,18 +903,6 @@ dd {
 .release-setup > button {
 	margin: 8px 10px 8px 0;
 }
-.observed-workflows {
-	display: grid;
-	gap: 0.5rem;
-	list-style: none;
-	margin: 0 0 1rem;
-	padding-inline-start: 1.5rem;
-	overflow-wrap: anywhere;
-}
-.observed-workflows small {
-	display: block;
-	color: var(--muted);
-}
 .release-setup .setup-list {
 	min-inline-size: 0;
 }
@@ -1317,38 +1305,6 @@ details.version-prs > summary {
 }
 .release-pipeline > .release-detail > .release-summary::-webkit-details-marker {
 	display: revert;
-}
-
-.recovery-setup-trigger {
-	position: relative;
-	color: var(--muted);
-}
-.recovery-setup-trigger [aria-hidden] {
-	color: var(--amber, var(--ink));
-}
-.recovery-setup-hint {
-	position: absolute;
-	z-index: 1;
-	inset-block-end: calc(100% + 0.25rem);
-	inset-inline-start: 0;
-	max-width: 100%;
-	padding: 0.25rem 0.5rem;
-	visibility: hidden;
-	pointer-events: none;
-	border: 1px solid var(--line);
-	border-radius: 4px;
-	background: var(--panel);
-	color: var(--ink);
-	font-size: 0.85rem;
-}
-.recovery-setup-trigger:is(:hover, :focus-visible) .recovery-setup-hint {
-	visibility: visible;
-}
-.recovery-setup-actions:not([hidden]) {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0.5rem;
-	margin-bottom: 0.75rem;
 }
 
 .metric:hover {

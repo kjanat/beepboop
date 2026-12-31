@@ -60,15 +60,12 @@ configuration file model and the schemas of the API contract.
   - *Do not use* `promote` (deprecated alias), `promotion`, `publish` for the operation
 - **configured operation** An operation that `streams.<s>.workflows` names, such as `aliases`.
   - *Code* `ConfiguredOperation`, `configuredOperation`, `operations(stream)`
-- **workflow binding** The workflow file, ref, inputs, mode and publications that run one operation. Beepboop itself
+- **workflow binding** The workflow file, ref, inputs and publications that run one operation. Beepboop itself
   runs an operation that moves aliases and has no file.
   - *Code* `WorkflowBinding`, `bindingValue`, `operationSchema`, `RunnerBinding` when there is a file
-- **binding mode** `dispatch`: Beepboop starts the workflow. `observe`: the workflow starts itself
-  and Beepboop watches it.
-  - *Code* `BindingMode`, `bindingModes`, `observeMode`, `dispatchMode`
-- **observed workflow** A binding in `observe` mode. Setup names it `observe-<name>`.
-  - *Code* `observedWorkflowPrefix`, `observedReleaseWorkflowName` (`observe-release`)
-  - *Do not use* `release` for the observed `release.yml` (deprecated alias)
+- **release tag ref** A binding `ref` such as `refs/tags/v*` after `release`. It stands for the tag of
+  that release.
+  - *Code* `releaseRef`, `runsOnTag` (`domain/release-ref.ts`)
 - **binding `needs`** The operations that must succeed before a binding runs.
   - *Code* `binding.needs`
 - **binding `required`** Whether a binding must succeed for the stream. It defaults to `true`.
@@ -311,8 +308,8 @@ gate evaluation.
 - **release execution** An execution of the `release` operation.
   - *Code* `executionLabel`
   - *Do not use* release run, promotion
-- **execution trigger** What created an execution: a plan, a release, an observed run, a backfill, a
-  schedule, a release set, a subscription, or a stored key in no known shape (`legacy`).
+- **execution trigger** What created an execution: a plan, a release, a backfill, a schedule,
+  a release set, a subscription, or a stored key in no known shape (`legacy`).
   - *Code* `ExecutionTrigger`, `executionTriggerKey`, `parseExecutionTrigger`
     (`domain/execution/trigger.ts`)
   - *Do not use* `eventId`
@@ -363,7 +360,7 @@ gate evaluation.
 - **preparation route** What a preparation goes through: a `workflow`, the `manifests` or version
   `files`.
   - *Code* `PreparationRoute` (`domain/capability.ts`)
-- **release capability** What a stream can do: observe releases, release, prepare, or nothing.
+- **release capability** What a stream can do: release, prepare, or nothing.
   - *Code* `ReleaseCapability`, `releaseCapability`, `capabilitySentence`
 - **release beginning** How a release request begins: restart a stopped release, release without
   preparation, or a delegated or managed preparation.
@@ -547,8 +544,7 @@ workflows and stream proposals.
 - **entry role** What a workflow does in a stream proposal: `entry`, `called`, `recovery`,
   `cadence`, `initiator` or `maintenance`.
   - *Code* `EntryRole`
-- **observed destination** A destination that a workflow publishes to and that Beepboop can only
-  observe.
+- **observed destination** A destination that discovery found in a workflow.
   - *Code* `ObservedDestination`
 - **Beepboop action role** The Beepboop action that a step uses: `begin`, `prepare`, `report`,
   `publish`, `release`, `start` or `token`.
@@ -878,8 +874,8 @@ scheduled sweep.
   - *Code* `ApprovalGate` (`approval-gate.ts`), `ApprovalMode`
 - **execution control** The service that cancels and recovers executions.
   - *Code* `ExecutionControl` (`execution-control.ts`), `RecoveryAction`
-- **run observation** The service that follows observed GitHub workflow runs.
-  - *Code* `RunObservation` (`run-observation.ts`)
+- **job gates** The check whether the jobs under `needsJobs` of a running workflow have succeeded.
+  - *Code* `dependenciesPastJobs` (`job-gates.ts`)
 - **run callbacks** The service that answers `begin`, `report` and `prepared` from workflow runs.
   - *Code* `RunCallbacks` (`run-callbacks.ts`)
 - **ref publication** The service that plans and completes version and alias tags.
@@ -966,7 +962,7 @@ current name.
   - *Code* Where
 - **`streams.<s>.promote`** `streams.<s>.release`
   - *Code* configuration (`configuration/schema.ts`, `configuration/names.ts`)
-- **`streams.<s>.workflows.release` (observed)** `streams.<s>.workflows.observe-release`
+- **`streams.<s>.workflows.release`** `streams.<s>.workflows.observe-release`
   - *Code* configuration
 - **`versioning`: `workspace`, `independent`** `versionScope`: `one-for-stream`, `per-package`
   - *Code* configuration, setup choices, `--versioning` flag

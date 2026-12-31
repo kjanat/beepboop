@@ -1,5 +1,5 @@
 import { beforeEach, expect, spyOn, test } from 'bun:test';
-import { runAction } from '@root/test/support/actions.ts';
+import { runAction, runIdentity } from '@root/test/support/actions.ts';
 import { runCli, savedClient } from '@root/test/support/cli.ts';
 import { discoveredWidget } from '@root/test/support/client.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
@@ -12,10 +12,14 @@ import { editableConfiguration, widget } from '@root/test/support/repositories.t
 import type { FakeWorkflowRunIdentity, World } from '@root/test/support/world.ts';
 import { eachWorld, epoch } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
+import { Automation } from '@/automation/service.ts';
 import type { Client } from '@/cli/client/api.ts';
 import { credentialsView } from '@/contract/views.ts';
 import type { CredentialPolicy } from '@/domain/credential-policy.ts';
+import { requireReady } from '@/domain/repository.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync } from '@/kernel/schema/structs.ts';
+import { createExecution } from '@/release/domain/execution/execution.ts';
 
 let world: World, directory: string, client: Client, admin: Api;
 eachWorld(created => {
@@ -193,47 +197,52 @@ test('credentials infers standalone grants across registries and follows token r
 	expect(JSON.stringify(incompatible.body)).toContain('No single unexpired npm token');
 });
 
-test('binding a verification run without publications excludes standalone registry grants', async () => {
+test('a verification run without publications gets no standalone registry grants once it is registered', async () => {
 	const repo = widget(world.github);
 	const config = editableConfiguration();
-	config.streams.main.workflows = { verify: { mode: 'observe', file: 'ci.yml' } };
-	world.github.push(repo, { '.github/beepboop.json': JSON.stringify(config) }, 'Observe verification');
+	config.streams.main.workflows = { verify: { file: 'ci.yml' } };
+	world.github.push(repo, {
+		'.github/beepboop.json': JSON.stringify(config),
+		'.github/workflows/ci.yml':
+			'on: { workflow_dispatch: { inputs: { beepboop_execution_id: { type: string }, beepboop_title: { type: string } } } }\njobs: { check: { runs-on: ubuntu-latest, steps: [{ run: npm test }] } }\n',
+	}, 'Add verification');
 	world.npm.publish('widget', '1.0.0');
-	expect((await admin('/api/repositories/discover', { repository: repo.name })).status).toBe(200);
+	const ready = await world.run(
+		Automation.use(automation => automation.catalog.discover(repo.name, repo.id).pipe(Effect.flatMap(requireReady))),
+	);
 	await secrets('grant', repo.name, '--registry', 'npm', '--package', 'widget', '--access', 'write');
 	await store('publisher', 'fixture-publish', { ecosystem: 'npm', packageAccess: 'write', packages: ['widget'] });
 
-	const job = run(repo, 'ci.yml', 'push');
-	repo.runs.push({
-		id: job.runId,
-		path: '.github/workflows/ci.yml',
-		event: 'push',
-		headBranch: repo.defaultBranch,
-		headSha: job.sha,
-		status: 'in_progress',
-		attempt: 1,
-		conclusion: null,
-		title: 'CI',
-		inputs: {},
-	});
+	const execution = await world.coordinator(repo).enqueue(
+		await world.run(createExecution(ready, {
+			stream: defaultStreamName,
+			operation: 'verify',
+			trigger: { kind: 'schedule', tick: epoch },
+			sourceSha: ready.sha,
+		})),
+	);
+	await world.wait(16_000);
+	const started = one(repo.runs, 'verification run');
+	started.status = 'in_progress';
+	const job = runIdentity(repo, started, 'ci.yml');
 	const workflow = bearer(world, await world.runToken(job));
 	const auth = { auth: true, aliases: [] };
 	expect((await workflow('/api/workflow/credentials', auth)).body).toEqual({ npm: 'fixture-publish' });
-	const begun = await workflow('/api/workflow/begin', { stream: 'main', operation: 'verify' });
+	const begun = await workflow('/api/workflow/begin', { executionId: execution.id });
 	expect(begun.body).toMatchObject({ operation: 'verify', state: 'running' });
 	const bound = await workflow('/api/workflow/credentials', { ...auth, executionId: text(begun.body, 'id') });
 	expect(bound.status).toBe(403);
 	expect(bound.body).toMatchObject({ error: 'No matching registry access for this workflow' });
 });
 
-test.each(['dispatch', 'observe'] as const)(
-	'credentials uses the configured %s publisher without an execution ID',
-	async mode => {
-		const repo = mode === 'dispatch'
+test.each(['branch', 'tag'] as const)(
+	'credentials uses the configured publisher on a %s without an execution ID',
+	async on => {
+		const repo = on === 'branch'
 			? await discoveredWidget(world, await world.cliSession())
 			: widget(world.github, { configured: false });
 		let job: FakeWorkflowRunIdentity = run(repo, 'publish.yml');
-		if (mode === 'observe') {
+		if (on === 'tag') {
 			const configuration = editableConfiguration();
 			world.github.push(repo, {
 				'.github/beepboop.json': JSON.stringify({
@@ -244,8 +253,8 @@ test.each(['dispatch', 'observe'] as const)(
 							workflows: {
 								'release-on-tag': {
 									file: 'tag.yml',
-									mode: 'observe',
-									ref: 'v*',
+									ref: 'refs/tags/v*',
+									needs: ['release'],
 									publications: ['pkg:npm/widget'],
 								},
 							},
@@ -253,12 +262,12 @@ test.each(['dispatch', 'observe'] as const)(
 					},
 				}),
 				'.github/workflows/tag.yml':
-					"on: { push: { tags: ['v*'] } }\njobs: { tag: { runs-on: ubuntu-latest, steps: [{ run: npm publish }] } }\n",
-			}, 'Observe tagged publications');
+					'on: { workflow_dispatch: { inputs: { beepboop_execution_id: { type: string }, beepboop_title: { type: string } } } }\njobs: { tag: { runs-on: ubuntu-latest, steps: [{ run: npm publish }] } }\n',
+			}, 'Publish on the tag');
 			world.npm.publish('widget', '1.0.0');
 			const discovered = await admin('/api/repositories/discover', { repository: repo.name });
 			expect(discovered.status).toBe(200);
-			job = { ...run(repo, 'tag.yml', 'push'), ref: 'refs/tags/v1.0.0' };
+			job = { ...run(repo, 'tag.yml'), ref: 'refs/tags/v1.0.0' };
 		}
 		const workflow = bearer(world, await world.runToken(job));
 		await secrets('grant', repo.name, '--registry', 'npm', '--package', 'other', '--access', 'write');

@@ -1,7 +1,5 @@
 import { Effect, Result } from 'effect';
 import { routes } from '@/contract/routes.ts';
-import { packageLabel } from '@/domain/package-label.ts';
-import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import { configurableStarts } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
@@ -150,36 +148,6 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 				}. Enable immutable Releases in repository settings before publishing. Review build commands and tool setup for generated files; publication requires permission to update the default branch with an ours merge.`,
 			);
 		}
-		const observing = element('input');
-		observing.dataset.field = 'observe';
-		observing.type = 'checkbox';
-		observing.checked = !!value.observe?.length;
-		observing.disabled = !value.observe?.length;
-		const observers = value.observe ?? [];
-		label(body, 'Use existing workflow triggers', observing).hidden = !observers.length;
-		const observedWorkflows = element('ul');
-		observedWorkflows.className = 'observed-workflows';
-		body.append(observedWorkflows);
-		const showObservers = () => {
-			observedWorkflows.hidden = !observing.checked;
-			observedWorkflows.replaceChildren(...observers.map(entry => {
-				const item = element('li');
-				const publications = entry.publications.filter(id =>
-					!selected.some(({ pkg, input }) => pkg.id === id && !input.checked)
-				);
-				item.append(element('strong', entry.file), document.createTextNode(entry.ref ? ` on ${entry.ref}` : ''));
-				item.append(element(
-					'small',
-					publications.length
-						? `Tracks publication of ${publications.map(packageLabel).join(', ')}`
-						: 'Tracks workflow runs',
-				));
-				return item;
-			}));
-		};
-		observing.addEventListener('change', showObservers);
-		for (const { input } of selected) input.addEventListener('change', showObservers);
-		showObservers();
 		const groupAdvanced = element('details');
 		groupAdvanced.append(element('summary', 'Versioning and stream settings'));
 		const name = text(groupAdvanced, 'Release stream name', value.name);
@@ -298,13 +266,10 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 		});
 		const published = () => {
 			const chosen = selection();
-			const observed = observing.checked ? value.observe ?? [] : [];
 			const delegated = extraWorkflows.delegatedPublications();
 			return {
 				...chosen,
-				packages: chosen.packages.filter(pkg =>
-					!delegated.has(pkg.id) && !observed.some(entry => entry.publications.includes(pkg.id))
-				),
+				packages: chosen.packages.filter(pkg => !delegated.has(pkg.id)),
 			};
 		};
 		const publishing = workflow(body, 'release', plan, published, value.release);
@@ -325,24 +290,6 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 			publishing.refresh();
 			preparing.refresh();
 		});
-		const kept = (role: string | undefined) =>
-			!observing.checked || role === prepareOperation && !!value.prepare
-			|| role === releaseOperation && !!value.release;
-		const pickers = () => [...body.querySelectorAll<HTMLFieldSetElement>('fieldset[data-workflow-role]')];
-		const showPickers = () => {
-			releasing.hidden = !kept(releaseOperation);
-			releasing.disabled = releasing.hidden;
-			for (const picker of pickers()) {
-				picker.hidden = !kept(picker.dataset.workflowRole);
-				picker.disabled = !kept(picker.dataset.workflowRole);
-			}
-		};
-		observing.addEventListener('change', () => {
-			showPickers();
-			publishing.refresh();
-			preparing.refresh();
-		});
-		showPickers();
 		body.append(groupAdvanced);
 		enabled.addEventListener('change', () => {
 			body.disabled = !enabled.checked;
@@ -406,51 +353,21 @@ function editor(form: HTMLFormElement, plan: SetupPlan) {
 						? Result.succeed(parsed.data)
 						: Result.fail(new Refused({ message: `${name.value}: ${issueText(parsed.error)}` }));
 				};
-				const watched = (observed: NonNullable<typeof value.observe>) =>
-					observed.map(entry => ({
-						...entry,
-						publications: entry.publications.filter(id =>
-							packages.includes(id) || !selected.some(offered => offered.pkg.id === id)
-						),
-					}));
-				const observed = observing.checked && value.observe?.length ? value.observe : undefined;
-				if (observed && !value.release) {
-					const unchecked = observed.every(entry => entry.publications.length === 0);
-					const delegated = extraWorkflows.delegatedPublications();
-					const unobserved = packages.filter(id =>
-						!delegated.has(id) && !observed.some(entry => entry.publications.includes(id))
-						&& !(unchecked && value.packages.includes(id))
-					);
-					if (unobserved.length) {
-						return yield* Result.fail(
-							new Refused({
-								message: `${unobserved.join(', ')} ${
-									unobserved.length === 1 ? 'is' : 'are'
-								} not published by the observed workflows. Deselect ${
-									unobserved.length === 1 ? 'it' : 'them'
-								} or clear the observation option.`,
-							}),
-						);
-					}
-				}
-				if (!observed && !packages.length && !action?.value) {
+				if (!packages.length && !action?.value && !(yield* extraWorkflows.fields.operations.read())?.length) {
 					return yield* Result.fail(new Refused({ message: 'Select at least one package to release.' }));
 				}
-				const prepare = kept('prepare') ? yield* preparing.read() : undefined;
-				const releaseWorkflow = kept('release') ? yield* publishing.read() : undefined;
+				const prepare = yield* preparing.read();
+				const releaseWorkflow = yield* publishing.read();
 				return yield* checked({
 					name: name.value,
 					packages,
-					mustPublish: observed
-						? [
-							...value.mustPublish.filter(id => packages.includes(id)),
-							...packages.filter(id => !value.packages.includes(id) && !value.mustPublish.includes(id)),
-						]
-						: packages,
+					mustPublish: [
+						...value.mustPublish.filter(id => packages.includes(id)),
+						...packages.filter(id => !value.packages.includes(id) && !value.mustPublish.includes(id)),
+					],
 					versionScope: scoped,
 					...(prepare ? { prepare } : {}),
 					...(releaseWorkflow ? { release: releaseWorkflow } : {}),
-					...(observed ? { observe: watched(observed) } : {}),
 				});
 			})
 		);

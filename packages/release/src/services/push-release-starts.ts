@@ -11,14 +11,12 @@ import type { ExecutionId } from '@/domain/execution-id.ts';
 import { activeStates } from '@/domain/execution-state-groups.ts';
 import type { Package, RepositoryRecord, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, packageId, publishablePackages } from '@/domain/package-identity.ts';
-import { publishable } from '@/domain/package-publication.ts';
 import type { PreparationMerge, PreparationResult } from '@/domain/preparation-result.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { logFailure } from '@/domain/problems/failure-log.ts';
-import { matchesRef } from '@/domain/ref-pattern.ts';
 import type { RefState } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
@@ -29,9 +27,7 @@ import type { StreamName } from '@/domain/stream-name.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import { semVer } from '@/domain/version.ts';
 import { latestReleaseTag, tagPrefix, versionsInFiles } from '@/domain/version-tags.ts';
-import { workflowPath } from '@/domain/workflow-path.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
-import { listWorkflowRunsForCommit } from '@/github/workflow-run-resources.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { releaseCancelled } from '@/release/domain/cancellation.ts';
 import { acceptsOwnerMerge, createExecution, reclaiming } from '@/release/domain/execution/execution.ts';
@@ -43,7 +39,6 @@ import type {
 	ResumableDependentOperations,
 	Stream,
 } from '@/release/domain/execution/types.ts';
-import { resolveObservedExecution } from '@/release/domain/identity-keys.ts';
 import { planVersionFiles } from '@/release/domain/planning/editors.ts';
 import { planRelease } from '@/release/domain/planning/managers.ts';
 import {
@@ -120,7 +115,6 @@ export interface PushReleaseStartPorts {
 		conflicts: RefState[],
 	) => Effect.Effect<RefState[], DomainError>;
 	readonly execution: (repositoryId: number, id: ExecutionId) => Effect.Effect<Execution | undefined, DomainError>;
-	readonly observeRun: (repositoryId: number, runId: number) => Effect.Effect<void, DomainError>;
 	readonly enqueue: (repository: ReadyRepository, execution: Execution) => Effect.Effect<Execution, DomainError>;
 	readonly audit: (actor: Actor, action: AuditAction, target: string) => Effect.Effect<void, DomainError>;
 	readonly replaceDiscovery: (saved: string, record: RepositoryRecord) => Effect.Effect<void, DomainError>;
@@ -442,24 +436,9 @@ export class PushReleaseStarts {
 					const { conflict } = claim;
 					if (conflict) {
 						const missing = packages.filter(pkg => releasedVersion(pkg) !== version);
-						const backfill = yield* this.backfill(repository, name, conflict, version, missing);
-						const stranded = missing.filter(pkg => !backfill?.covered.includes(pkg)).map(packageId);
-						const message = [
-							...(backfill
-								? [
-									`${
-										backfill.covered.map(packageId).join(', ')
-									} ${version} publish from ${conflict.name} after ${backfill.file} run ${backfill.run}.`,
-								]
-								: []),
-							...(stranded.length
-								? [
-									`${conflictMessage(conflict)}, so ${
-										stranded.join(', ')
-									} cannot publish ${version}. Release a new version.`,
-								]
-								: []),
-						].join(' ');
+						const message = `${conflictMessage(conflict)}, so ${
+							missing.map(packageId).join(', ')
+						} cannot publish ${version}. Release a new version.`;
 						tagged.push({
 							code: 'version-tagged',
 							severity: 'warning',
@@ -628,70 +607,6 @@ export class PushReleaseStarts {
 				conflicts,
 			);
 			return owned.length === conflicts.length ? { reclaims: owned } : { reclaims: [], conflict };
-		});
-	}
-	private backfill(
-		repository: ReadyRepository,
-		streamName: StreamName,
-		tag: RefState,
-		version: string,
-		missing: Package[],
-	): Effect.Effect<{ run: number; file: string; covered: Package[] } | undefined, DomainError> {
-		return Effect.gen({ self: this }, function*() {
-			const workflows = repository.configuration.streams[streamName]?.workflows ?? {};
-			let tagged: Package[] | undefined;
-			for (const [operation, binding] of Object.entries(workflows)) {
-				const { file } = binding;
-				if (
-					binding.mode !== 'observe' || file === undefined
-					|| !matchesRef(binding.ref ?? repository.defaultBranch, `refs/tags/${tag.name}`)
-				) continue;
-				const dependents = Object.values(workflows).filter(next =>
-					next.needs?.includes(operation)
-					&& next.publications?.some(reference => missing.some(pkg => matchesPackage(reference, pkg)))
-				);
-				if (!dependents.length) continue;
-				tagged ??= discover(
-					yield* repositorySnapshot(this.ports.gateway, repository.name, repository.id, tag.commit),
-					repository.configuration.managers,
-				).packages;
-				const released = tagged.filter(pkg => publishable(pkg) && pkg.version === version);
-				if (
-					!dependents.every(next =>
-						next.publications?.every(reference => released.some(pkg => matchesPackage(reference, pkg)))
-					)
-				) continue;
-				const covered = missing.filter(pkg =>
-					dependents.some(next => next.publications?.some(reference => matchesPackage(reference, pkg)))
-				);
-				const token = yield* this.ports.gateway.token(repository.name, repository.id);
-				const { workflow_runs: runs } = yield* listWorkflowRunsForCommit(
-					this.ports.gateway,
-					repository.name,
-					tag.commit,
-					token,
-				);
-				const run = runs
-					.filter(run =>
-						run.path === workflowPath(file) && run.head_branch === tag.name
-						&& run.status === 'completed'
-					)
-					.sort((left, right) => right.id - left.id)[0];
-				if (!run) continue;
-				const { existing } = yield* resolveObservedExecution(
-					id => this.ports.execution(repository.id, id),
-					repository.id,
-					streamName,
-					operation,
-					{ kind: 'observed', runId: run.id },
-				);
-				if (!existing) {
-					yield* this.ports.observeRun(repository.id, run.id);
-					yield* this.ports.audit(beepboopActor, 'execution.backfill', `${repository.name}:${tag.name}:${run.id}`);
-				}
-				return { run: run.id, file, covered };
-			}
-			return undefined;
 		});
 	}
 }

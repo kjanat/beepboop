@@ -46,7 +46,6 @@ export function executionMetadata(document: string, revision: number | null) {
 		if (!isDecodingFailure(error)) throw error;
 		return undefined;
 	}
-	const observed = run.trigger.kind === 'observed' ? run.trigger : undefined;
 	const workflow = !isReleaseExecution(run);
 	const preparation = releaseSetPreparationId(run);
 	const shared = (!workflow && run.version) || run.releaseStopScope || preparation;
@@ -61,8 +60,8 @@ export function executionMetadata(document: string, revision: number | null) {
 			wholeScope: shared ? Boolean(wholeScope) : undefined,
 			receipt: shared ? run.publications.some(entry => entry.outcome === 'succeeded') : undefined,
 			workflow,
-			at: observed ? run.runCreatedAt : run.createdAt,
-			run: observed?.runId ?? 0,
+			at: run.createdAt,
+			run: 0,
 			created: run.createdAt,
 		}),
 	};

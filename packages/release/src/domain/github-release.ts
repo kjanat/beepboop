@@ -3,16 +3,20 @@ import { aliasSeries, isPrerelease } from '@/domain/semver.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
+import { tagOfRun } from '@/release/domain/release-ref.ts';
 
 export interface ReleaseTarget {
 	readonly tag: string;
 	readonly prerelease: boolean;
 }
 
-export function githubRelease(execution: Pick<Execution, 'workflow' | 'version'>): ReleaseTarget | undefined {
+export function githubRelease(
+	execution: Pick<Execution, 'recoveryTag' | 'version' | 'workflow'>,
+): ReleaseTarget | undefined {
 	if (!execution.version) return undefined;
 	const version = decodeSync(semVer, execution.version);
-	return { tag: tagFor(execution.workflow?.refs ?? defaultTagPolicy, version), prerelease: isPrerelease(version) };
+	const tag = tagOfRun(execution) ?? tagFor(execution.workflow?.refs ?? defaultTagPolicy, version);
+	return { tag, prerelease: isPrerelease(version) };
 }
 
 export function publishesGithubRelease(execution: Execution): boolean {

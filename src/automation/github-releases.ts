@@ -35,6 +35,7 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 import type { ReleaseTarget } from '@/release/domain/github-release.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
 import { refsLanded, releasePublicationCommit } from '@/release/domain/refs.ts';
+import { tagOfRun } from '@/release/domain/release-ref.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 
@@ -204,8 +205,6 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				if (pinned.type !== 'commit' || pinned.sha !== commit) return input;
 				yield* archives.verify(execution, release, read);
 				let next = yield* released(execution, release, tag, commit);
-				// An observed tag alone cannot prove that the configured registry promotion ran.
-				if (policy?.promotionJob && !tagged) return input;
 				const landed = !policy || (yield* refsLanded(
 					policy,
 					version,
@@ -357,6 +356,8 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 				draft: Effect.fnUntraced(function*(execution: Execution) {
 					const target = yield* fromSync(() => githubRelease(execution));
 					if (!target || !publishesGithubRelease(execution)) return execution.draftRelease;
+					// A workflow on the release tag makes its own release. A draft next to it would stay behind.
+					if (tagOfRun(execution) && !execution.workflow?.releaseAssets?.length) return execution.draftRelease;
 					if (execution.workflow?.refs?.distribution && !execution.refPlan?.distribution) return undefined;
 					const commit = releasePublicationCommit(execution, yield* refPublication.completedRelease(execution));
 					const gateway = automation.gateway;

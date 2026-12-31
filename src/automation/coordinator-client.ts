@@ -56,12 +56,12 @@ import type { SetupEdit } from '@/setup/types.ts';
 
 export interface CoordinatorRpc {
 	execution(id: ExecutionId): Promise<unknown>;
-	enqueue(execution: Execution, inferredFromRef?: string): Promise<unknown>;
+	enqueue(execution: Execution): Promise<unknown>;
 	register(id: ExecutionId, identity: RunIdentity, deadline: number, signal: AbortSignal): Promise<unknown>;
 	reserveUploads(id: ExecutionId, identity: RunIdentity, uploads: ArtifactUpload[]): Promise<unknown>;
 	prepared(id: ExecutionId, identity: RunIdentity, edits: Edit[]): Promise<unknown>;
 	report(id: ExecutionId, identity: RunIdentity, publications: Publication[], artifacts: Artifact[]): Promise<unknown>;
-	promote(identity: RunIdentity, artifact?: DistributionArtifact): Promise<unknown>;
+	promote(identity: RunIdentity, artifact: DistributionArtifact): Promise<unknown>;
 	refs(
 		id: ExecutionId,
 		identity: RunIdentity,
@@ -85,9 +85,8 @@ export interface CoordinatorRpc {
 	recover(id: ExecutionId, action: RecoveryAction, actor: Actor, tagSnapshot?: string): Promise<unknown>;
 	cancel(id: ExecutionId, actor: Actor, scope?: 'release' | 'finish'): Promise<unknown>;
 	wake(): Promise<unknown>;
+	runReported(runId: number, runAttempt: number): Promise<unknown>;
 	receive(delivery: string, repositoryId: number, event: InboxEvent): Promise<unknown>;
-	observeRun(repositoryId: number, runId: number): Promise<unknown>;
-	trackRun(repositoryId: number, runId: number): Promise<unknown>;
 	setupEdited(edit: Omit<SetupEdit, 'due'>, changed: boolean): Promise<unknown>;
 	openSubscriptionIssue(
 		repository: string,
@@ -153,7 +152,6 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	readonly enqueue: (
 		repositoryId: number,
 		execution: Execution,
-		inferredFromRef?: string,
 	) => Effect.Effect<Execution, DomainError>;
 	readonly register: (
 		repositoryId: number,
@@ -182,7 +180,7 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	) => Effect.Effect<Execution, DomainError>;
 	readonly promote: (
 		identity: RunIdentity,
-		artifact?: DistributionArtifact,
+		artifact: DistributionArtifact,
 	) => Effect.Effect<RefPlan | null, DomainError>;
 	readonly refs: (
 		repositoryId: number,
@@ -267,9 +265,12 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		scope?: 'release' | 'finish',
 	) => Effect.Effect<Execution, DomainError>;
 	readonly wake: (repositoryId: number) => Effect.Effect<void, DomainError>;
+	readonly runReported: (
+		repositoryId: number,
+		runId: number,
+		runAttempt: number,
+	) => Effect.Effect<void, DomainError>;
 	readonly receive: (repositoryId: number, delivery: string, event: InboxEvent) => Effect.Effect<void, DomainError>;
-	readonly observeRun: (repositoryId: number, runId: number) => Effect.Effect<void, DomainError>;
-	readonly trackRun: (repositoryId: number, runId: number) => Effect.Effect<void, DomainError>;
 	readonly setupEdited: (
 		repositoryId: number,
 		edit: Omit<SetupEdit, 'due'>,
@@ -394,13 +395,8 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		return Layer.succeed(CoordinatorClient, {
 			execution: (repositoryId, id) =>
 				idempotent(Schema.UndefinedOr(executionSchema), repositoryId, rpc => rpc.execution(id)),
-			// Observations reuse the run's execution. Other enqueues can restart a release.
-			enqueue: (repositoryId, execution, inferredFromRef) =>
-				(execution.trigger.kind === 'observed' ? idempotent : once)(
-					executionSchema,
-					repositoryId,
-					rpc => rpc.enqueue(execution, inferredFromRef),
-				),
+			// Enqueueing can restart a release.
+			enqueue: (repositoryId, execution) => once(executionSchema, repositoryId, rpc => rpc.enqueue(execution)),
 			register: (repositoryId, id, identity, deadline) =>
 				idempotent(executionSchema, repositoryId, (rpc, signal) => rpc.register(id, identity, deadline, signal)),
 			reserveUploads: (repositoryId, id, identity, uploads) =>
@@ -443,10 +439,10 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 			cancel: (repositoryId, id, actor, scope) =>
 				once(executionSchema, repositoryId, rpc => rpc.cancel(id, actor, scope)),
 			wake: repositoryId => sendOnce(repositoryId, rpc => rpc.wake()),
+			runReported: (repositoryId, runId, runAttempt) =>
+				sendOnce(repositoryId, rpc => rpc.runReported(runId, runAttempt)),
 			receive: (repositoryId, delivery, event) =>
 				idempotent(Schema.Undefined, repositoryId, rpc => rpc.receive(delivery, repositoryId, event)),
-			observeRun: (repositoryId, runId) => sendOnce(repositoryId, rpc => rpc.observeRun(repositoryId, runId)),
-			trackRun: (repositoryId, runId) => sendOnce(repositoryId, rpc => rpc.trackRun(repositoryId, runId)),
 			setupEdited: (repositoryId, edit, changed) =>
 				once(Schema.Boolean, repositoryId, rpc => rpc.setupEdited(edit, changed)),
 			openSubscriptionIssue: (repositoryId, repository, id, issue) =>

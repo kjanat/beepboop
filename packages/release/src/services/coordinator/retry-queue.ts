@@ -5,22 +5,19 @@ import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import type { Keyspace } from '@/persistence/durable/keyspace.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
-import type { InboxEntry, Observation } from '@/release/adapters/do/keys.ts';
+import type { InboxEntry } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { AlarmPlanner, queueSource } from '@/release/services/coordinator/alarm-planner.ts';
 
 export const inboxAttempts = 8;
-export const observationAttempts = 10;
 export const inboxBackoff = 60_000;
-export const observeInterval = 60_000;
-export const trackInterval = 30_000;
 
 export class AuditTrail extends Context.Service<AuditTrail, {
 	readonly record: (action: AuditAction, target: string, failure: string) => Effect.Effect<void>;
 }>()('beepboopbot/release/AuditTrail') {}
 
 export interface RetryPolicy<A> {
-	readonly name: 'inbox' | 'observe' | 'track';
+	readonly name: 'inbox';
 	readonly space: Keyspace<A>;
 	readonly deadLetters?: { readonly space: Keyspace<A>; readonly id: (entry: A) => string };
 	readonly attempts: number;
@@ -87,25 +84,6 @@ export const RetryQueue = {
 	}),
 };
 
-function observations(
-	name: 'observe' | 'track',
-	space: Keyspace<Observation>,
-	deadSpace: Keyspace<Observation>,
-	interval: number,
-): RetryPolicy<Observation> {
-	return {
-		name,
-		space,
-		deadLetters: { space: deadSpace, id: event => String(event.runId) },
-		attempts: observationAttempts,
-		due: event => event.due,
-		attemptsOf: event => event.attempts ?? 0,
-		retries: () => true,
-		failed: (event, attempts, error, now) => ({ ...event, due: now + interval, attempts, error }),
-		describe: (event, attempts, error) => `run ${event.runId} after ${attempts} attempts: ${error}`,
-	};
-}
-
 export const inboxPolicy: RetryPolicy<InboxEntry> = {
 	name: 'inbox',
 	space: Keys.inbox,
@@ -122,24 +100,8 @@ export const inboxPolicy: RetryPolicy<InboxEntry> = {
 	}),
 	describe: (entry, attempts, error) => `${entry.delivery}: ${entry.event.kind} after ${attempts} attempts: ${error}`,
 };
-export const observePolicy = observations('observe', Keys.observe, Keys.observeDead, observeInterval);
-export const trackPolicy = observations('track', Keys.track, Keys.trackDead, trackInterval);
-export function trackLater(event: Observation, now: number): Observation {
-	return { repositoryId: event.repositoryId, runId: event.runId, due: now + trackInterval };
-}
-
 export class InboxQueue
 	extends Context.Service<InboxQueue, RetryQueue<InboxEntry>>()('beepboopbot/release/InboxQueue')
 {
 	static readonly layer = Layer.effect(InboxQueue, RetryQueue.make(inboxPolicy));
-}
-export class ObserveQueue extends Context.Service<ObserveQueue, RetryQueue<Observation>>()(
-	'beepboopbot/release/ObserveQueue',
-) {
-	static readonly layer = Layer.effect(ObserveQueue, RetryQueue.make(observePolicy));
-}
-export class TrackQueue
-	extends Context.Service<TrackQueue, RetryQueue<Observation>>()('beepboopbot/release/TrackQueue')
-{
-	static readonly layer = Layer.effect(TrackQueue, RetryQueue.make(trackPolicy));
 }

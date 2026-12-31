@@ -138,8 +138,7 @@ function operationRow(
 	const names = () =>
 		[
 			...(stream.prepare ? ['prepare'] : []),
-			...(!stream.observe?.length || stream.release ? ['release'] : []),
-			...(stream.observe ?? []).map(workflow => workflow.name),
+			'release',
 			...plan.workflows.flatMap(workflow =>
 				workflow.roles.filter(role => role.stream === stream.name).map(role => role.operation)
 			),
@@ -158,9 +157,9 @@ function operationRow(
 		let readJobs: () => string[] = () => [];
 		const refresh = () => {
 			jobs.replaceChildren();
-			const observed = stream.observe?.find(entry => entry.name === dependency.value);
+			const awaited = stream.operations?.find(entry => entry.name === dependency.value);
 			const selected = dependency.value === previous ? initial?.needsJobs?.[previous] ?? [] : [];
-			const offered = plan.workflows.find(workflow => workflow.file === observed?.file)?.jobs ?? [];
+			const offered = plan.workflows.find(workflow => workflow.file === awaited?.file)?.jobs ?? [];
 			readJobs = offered.length || selected.length
 				? checklist(jobs, 'Wait for specific jobs (optional)', offered, selected)
 				: () => [];
@@ -198,6 +197,8 @@ function operationRow(
 		choices(existingTriggersChoices, value => existingTriggersSentences[value]),
 		initial?.existingTriggers ?? defaultExistingTriggers,
 	);
+	const ref = text(more, 'Tag or branch that the workflow runs on (optional)', initial?.ref);
+	ref.placeholder = 'refs/tags/v*';
 	const tagPrefix = text(more, 'Version tag prefix (optional)', initial?.tagPrefix);
 	const credentials = credentialEditor(more, initial?.credentials);
 	const steps = rowList(more, {
@@ -256,6 +257,7 @@ function operationRow(
 			name: parsed.data,
 			file: file.value.trim(),
 			...(job.value.trim() ? { job: job.value.trim() } : {}),
+			...(ref.value.trim() ? { ref: ref.value.trim() } : {}),
 			...(backfill ? { backfill: true as const } : {}),
 			needs,
 			publications: published(),
@@ -275,7 +277,6 @@ export function operationEditors(parent: HTMLElement, plan: SetupPlan, stream: S
 		...packageCandidates(plan).map(pkg => pkg.id),
 		...stream.packages,
 		...stream.mustPublish,
-		...(stream.observe ?? []).flatMap(entry => entry.publications),
 		...(stream.operations ?? []).flatMap(entry => [...entry.publications, ...Object.keys(entry.publicationSteps)]),
 		...Object.entries(stream.publicationNeeds ?? {}).flatMap(([id, needs]) => [id, ...needs]),
 	])];

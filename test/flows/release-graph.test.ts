@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { runWorkflow, workflowJob } from '@root/test/support/repositories.ts';
 import { applySetup } from '@root/test/support/setup.ts';
@@ -6,6 +7,7 @@ import { streamName } from '@root/test/support/streams.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Schema, Struct } from 'effect';
+import { parse } from 'yaml';
 import { discover } from '@/discovery/domain/discover.ts';
 import type { ReleaseGraph, StreamProposal, Target } from '@/discovery/domain/release-graph/graph.ts';
 import { inferReleaseGraph } from '@/discovery/domain/release-graph/graph.ts';
@@ -31,6 +33,7 @@ import {
 	strictStruct,
 	withValidation,
 } from '@/kernel/schema/structs.ts';
+import { withReleaseStages } from '@/setup/adopted-release-stages.ts';
 import { adoptionChoices, releaseGraphMarkdown } from '@/setup/adoption.ts';
 
 const snapshotSchema = mutableStruct({
@@ -72,6 +75,7 @@ function plan(snapshot: Snapshot) {
 	const graph = inferReleaseGraph(snapshot, inventory);
 	return {
 		snapshot,
+		inventory,
 		graph,
 		choices: adoptionChoices(graph, inventory),
 		markdown: releaseGraphMarkdown(graph, snapshot).join('\n'),
@@ -292,7 +296,7 @@ describe('release streams', () => {
 		expect(main.workflows.map(entry => entry.file).sort()).toEqual(['build.yml', 'ci.yml', 'release.yml']);
 		expect(target(main, 'github-release').jobs).toEqual(['release.yml#publish']);
 		expect(roleOf(main, 'build.yml')).toBe('called');
-		expect(go.choices[0]?.observe?.map(binding => binding.file)).toEqual(['release.yml']);
+		expect(go.choices[0]?.existing.map(binding => binding.file)).toEqual(['release.yml']);
 		const master = await load('udm-iptv-master');
 		expect(stream(master.graph, 'main').workflows.map(entry => entry.file)).toEqual(['release.yml']);
 		expect(stream(master.graph, 'unifi-os').cadences).toEqual(['nightly']);
@@ -615,7 +619,7 @@ jobs:
 		const main = stream(graph, 'main');
 		expect(main.trigger).toMatchObject({ kind: 'tags', prefix: 'v' });
 		expect(target(main, 'npm').names).toEqual(['a']);
-		expect(choices[0]?.observe?.map(binding => binding.ref)).toEqual(['refs/tags/v*', 'refs/heads/release']);
+		expect(choices[0]?.existing.map(binding => binding.ref)).toEqual(['refs/tags/v*', 'refs/heads/release']);
 	});
 
 	test('runner namespaces, nested scripts, negated filters and foreign tag prefixes', () => {
@@ -657,9 +661,9 @@ jobs:
 		const { graph, choices } = plan(inMemory(files, 1, 'octo/mono'));
 		expect(target(stream(graph, 'main'), 'npm').names.sort()).toEqual(['a', 'b']);
 		const main = choices.find(choice => choice.name === 'main');
-		expect(main?.observe?.map(binding => binding.ref)).toEqual(['refs/tags/v*']);
+		expect(main?.existing.map(binding => binding.ref)).toEqual(['refs/tags/v*']);
 		const tools = choices.find(choice => choice.name === 'tools');
-		expect(tools?.observe).toEqual([{ name: 'tools', file: 'tools.yml', ref: 'refs/tags/tools/v*', publications: [] }]);
+		expect(tools?.existing).toEqual([]);
 	});
 
 	test('package tasks, forwarded arguments, outside actions and standalone reusable publishers', async () => {
@@ -717,7 +721,7 @@ jobs:
 		expect(single.graph.streams.map(proposal => proposal.workflows.map(entry => [entry.file, entry.role]))).toEqual([
 			[['reusable.yml', 'entry']],
 		]);
-		expect(single.choices[0]?.observe?.map(binding => binding.file)).toEqual(['reusable.yml']);
+		expect(single.choices[0]?.existing.map(binding => binding.file)).toEqual(['reusable.yml']);
 	});
 
 	test('shell directories, bun publish, odd PyPI names and many referenced scripts', async () => {
@@ -801,7 +805,7 @@ jobs:
 		};
 		const { graph, choices } = plan(inMemory(files, 1, 'octo/mono'));
 		expect(graph.streams.map(proposal => proposal.id)).toEqual([defaultStreamName]);
-		expect(choices[0]?.observe?.map(binding => [binding.file, binding.publications])).toEqual([
+		expect(choices[0]?.existing.map(binding => [binding.file, binding.publications])).toEqual([
 			['a.yml', ['pkg:npm/a']],
 			['b.yml', ['pkg:npm/b']],
 		]);
@@ -824,7 +828,7 @@ jobs:
 `,
 		};
 		const wrapped = plan(inMemory(called, 1, 'octo/mono'));
-		expect(wrapped.choices[0]?.observe?.map(binding => [binding.file, binding.publications])).toEqual([
+		expect(wrapped.choices[0]?.existing.map(binding => [binding.file, binding.publications])).toEqual([
 			['a.yml', ['pkg:npm/a']],
 			['b.yml', ['pkg:npm/b']],
 		]);
@@ -850,7 +854,7 @@ version = "2.0.0"
 			'.github/workflows/b.yml': runWorkflow("{ push: { tags: ['v2.*'] } }", 'cargo publish -p b'),
 		};
 		const { choices } = plan(inMemory(crates, 1, 'octo/crates'));
-		expect(choices[0]?.observe?.map(binding => [binding.file, binding.publications])).toEqual([
+		expect(choices[0]?.existing.map(binding => [binding.file, binding.publications])).toEqual([
 			['a.yml', ['pkg:cargo/a']],
 			['b.yml', ['pkg:cargo/b']],
 		]);
@@ -884,7 +888,7 @@ runs:
 		};
 		const { graph, choices } = plan(inMemory(files, 1, 'octo/tool'));
 		expect(target(stream(graph, 'main'), 'npm').packages).toEqual(['pkg:npm/root-tool']);
-		expect(choices[0]?.observe?.map(binding => binding.publications)).toEqual([['pkg:npm/root-tool']]);
+		expect(choices[0]?.existing.map(binding => binding.publications)).toEqual([['pkg:npm/root-tool']]);
 	});
 
 	test('manifest paths select crates and disabled steps publish nothing', () => {
@@ -1095,7 +1099,7 @@ npm publish
 		expect(ids).toHaveLength(1);
 		const lens = plan(vscode);
 		expect(target(stream(lens.graph, 'main'), 'vscode-marketplace').packages).toEqual(ids);
-		expect(lens.choices[0]?.observe?.map(binding => binding.publications)).toEqual([ids]);
+		expect(lens.choices[0]?.existing.map(binding => binding.publications)).toEqual([ids]);
 		const python: Record<string, string> = {
 			'pyproject.toml': `\
 [project]
@@ -1147,13 +1151,19 @@ ${runWorkflow("{ workflow_run: { workflows: ['Release'], types: [completed] } }"
 			['crates.yml', 'called'],
 			['release.yml', 'called'],
 		]);
-		expect(chain.choices[0]?.observe).toEqual([
-			{ name: 'ci', file: 'ci.yml', ref: 'refs/tags/v*', publications: [] },
-			{ name: 'ci-2', file: 'ci.yml', ref: 'refs/heads/master', publications: [] },
-			{ name: 'observe-release', file: 'release.yml', ref: 'refs/tags/v*', publications: ['pkg:npm/tool'] },
-			{ name: 'observe-release-2', file: 'release.yml', ref: 'refs/heads/master', publications: [] },
-			{ name: 'crates', file: 'crates.yml', ref: 'refs/tags/v*', publications: ['pkg:cargo/tool'] },
-			{ name: 'crates-2', file: 'crates.yml', ref: 'refs/heads/master', publications: [] },
+		expect(chain.choices[0]?.existing).toEqual([
+			{
+				name: configuredOperationNamed('publish-release'),
+				file: 'release.yml',
+				ref: 'refs/tags/v*',
+				publications: ['pkg:npm/tool'],
+			},
+			{
+				name: configuredOperationNamed('crates'),
+				file: 'crates.yml',
+				ref: 'refs/tags/v*',
+				publications: ['pkg:cargo/tool'],
+			},
 		]);
 		const families: Record<string, string> = {
 			'packages/core/package.json': JSON.stringify({ name: 'core', version: '1.0.0' }),
@@ -1171,7 +1181,7 @@ jobs:`,
 			].join(''),
 		};
 		const split = plan(inMemory(families, 2, 'octo/mono'));
-		expect(split.choices[0]?.observe?.map(binding => [binding.ref, binding.publications])).toEqual([
+		expect(split.choices[0]?.existing.map(binding => [binding.ref, binding.publications])).toEqual([
 			['refs/tags/core-v*', ['pkg:npm/core']],
 			['refs/tags/cli-v*', ['pkg:npm/cli']],
 		]);
@@ -1189,8 +1199,13 @@ jobs:`,
 		expect(stream(release.graph, 'tool').trigger).toEqual({ kind: 'release' });
 		expect(stream(release.graph, 'tool').cadences).toEqual(['stable']);
 		expect(stream(release.graph, 'tool').versionGroup.source).toEqual({ kind: 'tags', prefix: 'v' });
-		expect(release.choices[0]?.observe).toEqual([
-			{ name: 'publish', file: 'publish.yml', ref: 'refs/tags/v*', publications: ['pkg:npm/tool'] },
+		expect(release.choices[0]?.existing).toEqual([
+			{
+				name: configuredOperationNamed('publish'),
+				file: 'publish.yml',
+				ref: 'refs/tags/v*',
+				publications: ['pkg:npm/tool'],
+			},
 		]);
 		const branch = plan({
 			repository: { id: 4, name: 'octo/tool', defaultBranch: 'master' },
@@ -2828,7 +2843,7 @@ version = "1.0.0"
 `,
 			),
 		}, 81);
-		const bindings = guarded.choices.flatMap(choice => choice.observe ?? []);
+		const bindings = guarded.choices.flatMap(choice => choice.existing);
 		expect(bindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual(['pkg:npm/a']);
 		expect(bindings.find(binding => binding.ref === 'refs/tags/b-v*')?.publications).toEqual(['pkg:npm/b']);
 		const asked: string[] = [];
@@ -2889,7 +2904,7 @@ runs:
 `,
 			),
 		}, 84);
-		const composedBindings = composed.choices.flatMap(choice => choice.observe ?? []);
+		const composedBindings = composed.choices.flatMap(choice => choice.existing);
 		expect(composedBindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual(['pkg:npm/a']);
 		expect(composedBindings.find(binding => binding.ref === 'refs/tags/b-v*')?.publications).toEqual(['pkg:npm/b']);
 		const guardedPrefix = planned({
@@ -2905,7 +2920,7 @@ runs:
 `,
 			),
 		}, 85);
-		const guardedPrefixBindings = guardedPrefix.choices.flatMap(choice => choice.observe ?? []);
+		const guardedPrefixBindings = guardedPrefix.choices.flatMap(choice => choice.existing);
 		expect(guardedPrefixBindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual([
 			'pkg:npm/a',
 		]);
@@ -3026,7 +3041,7 @@ jobs:
     with: { directory: packages/b }
 `,
 		}, 92);
-		const siteBindings = callSites.choices.flatMap(choice => choice.observe ?? []);
+		const siteBindings = callSites.choices.flatMap(choice => choice.existing);
 		expect(siteBindings.find(binding => binding.ref === 'refs/tags/a-v*')?.publications).toEqual(['pkg:npm/a']);
 		expect(siteBindings.find(binding => binding.ref === 'refs/tags/b-v*')?.publications).toEqual(['pkg:npm/b']);
 		const expressionFiles: Record<string, string> = {
@@ -3314,7 +3329,7 @@ go 1.22
 			),
 		}, 107);
 		expect(
-			broad.choices.flatMap(choice => choice.observe ?? []).find(binding => binding.ref === 'refs/tags/*')
+			broad.choices.flatMap(choice => choice.existing).find(binding => binding.ref === 'refs/tags/*')
 				?.publications,
 		).toContain('pkg:golang/github.com/octo/mono');
 		expect(selected(
@@ -3794,9 +3809,8 @@ jobs:
     steps:
       - run: npm publish
 `,
-			}).choices.flatMap(choice => choice.observe ?? []);
+			}).choices.flatMap(choice => choice.existing);
 			expect(downstream.map(binding => [binding.file, binding.ref, binding.publications]), trigger).toEqual([
-				['release.yml', ref, []],
 				['publish.yml', ref, ['pkg:npm/widget']],
 			]);
 		}
@@ -3818,7 +3832,7 @@ jobs:
     steps:
       - run: npm --prefix packages/b publish
 `,
-			}, id).choices.flatMap(choice => choice.observe ?? []).map(binding => [binding.ref, binding.publications]);
+			}, id).choices.flatMap(choice => choice.existing).map(binding => [binding.ref, binding.publications]);
 		for (
 			const [expression, id] of [
 				["!startsWith(github.ref, 'refs/tags/b-v')", 102],
@@ -3839,7 +3853,6 @@ jobs:
 			] as const
 		) {
 			expect(grouping(expression, id), expression).toEqual([
-				['refs/tags/a-v*', []],
 				['refs/tags/b-v*', ['pkg:npm/a', 'pkg:npm/b']],
 			]);
 		}
@@ -3874,9 +3887,8 @@ jobs:
     steps:
       - run: npm publish
 `,
-		}, 175).choices.flatMap(choice => choice.observe ?? []);
+		}, 175).choices.flatMap(choice => choice.existing);
 		expect(reusable.map(binding => [binding.file, binding.ref, binding.publications])).toEqual([
-			['build.yml', 'refs/tags/v*', []],
 			['publish.yml', 'refs/tags/v*', ['pkg:npm/widget']],
 			['release.yml', 'refs/tags/v*', ['pkg:npm/widget']],
 		]);
@@ -3913,9 +3925,8 @@ jobs:
       - run: npm publish
 `,
 		}, 176);
-		const shared = sharedPlan.choices.flatMap(choice => choice.observe ?? []);
-		expect(shared.filter(binding => binding.file === 'publish.yml').map(binding => binding.ref).sort()).toEqual([
-			'refs/heads/master',
+		const shared = sharedPlan.choices.flatMap(choice => choice.existing);
+		expect(shared.filter(binding => binding.file === 'publish.yml').map(binding => binding.ref)).toEqual([
 			'refs/tags/v*',
 		]);
 		expect(
@@ -3955,8 +3966,8 @@ go 1.22
 			planned({
 				...extension,
 				'.github/workflows/release.yml': release(run),
-			}, id).choices[0]?.observe?.map(binding => binding.publications);
-		expect(registries('      - run: npx ovsx publish\n', 36)).toEqual([[]]);
+			}, id).choices[0]?.existing.map(binding => binding.publications);
+		expect(registries('      - run: npx ovsx publish\n', 36)).toEqual([]);
 		expect(registries(
 			`\
       - run: npx vsce publish
@@ -3984,7 +3995,7 @@ jobs:
       - run: cd packages/cli && npm publish
 `,
 		};
-		expect(planned(families, 25).choices[0]?.observe?.map(binding => [binding.ref, binding.publications])).toEqual([
+		expect(planned(families, 25).choices[0]?.existing.map(binding => [binding.ref, binding.publications])).toEqual([
 			['refs/tags/core-v*', ['pkg:npm/core']],
 			['refs/tags/cli-v*', ['pkg:npm/cli']],
 		]);
@@ -4161,11 +4172,11 @@ publish:
 		expect(target(stream(graph, 'main'), 'npm').names).toEqual(['tool']);
 	});
 
-	test('observe bindings follow each workflow trigger', async () => {
+	test('a publishing workflow of the repository is adopted with the ref it runs on', async () => {
 		const actionlint = await load('actionlint');
 		const main = actionlint.choices.find(choice => choice.name === 'actionlint');
-		expect(main?.observe?.find(binding => binding.file === 'release.yml')?.ref).toBe('refs/tags/v*');
-		expect(main?.observe?.find(binding => binding.file === 'release.yml')?.publications).toEqual([
+		expect(main?.existing.find(binding => binding.file === 'release.yml')?.ref).toBe('refs/tags/v*');
+		expect(main?.existing.find(binding => binding.file === 'release.yml')?.publications).toEqual([
 			'pkg:github/kjanat/actionlint',
 			'pkg:npm/%40kjanat-actionlint/actionlint-darwin-arm64',
 			'pkg:npm/%40kjanat-actionlint/actionlint-darwin-x64',
@@ -4180,12 +4191,8 @@ publish:
 			'pkg:npm/%40kjanat-actionlint/actionlint-win32-x64',
 			'pkg:npm/%40kjanat/actionlint',
 		]);
-		const prepare = main?.observe?.find(binding => binding.file === 'release-prepare.yml');
-		expect(prepare?.ref).toBeUndefined();
-		expect(prepare?.publications).toEqual([]);
-		const nightly = main?.observe?.find(binding => binding.file === 'docker-nightly.yml');
-		expect(nightly?.ref).toBeUndefined();
-		expect(nightly?.publications).toEqual([]);
+		expect(main?.existing.map(binding => binding.file)).not.toContain('release-prepare.yml');
+		expect(main?.existing.map(binding => binding.file)).not.toContain('docker-nightly.yml');
 	});
 
 	test('an editor extension needs a publisher and name to be reported as unfinished', () => {
@@ -4216,12 +4223,35 @@ publish:
 				expect(first.markdown).toContain(`- \`${omission.subject}\`: ${omission.reason}.`);
 			}
 			for (const choice of first.choices) {
-				const bindings = choice.observe ?? [];
+				const bindings = choice.existing;
 				expect(new Set(bindings.map(binding => binding.name)).size).toBe(bindings.length);
 				expect(new Set(bindings.map(binding => `${binding.file} ${binding.ref ?? ''}`)).size).toBe(bindings.length);
 			}
 		}
 	});
+});
+
+test('a tag workflow without a package that Beepboop knows gets a release that only pushes the tag', () => {
+	const { choices, snapshot, inventory, graph } = plan(inMemory(
+		{
+			Dockerfile: 'FROM scratch\n',
+			'.github/workflows/release.yml': runWorkflow("{ push: { tags: ['v*'] } }", 'docker push ghcr.io/octo/tool'),
+		},
+		1,
+		'octo/tool',
+	));
+	expect(withReleaseStages(choices, snapshot, inventory, graph).map(stream => [stream.release, stream.operations]))
+		.toEqual([[
+			{
+				file: 'release-main.yml',
+				job: 'release',
+				existingTriggers: 'keep-and-report',
+				commands: '',
+				publicationSteps: {},
+				tagPrefix: 'v',
+			},
+			undefined,
+		]]);
 });
 
 describe('adoption PR', () => {
@@ -4230,7 +4260,7 @@ describe('adoption PR', () => {
 		world = created;
 	});
 
-	test('a simple plugin release keeps its workflow, gains a tagging workflow, and regenerates identically', async () => {
+	test('a simple plugin release keeps its jobs, gains a tagging workflow, and regenerates identically', async () => {
 		const { snapshot } = await load('dprint-plugin-svg');
 		const repository = world.github.create(snapshot.repository.name, snapshot.files, snapshot.repository.defaultBranch);
 		const api = bearer(world, await world.cliSession());
@@ -4245,9 +4275,12 @@ describe('adoption PR', () => {
 			versionScope: 'one-for-stream',
 			mustPublish: [],
 			versionSource: { kind: 'tags', prefix: 'v' },
-			observe: [{
-				name: 'observe-release',
+			operations: [{
+				name: configuredOperationNamed('publish-release'),
 				file: 'release.yml',
+				existingTriggers: 'replace-with-dispatch',
+				commands: '',
+				publicationSteps: {},
 				ref: 'refs/tags/v*',
 				publications: ['pkg:github/kjanat/dprint-plugin-svg'],
 				needs: ['release'],
@@ -4262,15 +4295,23 @@ describe('adoption PR', () => {
 			},
 		}]);
 		expect(plan.releasePlanMarkdownLines?.join('\n')).toContain('### Stream `main`');
-		expect(plan.edits.map(edit => edit.path)).toEqual(['.github/beepboop.json', '.github/workflows/release-main.yml']);
-		expect(snapshot.files['.github/workflows/release.yml']).toBeDefined();
-		expect(plan.edits.some(edit => edit.path === '.github/workflows/release.yml')).toBe(false);
+		const edited = new Map(plan.edits.map(edit => [edit.path, edit.after]));
+		expect([...edited.keys()].sort()).toEqual([
+			'.github/beepboop.json',
+			'.github/workflows/release-main.yml',
+			'.github/workflows/release.yml',
+		]);
+		const { jobs } = parse(snapshot.files['.github/workflows/release.yml'] ?? '');
+		expect(parse(edited.get('.github/workflows/release.yml') ?? '')).toMatchObject({
+			on: { workflow_dispatch: {} },
+			jobs,
+		});
 		const applied = await applySetup(api, repository.name, plan, plan.choices);
 		expect(applied.status).toBe(200);
 		expect(repository.pulls).toHaveLength(1);
 		expect(repository.pulls[0]?.body).toContain('## Release plan');
 		const configuration = world.github.file(repository, '.github/beepboop.json', repository.pulls[0]?.head.ref);
-		expect(configuration).toContain('"mode": "observe"');
+		expect(configuration).toContain('"ref": "refs/tags/v*"');
 		const again = await api('/api/repositories/setup/preview', { repository: repository.name });
 		const next = await Effect.runPromise(parseSetupPlan(again.body));
 		expect(next.choices).toEqual(plan.choices);

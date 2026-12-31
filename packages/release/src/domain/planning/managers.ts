@@ -10,8 +10,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import type { VersionFile } from '@/domain/version-files.ts';
 import { parseVersionRequest } from '@/domain/version-request.ts';
-import { tagPrefix, versionSourceText } from '@/domain/version-tags.ts';
-import { re2 } from '@/kernel/text/re2.ts';
+import { versionSourceText } from '@/domain/version-tags.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { snapshotBudget } from '@/release/domain/freeze-edits.ts';
 import { alreadyPrepared, fileEdits } from '@/release/domain/planning/editors.ts';
@@ -160,12 +159,3 @@ export const planReleaseFiles = Effect.fnUntraced(function*(
 		requiresPreparation: !!lockfilePreparation,
 	};
 });
-
-export function placeholderVersion(version: string | undefined): boolean {
-	return version === '0.0.0';
-}
-export function observedVersion(pkg: Package, tag: string, release?: string): string | undefined {
-	const prefix = tagPrefix(pkg.versionSource);
-	if (prefix === undefined) return placeholderVersion(pkg.version) && release !== undefined ? release : pkg.version;
-	return tag.startsWith(prefix) ? tag.slice(prefix.length).replace(re2(/^v/), '') : undefined;
-}

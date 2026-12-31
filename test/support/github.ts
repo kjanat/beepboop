@@ -1134,7 +1134,9 @@ ${message}`;
 			: repository.refs.get(reference.replace(/^refs\//, ''))
 				?? repository.refs.get(`heads/${reference}`)
 				?? repository.refs.get(`tags/${reference}`);
-		const commit = sha === undefined ? undefined : repository.commits.get(sha);
+		const commit = sha === undefined
+			? undefined
+			: repository.commits.get(repository.tagObjects.get(sha)?.commit ?? sha);
 		if (!commit) throw new HttpError(404, 'No commit found');
 		return commit;
 	}

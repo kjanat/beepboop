@@ -16,7 +16,7 @@ import { approveRelease, only, prepareRelease, releaseExecutions } from '@root/t
 import { editableConfiguration, jsonFile, npmManifest, passChecks, widget } from '@root/test/support/repositories.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
 import { streamName } from '@root/test/support/streams.ts';
-import { beginTagRun, tagObserver } from '@root/test/support/tag-run.ts';
+import { tagRun } from '@root/test/support/tag-run.ts';
 import { eachWorld, origin, World } from '@root/test/support/world.ts';
 import { experimental_AstroContainer } from 'astro/container';
 import { Effect, Schema } from 'effect';
@@ -520,7 +520,7 @@ describe('links of a release', () => {
 			run('prepare', 1, { operation: prepareOperation }),
 			run('release', 2, { publications: finished.publications }),
 			run('registry', 3, {
-				operation: operationOf('observe-release'),
+				operation: operationOf('registry'),
 				state: 'failed',
 				runId: 43,
 				runAttempt: 2,
@@ -851,15 +851,7 @@ describe('a release was cancelled while it waited for npm', () => {
 			state: 'succeeded',
 			publications: [npm],
 		});
-		/** The same cancellation, seen on a branch run that has no version of its own. */
-		const cancelledBranchRun: Execution = {
-			...cancelled,
-			version: undefined,
-			refNamespace: 'heads',
-			trigger: { kind: 'observed', runId: 42 },
-			releaseStopScope: releaseScope(publisher),
-		};
-		return { finished, cancelled, publisher, cancelledBranchRun, record };
+		return { finished, cancelled, publisher, record };
 	}
 	type Cancelled = ReturnType<typeof cancelledRelease>;
 
@@ -905,51 +897,28 @@ describe('a release was cancelled while it waited for npm', () => {
 		expect(needing([cancelled, { ...publisher, ...change }])).toEqual([]);
 	});
 
-	test.each(
-		[
-			{ on: 'the cancelled run', name: 'cancelled' },
-			{ on: 'a cancelled branch run', name: 'cancelledBranchRun' },
-		] as const,
-	)(
-		'one warning, on $on, when the other workflow published the package',
-		({ name }) => {
-			const made = cancelledRelease();
-			const published = { ...made.publisher, releaseCancelledBy: operator };
-			const { waiting, releases } = overview(overviewData([published, made[name]]));
-			expect(ids(waiting)).toEqual([made[name].id]);
-			const release = defined(releases.find(row => row.version === widgetVersion));
-			expect(release).toMatchObject({ attention: true, cancelledAfterPublication: true });
-			expect(releaseStatus(release).detail).toContain('already published');
-		},
-	);
+	test('one warning, on the cancelled run, when the other workflow published the package', () => {
+		const { cancelled, publisher } = cancelledRelease();
+		const { waiting, releases } = overview(overviewData([{ ...publisher, releaseCancelledBy: operator }, cancelled]));
+		expect(ids(waiting)).toEqual([cancelled.id]);
+		const release = defined(releases.find(row => row.version === widgetVersion));
+		expect(release).toMatchObject({ attention: true, cancelledAfterPublication: true });
+		expect(releaseStatus(release).detail).toContain('already published');
+	});
 
 	test('a warning when the cancelled run published the package itself', () => {
 		const { cancelled } = cancelledRelease();
 		expect(needing([{ ...cancelled, releaseCancelledBy: undefined, publications: [npm] }])).toEqual([cancelled.id]);
 	});
 
-	test.each<{ run: string; pick: (made: Cancelled) => Execution }>([
-		{ run: 'the cancelled run', pick: ({ cancelled }) => cancelled },
-		{
-			run: 'a branch run that names the version',
-			pick: ({ cancelledBranchRun }) => ({
-				...cancelledBranchRun,
-				manifestTargets: [{ id: npm.id, version: npm.version }, { id: 'pkg:npm/other', version: '1.0.0' }],
-			}),
-		},
-		{
-			run: 'a branch run that waits for npm',
-			pick: ({ cancelledBranchRun }) => ({ ...cancelledBranchRun, publications: [{ ...npm, outcome: 'pending' }] }),
-		},
-	])('$run warns once npm lists 1.1.0, not while it lists 1.0.0', ({ pick }) => {
-		const made = cancelledRelease();
-		const run = pick(made);
-		const listed = defined(made.record.inventory.packages.find(pkg => pkg.manager === 'npm'));
+	test('it warns once npm lists 1.1.0, not while it lists 1.0.0', () => {
+		const { cancelled: run, record } = cancelledRelease();
+		const listed = defined(record.inventory.packages.find(pkg => pkg.manager === 'npm'));
 		listed.publicationStatus = 'published';
 		listed.published = '1.0.0';
-		expect(releaseSummaries([run], [made.record])[0]?.needing).toEqual([]);
+		expect(releaseSummaries([run], [record])[0]?.needing).toEqual([]);
 		listed.published = widgetVersion;
-		expect(releaseSummaries([run], [made.record])[0]?.needing).toEqual([run.id]);
+		expect(releaseSummaries([run], [record])[0]?.needing).toEqual([run.id]);
 	});
 
 	test('a release set needs attention once another group of it published', () => {
@@ -1001,16 +970,15 @@ describe('the package turns up on npm after the release was cancelled', () => {
 
 	/** A `mirror` workflow waits for the release that is cancelled here. */
 	async function cancelledBeforeMirror() {
-		const { repository, executions } = await beginTagRun(world, {
-			publish: tagObserver,
-			mirror: { file: 'publish.yml', mode: 'dispatch', ref: 'main', needs: ['release'], publications: [] },
+		const { coordinator: control, executions, release: done } = await tagRun(world, {
+			mirror: { file: 'publish.yml', ref: 'main', needs: ['npm'], publications: [] },
 		});
-		const control = world.coordinator(repository);
-		const release = defined((await executions()).find(row => row.operation === 'release'));
+		const release = defined(await control.execution(done.id));
 		const npm = await unverified(release, 'pending');
+		const started = world.github.dispatches.length;
 		await control.cancel(release.id, operator, 'release');
 		await world.wait(61_000);
-		return { control, executions, release, ...npm };
+		return { control, executions, release, started, ...npm };
 	}
 
 	test('there is no warning before that', async () => {
@@ -1030,13 +998,13 @@ describe('the package turns up on npm after the release was cancelled', () => {
 	});
 
 	test('nothing that waited for the release starts', async () => {
-		const { control, executions, release, version, storage, publish } = await cancelledBeforeMirror();
+		const { control, executions, release, started, version, storage, publish } = await cancelledBeforeMirror();
 		await publish();
 		expect((await executions()).find(row => row.operation === 'mirror')?.state).toBe('cancelled');
 		expect(await control.releaseStopped(release.repositoryId, release.stream, version)).toBe(true);
 		expect(await storage.get(`release-emitted:${releaseEventId({ ...release, version })}`)).toBeUndefined();
 		expect(await control.releaseEvents()).toEqual([]);
-		expect(world.github.dispatches).toHaveLength(0);
+		expect(world.github.dispatches).toHaveLength(started);
 	});
 
 	test('a cancelled release set needs attention and starts nothing', async () => {
@@ -1207,7 +1175,7 @@ describe('Git tags of a release', () => {
 				...run,
 				id: executionIdOf('widget-receipt'),
 				operation: operationOf('npm-backfill'),
-				trigger: parseExecutionTrigger('observed:2'),
+				trigger: parseExecutionTrigger('backfill:2'),
 			}, 'succeeded'));
 			await expectPackageTag(run);
 			expect(signer.calls).toHaveLength(2);
@@ -1740,104 +1708,6 @@ describe('more runs than fit on one page of 200', () => {
 		});
 	});
 
-	describe('GitHub reports old failures late, after their retries', () => {
-		async function lateReports() {
-			const { finished, repository } = await finishedRelease('pending');
-			const start = Date.now();
-			const run = runFrom({ ...finished, publications: [] }, start);
-			/** `runId` is the order in which GitHub started the runs. */
-			const startedAs = (runId: number) => ({
-				trigger: parseExecutionTrigger(`observed:${runId}`),
-				runId,
-				runCreatedAt: start + runId,
-			});
-			const publishedWidget = { ...npmWidget, required: true, outcome: 'succeeded' as const };
-			const group = (name: string, version: string, at: number) =>
-				run(name, at, { state: 'succeeded', version, releaseSet: releaseGroup('tools', name) });
-
-			const shown = [
-				run('old-blocker', 35, {
-					...startedAs(6),
-					state: 'blocked',
-					version: '3.0.0',
-					github: { kind: 'action-required', status: 'completed', conclusion: 'action_required', completed: true },
-				}),
-				group('cli', '5.0.0', 34),
-				cancelledBy(run('stopped-release', 33, {}), operator),
-				run('failed-docs', 32, {
-					...startedAs(3),
-					state: 'failed',
-					version: '2.0.0',
-					operation: operationOf('docs'),
-				}),
-				run('old-cancellation', 31, { ...startedAs(2), state: 'cancelled', version: '3.0.0' }),
-				run('old-failure', 30, { ...startedAs(1), state: 'failed', version: '2.0.0' }),
-			];
-			const offPage = [
-				run('retry-failed', 5, { ...startedAs(4), state: 'failed', version: '2.0.0' }),
-				run('retry-published', 9, {
-					...startedAs(7),
-					state: 'succeeded',
-					version: '3.0.0',
-					publications: [{ ...publishedWidget, version: '3.0.0' }],
-				}),
-				run('npm-published', 7, {
-					state: 'succeeded',
-					operation: operationOf('npm'),
-					publications: [publishedWidget],
-				}),
-				group('sdk', '6.0.0', 8),
-			];
-			await deleteRuns();
-			await save([...shown, ...offPage]);
-			return { repository, run, shown, offPage };
-		}
-		async function pushRetriesOffPage() {
-			const reports = await lateReports();
-			const fillers = 200 - reports.shown.length;
-			await save(many(fillers, i => reports.run(`filler-${i}`, 20, { state: 'succeeded', version: '4.0.0' })));
-			await backfill();
-			return { ...reports, data: await load(reports.repository.name) };
-		}
-
-		test('only the newest failure of each release needs attention', async () => {
-			await lateReports();
-			expect(await waiting()).toEqual(['stopped-release', 'failed-docs', 'retry-failed']);
-		});
-
-		test('the old failures stay settled when their retries are off the page', async () => {
-			const { data, shown, offPage } = await pushRetriesOffPage();
-			const listed = ids(data.executions.readable);
-			expect(listed).toHaveLength(200);
-			expect(listed).toEqual(expect.arrayContaining(ids(shown)));
-			expect(listed.filter(id => ids(offPage).includes(id))).toEqual([]);
-			expect(await waiting()).toEqual(['stopped-release', 'failed-docs']);
-		});
-
-		test('Runs has buttons for the open failure, not for the settled ones', async () => {
-			const { data } = await pushRetriesOffPage();
-			await using page = await renderPage('Executions', { data });
-			for (const id of ['old-failure', 'old-cancellation', 'old-blocker']) {
-				expect(page.words(`#${id} form[data-action]`)).toEqual([]);
-			}
-			expect(page.words('#failed-docs form[data-action="recover"] button')).toContain(recoveryActionLabels.retry);
-		});
-
-		test('Runs warns that the cancelled release was already published', async () => {
-			const { data } = await pushRetriesOffPage();
-			await using page = await renderPage('Executions', { data });
-			expect(page.words('.release-pipeline > .notice')).toEqual([expect.stringContaining('already published')]);
-		});
-
-		test('a release set counts the run that is off the page, but does not link to it', async () => {
-			const { data } = await pushRetriesOffPage();
-			await using page = await renderPage('Executions', { data });
-			expect(page.words('.execution-card > p')).toContain('2 of 2 runs complete.');
-			expect(page.links('table tbody a')).toEqual(['#cli']);
-			expect(page.document.getElementById('sdk')).toBeNull();
-		});
-	});
-
 	describe('a link to one run', () => {
 		const archived = { id: 99, name: 'octo/archived' }, damaged = { id: 100, name: 'octo/damaged' };
 		const linked = executionIdOf('b'.repeat(64));
@@ -2037,20 +1907,6 @@ describe('what needs my attention', () => {
 		});
 	});
 
-	test('a green push that released nothing is on no page', () => {
-		const { finished } = sample('published');
-		const push = runFrom({
-			...finished,
-			operation: operationOf('publish'),
-			trigger: parseExecutionTrigger('observed:1'),
-			refNamespace: 'heads',
-			version: undefined,
-			publications: [],
-		})('push', 1, { state: 'blocked' });
-		const { releases, waiting, history } = dashboard([push], [], []);
-		expect({ releases, waiting, history }).toEqual({ releases: [], waiting: [], history: [] });
-	});
-
 	describe('npm has not shown 1.1.0', () => {
 		/** The run finished `minutes` ago and npm did not have the package since. */
 		function waitingSince(minutes: number, changes: ExecutionChanges = {}) {
@@ -2108,70 +1964,6 @@ describe('what needs my attention', () => {
 		});
 	});
 
-	describe('pushes to a branch that did not release a version', () => {
-		/** Runs of the release workflow on `master`. `runId` is the order in which GitHub started them. */
-		function pushes() {
-			const { finished } = sample('published');
-			const push = runFrom({
-				...finished,
-				operation: operationOf('publish'),
-				refNamespace: 'heads',
-				version: undefined,
-				publications: [],
-			}, Date.now());
-			return {
-				finished,
-				push: (id: string, runId: number, changes: ExecutionChanges) =>
-					push(id, runId, { trigger: parseExecutionTrigger(`observed:${runId}`), ...changes }),
-			};
-		}
-
-		test('only the newest failure of a workflow needs attention', () => {
-			const { push } = pushes();
-			const runs = [
-				push('first', 1, { state: 'failed' }),
-				push('second', 2, { state: 'failed' }),
-				push('third', 3, { state: 'failed' }),
-			];
-			expect(ids(overview(overviewData(runs)).waiting)).toEqual(['third']);
-		});
-
-		test('the failures are settled once a newer run published the package', () => {
-			const { finished, push } = pushes();
-			const runs = [
-				push('first', 1, { state: 'failed' }),
-				push('published', 2, { state: 'succeeded', publications: finished.publications }),
-			];
-			expect(ids(overview(overviewData(runs)).waiting)).toEqual([]);
-		});
-
-		test.each<[string, ExecutionChanges]>([
-			['is busy', { state: 'running' }],
-			['was cancelled', { state: 'cancelled' }],
-			['had nothing to publish', { state: 'blocked' }],
-		])('a failure still needs attention when a newer run %s', (_, newer) => {
-			const { push } = pushes();
-			const runs = [push('failure', 1, { state: 'failed' }), push('newer', 2, newer)];
-			expect(ids(overview(overviewData(runs)).waiting)).toContain('failure');
-		});
-
-		test('a failure of another workflow still needs attention', () => {
-			const { push } = pushes();
-			const runs = [
-				push('docs', 1, { state: 'failed', operation: operationOf('docs') }),
-				push('publish', 2, { state: 'failed' }),
-			];
-			expect(ids(overview(overviewData(runs)).waiting).sort()).toEqual(['docs', 'publish']);
-		});
-
-		test('a release that needs attention comes before newer pushes', () => {
-			const { finished, push } = pushes();
-			const release = runFrom({ ...finished, publications: [] }, Date.now())('release', 1, { state: 'failed' });
-			const runs = [push('push', 2, { state: 'failed' }), release];
-			expect(ids(overview(overviewData(runs)).waiting)).toEqual(['release', 'push']);
-		});
-	});
-
 	describe('the outcome of a package in a release set is unknown', () => {
 		const set = (workflowId: string) => releaseGroup(workflowId, 'widget', [npmWidget.id], 1);
 
@@ -2206,18 +1998,6 @@ describe('what needs my attention', () => {
 				publications: [{ ...npmWidget, version: '2.0.0', required: true, outcome: 'succeeded' }],
 			});
 			expect(needing([unknown, next])).toEqual([unknown.id]);
-		});
-
-		test('a run for 2.0.0 is not verified by the package of 1.1.0', () => {
-			const { attempt } = unknownInSet();
-			const next = attempt('next', 3, {
-				state: 'uncertain',
-				manifestTargets: [{ id: npmWidget.id, version: '2.0.0' }],
-				publications: [{ ...npmWidget, version: '2.0.0', required: true, outcome: 'uncertain' }],
-			});
-			const release = summary(next, attempt('retried', 2, {}));
-			expect(release).toMatchObject({ verified: 0, needing: [next.id] });
-			expect(pipeline(release, Date.now())?.publications).toMatchObject([{ version: '2.0.0', outcome: 'uncertain' }]);
 		});
 	});
 
@@ -2521,11 +2301,11 @@ describe('finding a release', () => {
 	describe('CI runs around a release', () => {
 		const checks = operationOf('checks');
 
-		/** Runs of a workflow that Beepboop only watches. `runId` is the order in which GitHub started them. */
-		function watched() {
+		/** Scheduled runs of a workflow that releases nothing. */
+		function scheduled() {
 			const { finished: release } = sample('waitingForNpm');
 			const now = Date.now();
-			const workflow = { ...defined(release.workflow), mode: 'observe' as const };
+			const workflow = defined(release.workflow);
 			const run = runFrom({
 				...inState(release, 'succeeded'),
 				version: undefined,
@@ -2534,30 +2314,23 @@ describe('finding a release', () => {
 				operation: operationOf('ci'),
 				workflow: { ...workflow, publications: [] },
 			}, now);
-			const startedAs = (runId: number) => ({ trigger: parseExecutionTrigger(`observed:${runId}`) });
+			const startedAs = (runId: number) => ({ trigger: { kind: 'schedule' as const, tick: runId } });
 			return { release, now, workflow, run, startedAs };
 		}
 
 		function busyRepository() {
-			const { release, now, run, startedAs } = watched();
+			const { release, now, run, startedAs } = scheduled();
 			const builds = Array.from({ length: 12 }, (_, i) => run(`build-${i}`, i, startedAs(200 + i)));
 			const runs = [
 				...builds,
 				release,
-				run('old-failure', 20, { state: 'failed', ...startedAs(199) }),
 				run('running-build', 15, { state: 'running', ...startedAs(212) }),
-				run('failed-checks', 13, { operation: checks, state: 'failed', ...startedAs(181), runCreatedAt: now - 5 }),
-				run('older-checks', 14, { operation: checks, ...startedAs(180), runCreatedAt: now - 10 }),
+				run('checks', 14, { operation: checks, ...startedAs(180) }),
 			];
 			const { repositoryId, stream } = release;
 			const completed = [{ repositoryId, stream, version: '2.0.0', completedAt: now + 100 }];
 			return { release, now, builds, runs, completed };
 		}
-
-		test('only the newest failure needs attention, also when older results come in later', () => {
-			const { runs, completed, now } = busyRepository();
-			expect(ids(overview(overviewData(runs, [], completed), now).waiting)).toEqual(['failed-checks']);
-		});
 
 		test('Overview lists the release, not the CI runs', () => {
 			const { release, runs, completed, now } = busyRepository();
@@ -2569,26 +2342,25 @@ describe('finding a release', () => {
 			const { builds, runs, completed } = busyRepository();
 			await using page = await runsPage(runs, { completed });
 			expect(page.all('.execution-history:not([open]) article').map(run => run.id).sort()).toEqual(
-				[...ids(builds), 'older-checks', 'old-failure'].sort(),
+				[...ids(builds), 'checks'].sort(),
 			);
 			expect(page.words('.execution-history').join(' ')).not.toContain('Still to publish');
 		});
 
 		test('a tag run counts as a release', () => {
-			const { workflow, run, startedAs } = watched();
+			const { workflow, run, startedAs } = scheduled();
 			const tag = run('tag', 21, {
 				...startedAs(210),
 				state: 'failed',
 				version: '1.2.0',
-				refNamespace: 'tags',
-				operation: operationOf('observe-release'),
-				workflow: { ...workflow, refs: undefined, publications: undefined },
+				operation: operationOf('registry'),
+				workflow: { ...workflow, ref: 'refs/tags/v1.2.0', refs: undefined, publications: undefined },
 			});
 			expect(overview(overviewData([tag])).releases).toMatchObject([{ latest: { id: 'tag' } }]);
 		});
 
 		test('a run lists each missing publication once', () => {
-			const { workflow, run } = watched();
+			const { workflow, run } = scheduled();
 			const required = ['npm:widget', 'pkg:npm/widget', 'pkg:npm/widget@1.0.0', 'pkg:npm/widget@2.0.0'];
 			const publish = run('ship', 22, {
 				operation: operationOf('publish'),
@@ -2683,7 +2455,6 @@ describe('following a release', () => {
 				file: `${name}.yml`,
 				inputs: {},
 				required: true,
-				mode: 'observe',
 				ref: 'refs/tags/v*',
 				needs: [publishers[i - 1] ?? 'release'],
 				publications: ['pkg:npm/widget'],
@@ -2692,47 +2463,20 @@ describe('following a release', () => {
 			const publisherRun = (state: 'succeeded' | 'cancelled' | 'failed') =>
 				run('publish', 2, {
 					operation: operationOf('publish'),
-					trigger: parseExecutionTrigger('observed:11'),
 					state,
 					publications: finished.publications.map(publication => ({ ...publication, outcome: state })),
 				});
 			return { release: run('release', 1, {}), publisherRun };
 		}
 
-		test('the release is not green yet: it is publishing and waits for GitHub', () => {
+		test('the release is not green yet: it is publishing', () => {
 			const { release } = releaseWorkflowDone('publish');
 			expect(label(release)).toBe('Publishing');
 			expect(steps(release)).toEqual([
 				['release', '0 of 1 published', 'active'],
-				['publish', 'waiting for GitHub', 'active'],
+				['publish', 'waiting to start', 'waiting'],
 			]);
 		});
-
-		test('a publisher that comes after another one waits to start', () => {
-			const { release } = releaseWorkflowDone('publish', 'crates');
-			expect(steps(release).slice(1)).toEqual([
-				['publish', 'waiting for GitHub', 'active'],
-				['crates', 'waiting to start', 'waiting'],
-			]);
-		});
-
-		test.each([
-			{ publishers: ['publish'] },
-			{ publishers: ['publish', 'crates'] },
-		])('Overview counts one active release while it waits for $publishers', ({ publishers }) => {
-			const { release } = releaseWorkflowDone(...publishers);
-			expect(overview(overviewData([release])).active).toBe(1);
-		});
-
-		test('a publisher still waits for GitHub while npm checks the package of another one', () => {
-			const { release, publisherRun } = releaseWorkflowDone('publish', 'crates');
-			const { stream, configuration } = release;
-			defined(defined(configuration.streams[stream]).workflows.crates).needs = ['release'];
-			const verifying = { ...inAnyState(publisherRun('succeeded'), 'verifying'), publications: [] };
-			expect(steps(release, verifying).at(-1)).toEqual(['crates', 'waiting for GitHub', 'active']);
-			expect(overview(overviewData([release, verifying])).active).toBe(2);
-		});
-
 		test('the release can be cancelled once', () => {
 			const { release } = releaseWorkflowDone('publish');
 			expect(canCancelRelease([release])).toBe(true);

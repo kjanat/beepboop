@@ -79,22 +79,29 @@ function refsWithTagKind(value: unknown): unknown {
 	return { kind: annotated ? 'annotated' : 'lightweight', ...refs };
 }
 
+const removedPrepareKeys = ['version'];
+const removedBindingKeys = ['mode'];
+const removedRefsKeys = ['promotionJob'];
+
+function without(value: Record<string, unknown>, removed: readonly string[]): Record<string, unknown> {
+	return Object.fromEntries(Object.entries(value).filter(([key]) => !removed.includes(key)));
+}
+
 function binding(value: unknown, names: Names): unknown {
 	if (!isRecord(value)) return value;
+	const row = names.winner === 'to' ? without(value, removedBindingKeys) : value;
 	return {
-		...value,
-		...(isRecord(value.setup) ? { setup: renamed(value.setup, names.setup, names.winner) } : {}),
-		...('refs' in value && names.winner === 'to' ? { refs: refsWithTagKind(value.refs) } : {}),
+		...row,
+		...(isRecord(row.setup) ? { setup: renamed(row.setup, names.setup, names.winner) } : {}),
+		...('refs' in row && names.winner === 'to'
+			? { refs: refsWithTagKind(isRecord(row.refs) ? without(row.refs, removedRefsKeys) : row.refs) }
+			: {}),
 	};
 }
 
-const removedPrepareKeys = ['version'];
-
 function role(value: unknown, renames: readonly Rename[], names: Names, removed: readonly string[] = []): unknown {
 	if (!isRecord(value)) return value;
-	const row = Object.fromEntries(
-		Object.entries(renamed(value, renames, names.winner)).filter(([key]) => !removed.includes(key)),
-	);
+	const row = without(renamed(value, renames, names.winner), removed);
 	return 'workflow' in row ? { ...row, workflow: binding(row.workflow, names) } : row;
 }
 
@@ -364,6 +371,8 @@ function removedKeysAt(value: unknown, removed: readonly string[], path: string)
 function bindingDeprecations(value: unknown, path: string, replacementPath: string = path): DeprecatedKey[] {
 	if (!isRecord(value)) return [];
 	return [
+		...removedKeysAt(value, removedBindingKeys, path),
+		...removedKeysAt(value.refs, removedRefsKeys, `${path}.refs`),
 		...renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`, `${replacementPath}.setup`),
 		...renamedKeysAt(
 			value.refs,

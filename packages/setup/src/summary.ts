@@ -4,6 +4,7 @@ import { registryLabel } from '@/domain/catalog.ts';
 import { CredentialRequest } from '@/domain/credential-policy.ts';
 import type { LedgerManager } from '@/domain/publication-ledger-protocol.ts';
 import { registryVariables } from '@/domain/publisher-auth.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { choosesVersionLanding } from '@/domain/setup-choices-and-requests.ts';
 import type { BootstrapOffer, SetupPlan } from '@/domain/setup-plan.ts';
@@ -34,16 +35,11 @@ const registries: Partial<Record<ManagerName, string>> = {
 	'github-release': 'GitHub releases',
 };
 
-function sentence(value: string): string {
-	return `${value.charAt(0).toUpperCase()}${value.slice(1)}`;
-}
-
 function releasePackages(stream: Stream): string[] {
-	const observed = new Set(stream.observe?.flatMap(entry => entry.publications) ?? []);
 	const delegated = new Set(
 		stream.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? [],
 	);
-	return stream.packages.filter(id => !observed.has(id) && !delegated.has(id));
+	return stream.packages.filter(id => !delegated.has(id));
 }
 
 export function generatedPublishers(
@@ -249,6 +245,12 @@ export function actionReleaseNotes(stream: Stream) {
 	return lines;
 }
 
+/** The workflow file that a release stage runs. */
+export function stageFile(stream: Stream, stage: string): string {
+	return (stage === releaseOperation
+		? stream.release?.file
+		: stream.operations?.find(entry => entry.name === stage)?.file) ?? stage;
+}
 export function streamSummary(
 	stream: Stream,
 	plan: Pick<SetupPlan, 'inventory' | 'packageIds' | 'workflows' | 'publishingChecks' | 'repositoryPolicies'>,
@@ -295,34 +297,9 @@ export function streamSummary(
 			}.`,
 		);
 	}
-	const files = [...new Set(stream.observe?.map(entry => entry.file) ?? [])];
-	for (const file of files) {
-		const entries = stream.observe?.filter(entry => entry.file === file) ?? [];
-		const workflow = plan.workflows.find(workflow => workflow.file === file);
-		const tags = workflow?.events.includes('push') ? workflow.tagPatterns ?? [] : [];
-		const filters = [...new Set(entries.flatMap(entry => entry.ref ? [entry.ref] : []))];
-		const ids = [...new Set(entries.flatMap(entry => entry.publications))];
-		const start = tags.length
-			? `Tags matching ${listed(tags)} start ${file}`
-			: `${sentence(file)} runs on its own triggers`;
-		lines.push(
-			`${ids.length ? `${start}. It publishes ${publishes(ids)}` : start}, and Beepboop records each run. ${
-				tags.length ? 'Its triggers stay as they are.' : ''
-			}`.trimEnd(),
-		);
-		if (
-			filters.length
-			&& (filters.length !== tags.length || filters.some((ref, index) => ref !== `refs/tags/${tags[index]}`))
-		) {
-			lines.push(
-				`Beepboop's observation filter for ${file} is ${
-					listed(filters)
-				}; it selects runs to record and does not change the workflow's triggers.`,
-			);
-		}
-	}
+	const files = new Set(stream.operations?.map(entry => entry.file));
 	for (const check of plan.publishingChecks ?? []) {
-		if (files.includes(check.file)) lines.push(`${check.subject}: ${check.message}`);
+		if (files.has(check.file)) lines.push(`${check.subject}: ${check.message}`);
 	}
 	for (const operation of stream.operations ?? []) {
 		if (operation.backfill) {
@@ -330,15 +307,15 @@ export function streamSummary(
 			continue;
 		}
 		const after = operation.needs.map(name => {
-			const file = stream.observe?.find(entry => entry.name === name)?.file ?? name;
+			const file = stageFile(stream, name);
 			const jobs = operation.needsJobs?.[name];
 			return jobs ? `the ${listed(jobs)} ${jobs.length === 1 ? 'job' : 'jobs'} of ${file}` : file;
 		});
 		const plural = after.length > 1 || operation.needs.some(name => (operation.needsJobs?.[name]?.length ?? 0) > 1);
 		lines.push(
-			`After ${listed(after)} ${plural ? 'succeed' : 'succeeds'}, ${named(operation.file)} publishes ${
-				publishes(operation.publications)
-			}.`,
+			`After ${listed(after)} ${plural ? 'succeed' : 'succeeds'}, Beepboop starts ${named(operation.file)}${
+				operation.ref ? ` on the tag ${operation.ref.replace(/^refs\/tags\//, '').replace(/\*$/, '<version>')}` : ''
+			}. It publishes ${publishes(operation.publications)}.`,
 		);
 	}
 	const direct = (stream.versionLands ?? plan.repositoryPolicies?.[stream.name]?.versionLands) === 'via-direct-commit';
@@ -365,7 +342,7 @@ export function streamSummary(
 	}
 	const publicationNeeds = stream.publicationNeeds ?? {};
 	if (Object.keys(publicationNeeds).length) {
-		const ids = [...stream.packages, ...(stream.observe ?? []).flatMap(entry => entry.publications)];
+		const ids = [...stream.packages, ...(stream.operations ?? []).flatMap(entry => entry.publications)];
 		const stages = dependencyStages(ids, publicationNeeds);
 		lines.push(
 			`Publication order:\n${

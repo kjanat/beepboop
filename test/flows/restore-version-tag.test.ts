@@ -15,11 +15,9 @@ eachWorld(created => {
 	world = created;
 });
 
-const observedNpm = {
+const npmOnTag = {
 	file: 'npm.yml',
-	mode: 'observe',
 	ref: 'refs/tags/v*',
-	needs: ['release'],
 	publications: ['pkg:npm/widget'],
 };
 const configuration = (signed: boolean | undefined, workflows: object = {}) =>
@@ -31,7 +29,7 @@ const configuration = (signed: boolean | undefined, workflows: object = {}) =>
 				mustPublish: ['pkg:npm/widget'],
 				prepare: { strategy: 'managed' },
 				release: { workflow: { file: 'publish.yml', publications: [], refs: { phase: 'version', signed } } },
-				workflows: { npm: observedNpm, ...workflows },
+				workflows: { ...workflows, npm: { ...npmOnTag, needs: ['release', ...Object.keys(workflows)] } },
 			},
 		},
 	});
@@ -46,7 +44,7 @@ async function release(signed: boolean, workflows?: object, beforeTag?: (reposit
 		'.github/workflows/publish.yml': dispatchedPublishWorkflow('Publish', 'main', 'release', ''),
 		'.github/workflows/aliases.yml': dispatchedPublishWorkflow('Aliases', 'main', 'aliases', ''),
 		'.github/workflows/checks.yml': dispatchedPublishWorkflow('Checks', 'main', 'checks', ''),
-		'.github/workflows/npm.yml': "on: { push: { tags: ['v*'] } }\njobs: {}\n",
+		'.github/workflows/npm.yml': dispatchedPublishWorkflow('npm', 'main', 'npm', ''),
 	});
 	world.npm.publish('widget', '1.0.0');
 	const api = bearer(world, await world.cliSession());
@@ -94,30 +92,27 @@ async function release(signed: boolean, workflows?: object, beforeTag?: (reposit
 	await start();
 	const commit = await beforeTag?.(repository) ?? sha;
 	expect(await publishTag()).toMatchObject({ commit, verified: signed });
-	return { repository, api, sha, start, recover, publishTag, runsOf, releaseRuns, find, push };
+	const npm = runsOf('npm.yml').at(-1);
+	const failNpm = async () => {
+		const run = defined(npm);
+		expect(run.headBranch).toBe('v1.1.0');
+		run.status = 'completed';
+		run.conclusion = 'failure';
+		await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
+		await world.wait(60_000);
+	};
+	return { repository, api, sha, start, recover, publishTag, runsOf, releaseRuns, find, push, npm, failNpm };
 }
 
 /** Lets npm refuse the unsigned tag of 1.1.0, then removes `signed: false`. */
 async function refusedRelease() {
 	const released = await release(false);
-	const { repository, sha, find, push } = released;
-	const npm: Run = {
-		...defined(repository.runs.at(-1)),
-		id: 9001,
-		path: '.github/workflows/npm.yml',
-		event: 'push',
-		headSha: sha,
-		headBranch: 'v1.1.0',
-		conclusion: 'failure',
-		inputs: {},
-	};
-	repository.runs.push(npm);
-	await world.workflowRun(repository, npm, 'failure', 'push');
-	await world.wait(60_000);
+	const { find, npm, push } = released;
+	await released.failNpm();
 	await push({ '.github/beepboop.json': configuration(undefined) });
 	const npmRelease = await find('npm');
 	expect(npmRelease.state).toBe('failed');
-	return { ...released, release: await find('release'), npmRelease };
+	return { ...released, release: await find('release'), npm: defined(npm), npmRelease };
 }
 
 const situations = [
@@ -144,20 +139,23 @@ describe.each(situations)('after npm refused the tag (tag: $tag, cancelled: $can
 
 describe('a signed tag that someone made by hand after the old one was deleted', () => {
 	test.each(['start', 'retry'])('%s lifts the cancellation and leaves the tag alone', async action => {
-		const { repository, api, sha, start, recover, releaseRuns, release, npmRelease } = await refusedRelease();
+		const { repository, api, sha, start, recover, releaseRuns, release, npm, npmRelease } = await refusedRelease();
 		await api('/api/executions/cancel', { id: release.id, scope: 'release' });
 		const oid = 'c'.repeat(40);
 		world.github.recordTag(repository, 'v1.1.0', oid, sha, true);
-		const run: Run = { ...defined(repository.runs.find(entry => entry.id === 9001)), id: 9002, status: 'in_progress' };
-		run.conclusion = null;
-		repository.runs.push(run);
-		const identity = { ...runIdentity(repository, run, 'npm.yml'), event: 'push', ref: 'refs/tags/v1.1.0' };
-		const beginNpm = () => begin(world, identity, '', 'main', operationOf('npm'));
-		await expect(beginNpm()).rejects.toThrow('This release was cancelled');
+		const beginNpm = () =>
+			begin(
+				world,
+				{ ...runIdentity(repository, npm, 'npm.yml'), attempt: npm.attempt },
+				npmRelease.id,
+				'main',
+				operationOf('npm'),
+			);
+		await expect(beginNpm()).rejects.toThrow('Execution cannot register this run');
 
 		const reply = action === 'start' ? await start() : await recover(npmRelease.id, action);
 		expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
-		expect(repository.runs.find(entry => entry.id === 9001)?.attempt).toBe(2);
+		expect(npm.attempt).toBe(2);
 		await beginNpm();
 		expect(repository.refs.get('tags/v1.1.0')).toBe(oid);
 		expect(releaseRuns()).toHaveLength(1);
@@ -254,7 +252,8 @@ test('a retry leaves an unsigned tag alone once its package is public', async ()
 });
 
 test('"Run latest workflow" makes a deleted tag again with the edited release workflow', async () => {
-	const { repository, sha, recover, push, publishTag, releaseRuns, find } = await release(true);
+	const { repository, sha, recover, push, publishTag, releaseRuns, find, failNpm } = await release(true);
+	await failNpm();
 	const edited = dispatchedPublishWorkflow('Publish', 'main', 'release', '').replace('Publish', 'Publish fixed');
 	await push({ '.github/workflows/publish.yml': edited });
 	repository.refs.delete('tags/v1.1.0');
@@ -305,7 +304,7 @@ test.each(['start', 'retry'])(
 	'%s makes the deleted tag again for a release from a changelog correction whose PR is still open',
 	async action => {
 		let corrected = '';
-		const { repository, start, recover, publishTag, find } = await release(true, {}, async repository => {
+		const { repository, start, recover, publishTag, find, failNpm } = await release(true, {}, async repository => {
 			const base = world.github.head(repository);
 			const pullRequestBranch = 'release/main/changelog';
 			repository.refs.set(`heads/${pullRequestBranch}`, base);
@@ -324,6 +323,7 @@ test.each(['start', 'retry'])(
 			});
 			return corrected;
 		});
+		await failNpm();
 		repository.refs.delete('tags/v1.1.0');
 		const reply = action === 'start' ? await start() : await recover((await find('release')).id, action);
 		expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
@@ -332,13 +332,13 @@ test.each(['start', 'retry'])(
 );
 
 test('npm can be retried after the release workflow was taken out of the configuration', async () => {
-	const { repository, push, recover, npmRelease } = await refusedRelease();
+	const { repository, push, recover, npm, npmRelease } = await refusedRelease();
 	const document = JSON.parse(configuration(undefined));
-	document.streams.main.release.workflow.mode = 'observe';
+	delete document.streams.main.release;
 	await push({ '.github/beepboop.json': JSON.stringify(document) });
 	repository.tagObjects.set('d'.repeat(40), { name: 'v1.1.0', commit: npmRelease.sourceSha, verified: true });
 	repository.refs.set('tags/v1.1.0', 'd'.repeat(40));
 	const reply = await recover(npmRelease.id, 'retry');
 	expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
-	expect(repository.runs.find(entry => entry.id === 9001)?.attempt).toBe(2);
+	expect(npm.attempt).toBe(2);
 });

@@ -168,7 +168,7 @@ const cases: {
 		value: [id],
 	},
 	{ flags: ['first-publication'], args: ['-b', '[]'], read: c => main(c).bootstrap, value: [] },
-	{ flags: ['observe'], args: ['--observe', '[]'], read: c => main(c).observe, value: [] },
+	{ flags: ['operations'], args: ['--operations', '[]'], read: c => main(c).operations, value: [] },
 	{
 		flags: ['publication-needs'],
 		args: ['--publication-needs', '{}'],
@@ -757,7 +757,6 @@ jobs:
       - run: npm publish
 `,
 	});
-	await refused(['octo/packages', '--release-file', 'ship.yml'], '--release-job names the job in ship.yml');
 	const shipped = await app.execute(
 		['adopt', 'octo/packages', '--json', '--release-file', 'ship.yml', '--release-job', 'ship'],
 		{ isTTY: false, env: {} },

@@ -5,19 +5,11 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { decodeSync, looseStruct } from '@/kernel/schema/structs.ts';
 import { DurableStorage } from '@/persistence/durable/storage.ts';
-import type { InboxEntry, Observation } from '@/release/adapters/do/keys.ts';
+import type { InboxEntry } from '@/release/adapters/do/keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
-import {
-	AuditTrail,
-	InboxQueue,
-	inboxPolicy,
-	ObserveQueue,
-	RetryQueue,
-	TrackQueue,
-	trackLater,
-} from '@/release/services/coordinator/retry-queue.ts';
+import { AuditTrail, InboxQueue, inboxPolicy, RetryQueue } from '@/release/services/coordinator/retry-queue.ts';
 
-type Queues = InboxQueue | ObserveQueue | TrackQueue | AlarmPlanner;
+type Queues = InboxQueue | AlarmPlanner;
 type Audited = [string, string, string];
 
 function run<A>(memory: MemoryStorage, audited: Audited[], work: Effect.Effect<A, DomainError, Queues>) {
@@ -28,7 +20,7 @@ function run<A>(memory: MemoryStorage, audited: Audited[], work: Effect.Effect<A
 			}),
 	});
 	return Effect.runPromiseExit(work.pipe(Effect.provide(
-		Layer.mergeAll(InboxQueue.layer, ObserveQueue.layer, TrackQueue.layer).pipe(
+		InboxQueue.layer.pipe(
 			Layer.provideMerge(AlarmPlanner.layer),
 			Layer.provide(audit),
 			Layer.provideMerge(DurableStorage.layer(memory)),
@@ -50,7 +42,6 @@ const refusal = precondition('not ready');
 function written(memory: MemoryStorage): string {
 	return JSON.stringify([...memory.snapshot()]);
 }
-const queuedRun: Observation = { repositoryId: 1, runId: 7 };
 const inboxEntry: InboxEntry = {
 	delivery: 'd',
 	repositoryId: 1,
@@ -111,63 +102,6 @@ test('the inbox dead-letters a failure that is not an outage at once and removes
 	expect(audited).toEqual([['inbox.dead', `d: push after 1 attempts: ${refused.message}`, 'inbox.audit-failed']]);
 });
 
-for (const [name, key, interval] of [['observe', 'observe', 60_000], ['track', 'track', 30_000]] as const) {
-	test(`the ${name} queue retries every ${interval / 1000} seconds and drops a run after exactly ten failures`, async () => {
-		const memory = new MemoryStorage();
-		await memory.put(`${key}:7`, { repositoryId: 1, runId: 7 });
-		const audited: Audited[] = [];
-		const exit = await run(
-			memory,
-			audited,
-			Effect.gen(function*() {
-				const queue = name === 'observe' ? yield* ObserveQueue : yield* TrackQueue;
-				yield* until(queue, () => Effect.fail(refusal), Array.from({ length: 9 }, (_, i) => i * interval));
-				const kept = written(memory);
-				yield* queue.drain(9 * interval - 1, () => Effect.die('ran before its due time'));
-				yield* queue.drain(9 * interval, () => Effect.fail(refusal));
-				return kept;
-			}),
-		);
-		expect(exit).toEqual(Exit.succeed(JSON.stringify([[`${key}:7`, {
-			repositoryId: 1,
-			runId: 7,
-			due: 9 * interval,
-			attempts: 9,
-			error: refusal.message,
-		}]])));
-		expect(memory.snapshot()).toEqual(
-			new Map([[`${key}-dead:7`, {
-				repositoryId: 1,
-				runId: 7,
-				due: 10 * interval,
-				attempts: 10,
-				error: refusal.message,
-			}]]),
-		);
-		expect(audited).toEqual([[`${name}.dead`, `run 7 after 10 attempts: ${refusal.message}`, `${name}.audit-failed`]]);
-	});
-}
-
-test('a run that is still going is tracked again thirty seconds later, and an unreadable entry is dropped', async () => {
-	const memory = new MemoryStorage();
-	const failed: Observation = { repositoryId: 1, runId: 7, due: 0, attempts: 3, error: 'earlier' };
-	await memory.put({
-		'track:7': failed,
-		'track:8': { runId: 'eight' },
-		'track:9': { repositoryId: 1, runId: 9, due: 5 },
-	});
-	const exit = await run(
-		memory,
-		[],
-		TrackQueue.use(queue => queue.drain(1, event => Effect.succeed(trackLater(event, 1)))),
-	);
-	expect(exit).toEqual(Exit.void);
-	expect(written(memory)).toBe(JSON.stringify([
-		['track:7', { repositoryId: 1, runId: 7, due: 30_001 }],
-		['track:9', { repositoryId: 1, runId: 9, due: 5 }],
-	]));
-});
-
 const storageReset = new Error('storage reset');
 
 function failOnce(memory: MemoryStorage, method: 'put' | 'delete'): void {
@@ -176,17 +110,15 @@ function failOnce(memory: MemoryStorage, method: 'put' | 'delete'): void {
 	});
 }
 
-test('a handled entry whose acknowledgement fails stays queued without counting as a failed attempt', async () => {
-	for (const [method, handled] of [['delete', undefined], ['put', trackLater(queuedRun, 0)]] as const) {
-		const memory = new MemoryStorage();
-		await memory.put('track:7', queuedRun);
-		failOnce(memory, method);
-		const audited: Audited[] = [];
-		const exit = await run(memory, audited, TrackQueue.use(queue => queue.drain(0, () => Effect.succeed(handled))));
-		expect(Exit.isFailure(exit)).toBe(true);
-		expect([...memory.snapshot()]).toEqual([['track:7', queuedRun]]);
-		expect(audited).toEqual([]);
-	}
+test('a handled entry whose removal fails stays queued without counting as a failed attempt', async () => {
+	const memory = new MemoryStorage();
+	await memory.put('inbox:d', inboxEntry);
+	failOnce(memory, 'delete');
+	const audited: Audited[] = [];
+	const exit = await run(memory, audited, InboxQueue.use(inbox => inbox.drain(0, () => Effect.undefined)));
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect([...memory.snapshot()]).toEqual([['inbox:d', inboxEntry]]);
+	expect(audited).toEqual([]);
 });
 
 test('a failed retry write leaves the entry and its attempt count as they were', async () => {

@@ -53,7 +53,6 @@ export const streamFlagKinds = {
 	versionSource: 'json',
 	versionFiles: 'json',
 	companionModules: 'packages',
-	observe: 'json',
 	publicationNeeds: 'json',
 	prepare: 'workflow',
 	release: 'workflow',
@@ -390,7 +389,13 @@ export function applySetupFlags(
 			for (const role of roles) {
 				const next = roleEntries[role];
 				if (!next) continue;
-				entered[role] = current[role] ? next : yield* generated(plan, current.name, role, packages, next);
+				const selected = current[role];
+				const picksJob = selected && !selected.job && !selected.commands
+					&& (next.file !== selected.file || next.job !== undefined);
+				entered[role] = selected && !picksJob ? next : yield* generated(plan, current.name, role, packages, {
+					...next,
+					commands: next.commands || undefined,
+				});
 			}
 			const parsed = safeDecode(setupStream, entered);
 			if (!parsed.success) {

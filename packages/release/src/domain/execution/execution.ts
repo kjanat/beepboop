@@ -1,8 +1,7 @@
 import { Clock, Effect } from 'effect';
 import { managerSpec } from '@/domain/catalog.ts';
 import { mergeApprover, startApprover } from '@/domain/execution-approvers.ts';
-import type { ExecutionId } from '@/domain/execution-id.ts';
-import { retiredStates } from '@/domain/execution-state-groups.ts';
+import { retiredStates, stoppedStates } from '@/domain/execution-state-groups.ts';
 import type { DiscoveredWorkflow, Package, RepositoryRecord } from '@/domain/inventory.ts';
 import {
 	matchesPackage,
@@ -41,16 +40,10 @@ import type {
 	ReleaseStarted,
 	WorkflowBinding,
 } from '@/release/domain/execution/types.ts';
-import type { ReadStoredExecution } from '@/release/domain/identity-keys.ts';
-import {
-	executionId,
-	managedReleaseForObservedTag,
-	releaseEventSource,
-	resolveObservedExecution,
-	sameReleaseEvent,
-} from '@/release/domain/identity-keys.ts';
+import { executionId, releaseEventSource, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { freezePackageTags, packageTagGroups } from '@/release/domain/package-tags.ts';
 import { streamModuleTags } from '@/release/domain/refs.ts';
+import { releaseRef, runsOnTag } from '@/release/domain/release-ref.ts';
 
 export interface ExecutionRequest {
 	stream: StreamName;
@@ -58,8 +51,6 @@ export interface ExecutionRequest {
 	trigger: ExecutionTrigger;
 	sourceSha: string;
 	version?: string | undefined;
-	observed?: boolean;
-	observedIdentity?: { id: ExecutionId; read: ReadStoredExecution };
 	upstreamRelease?: ReleaseReference | undefined;
 	perPackage?: boolean;
 }
@@ -121,10 +112,9 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 	return Effect.gen(function*() {
 		const clock = yield* Clock.Clock;
 
-		const { stream: streamName, trigger, version, upstreamRelease, observedIdentity } = request;
+		const { stream: streamName, trigger, version, upstreamRelease } = request;
 		const operation = parseOperation(request.operation);
 		if (!operation) return yield* precondition(`Unknown operation ${request.operation}`);
-		const observed = request.observed === true;
 		const stream = source.configuration.streams[streamName];
 		if (!stream) return yield* precondition('Unknown stream');
 		const binding: WorkflowBinding | undefined = operation === prepareOperation
@@ -139,10 +129,9 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 		}
 		const workflow = source.workflows.find((w) => w.file === binding.file);
 		if (
-			!observed && binding.file !== undefined
+			binding.file !== undefined
 			&& (!workflow?.events.includes('workflow_dispatch')
-				|| !workflow.dispatchInputs.includes(executionIdInput)
-				|| binding.mode === 'observe')
+				|| !workflow.dispatchInputs.includes(executionIdInput))
 		) {
 			return yield* precondition(`Workflow needs workflow_dispatch and ${executionIdInput}`);
 		}
@@ -155,16 +144,18 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 				`Companion module ${absent} of stream ${streamName} is missing from discovery; refresh discovery or remove it from companionModules`,
 			);
 		}
-		const id = observedIdentity?.id ?? (yield* executionId(source.repositoryId, streamName, operation, trigger));
-		const dependencyId = (name: string) =>
-			observedIdentity && trigger.kind === 'observed'
-				? resolveObservedExecution(observedIdentity.read, source.repositoryId, streamName, name, trigger).pipe(
-					Effect.map(identity => identity.id),
-				)
-				: executionId(source.repositoryId, streamName, name, trigger);
+		const ref = releaseRef(stream, binding.ref ?? source.defaultBranch, version);
+		if (ref === undefined) {
+			return yield* precondition(
+				version === undefined
+					? `${binding.file} runs on ${binding.ref}, but this start has no version`
+					: `No tag of ${version} matches ${binding.ref}`,
+			);
+		}
+		const id = yield* executionId(source.repositoryId, streamName, operation, trigger);
 		const dependencies = yield* Effect.forEach(
 			binding.needs ?? [],
-			dependencyId,
+			name => executionId(source.repositoryId, streamName, name, trigger),
 			{ concurrency: 'unbounded' },
 		);
 		const execution: Execution = {
@@ -180,9 +171,9 @@ function executionFrom(source: ExecutionSource, request: ExecutionRequest): Effe
 			presetShas: { ...source.presetShas },
 			sourceSha: request.sourceSha,
 			...(version ? { version } : {}),
-			state: observed ? 'pending' : operation === releaseOperation ? 'awaiting-approval' : 'ready',
+			state: operation === releaseOperation ? 'awaiting-approval' : 'ready',
 			dependencies,
-			workflow: { ...binding, ref: binding.ref ?? source.defaultBranch },
+			workflow: { ...binding, ref },
 			...(operation === releaseOperation && binding.publications === undefined && stream.packages === undefined
 				? { discoveredPublicationIds: publishablePackages(source.packages).map(packageId) }
 				: {}),
@@ -255,14 +246,6 @@ function requiredPublications(execution: Execution): Publication[] {
 	const required = requiredExecutionPublicationIds(execution);
 	return execution.publications.filter((p) => p.required || required.some(id => matchesPublication(id, p)));
 }
-/** A run that GitHub started on a branch. It releases no version of its own. */
-export function isBranchRun(run: Execution): boolean {
-	return run.trigger.kind === 'observed' && run.refNamespace !== 'tags' && run.version === undefined;
-}
-/** A green branch run without a failed package. Its commit is not being released, so nothing can be missing. */
-export function isRoutinePush(run: Execution): boolean {
-	return isBranchRun(run) && run.github?.kind === 'succeeded' && (run.state === 'blocked' || run.state === 'uncertain');
-}
 export type CompletionState = 'blocked' | 'verifying' | 'succeeded' | 'failed' | 'cancelled' | 'uncertain';
 export function needsRefReceipt(execution: Execution): boolean {
 	const policy = execution.workflow?.refs;
@@ -299,9 +282,9 @@ export function settle(execution: Execution, runSucceeded: boolean): ExecutionIn
 		: inState(execution, state);
 }
 /** A successful rerun response or a newer GitHub attempt confirms the pending request. */
-export function confirmCapacityRetry(execution: Execution, observedAttempt?: number): Execution {
+export function confirmCapacityRetry(execution: Execution, runAttempt?: number): Execution {
 	const attempt = execution.pendingCapacityRetry;
-	if (attempt === undefined || (observedAttempt !== undefined && observedAttempt <= attempt)) return execution;
+	if (attempt === undefined || (runAttempt !== undefined && runAttempt <= attempt)) return execution;
 	return {
 		...execution,
 		capacityRetryAttempts: [...(execution.capacityRetryAttempts ?? []), attempt],
@@ -392,15 +375,22 @@ export function reopened(publications: Publication[]): Publication[] {
 		publication.outcome === 'succeeded' ? publication : { ...publication, outcome: 'pending' as const }
 	);
 }
-export function observedReleaseRecovery(execution: Execution): boolean {
-	return execution.trigger.kind === 'observed' && execution.version !== undefined
-		&& (execution.refNamespace === 'tags' || execution.recoveryTag !== undefined)
+/** A failed workflow of a tag can publish that tag again from the default branch, with a workflow that has been fixed. */
+export function publishesFromTag(execution: Execution): boolean {
+	return execution.version !== undefined && execution.operation !== releaseOperation
+		&& (runsOnTag(execution.workflow) || execution.recoveryTag !== undefined)
 		&& (execution.publications.length > 0 || (execution.workflow?.publications?.length ?? 0) > 0);
+}
+
+/** Someone can run the jobs of a tag again on GitHub. That continues the stopped execution, unless it was cancelled. */
+export function resumedOnTag(execution: Execution, runAttempt: number): boolean {
+	return publishesFromTag(execution) && stoppedStates.includes(execution.state)
+		&& !execution.cancelledBy && !execution.releaseCancelledBy && runAttempt > (execution.runAttempt ?? 1);
 }
 
 export function currentWorkflowRedispatchable(execution: Execution): boolean {
 	return retiredStates.includes(execution.state) && execution.workflow !== undefined
-		&& (observedReleaseRecovery(execution)
+		&& (publishesFromTag(execution)
 			|| (!neverDispatched(execution) && execution.workflow.refs?.phase === 'version'));
 }
 export function recoverable(execution: Execution): boolean {
@@ -491,7 +481,7 @@ export function dependenciesReady(execution: Execution, candidates: Execution[])
 	return execution.dependencies.every(id =>
 		candidates.some(dependency =>
 			dependency.id === id && dependency.state === 'succeeded'
-			&& (sameReleaseEvent(dependency, execution) || managedReleaseForObservedTag(execution, dependency))
+			&& sameReleaseEvent(dependency, execution)
 		)
 	);
 }

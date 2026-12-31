@@ -42,7 +42,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 				) return true;
 				if (yield* ledger.owesReceipts(execution)) return true;
 				return execution.state === 'succeeded'
-					&& ((yield* executions.pendingContinuations(execution)).length > 0 || (yield* outbox.owed(execution)));
+					&& (yield* outbox.owed(execution));
 			});
 			const advance = Effect.fnUntraced(function*(
 				execution: Execution,
@@ -57,10 +57,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 				}
 				if (yield* ledger.settleReceipts(execution)) return 'continue';
 				if ((yield* recheck.recheck(execution)) || execution.releaseCancelledBy) return 'continue';
-				if (execution.state === 'succeeded') {
-					if ((yield* executions.continuations(execution)).length) yield* executions.put(execution);
-					else yield* outbox.capture(execution);
-				}
+				if (execution.state === 'succeeded') yield* outbox.capture(execution);
 				if (!active.includes(execution) || execution.state === 'pending') return 'continue';
 				if (execution.state === 'awaiting-approval') return yield* gate.review(execution, all);
 				if (execution.preparation?._tag === 'Managed') {

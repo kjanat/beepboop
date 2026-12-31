@@ -1,9 +1,10 @@
-import { Array as Arr, Effect, Schema, Struct } from 'effect';
+import { Array as Arr, Effect, Schema, SchemaGetter, SchemaTransformation, Struct } from 'effect';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema } from '@/domain/parsing/schema-result.ts';
 import { versionFilePath } from '@/domain/version-file-rules.ts';
 import { versionFieldSchema } from '@/domain/version-files.ts';
 import { tagPrefixSchema } from '@/domain/workflow-setup.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mapped, mutableArray, strictStruct } from '@/kernel/schema/structs.ts';
 
@@ -71,7 +72,6 @@ const fields = {
 	phase: Schema.Literals(['version', 'aliases']),
 	prefix: tagPrefixSchema.pipe(Schema.withDecodingDefault(Effect.succeed('v'))),
 	...tagFields,
-	promotionJob: Schema.optional(textSchema),
 	immutable: Schema.optional(Schema.Boolean),
 };
 const aliases = mutableArray(refAlias).pipe(Schema.withDecodingDefault(Effect.succeed([])));
@@ -92,7 +92,6 @@ const distributionFields = {
 	phase: Schema.Literal('version'),
 	kind: Schema.optional(Schema.Literal('annotated')),
 	signed: Schema.optional(Schema.Literal(true)),
-	promotionJob: Schema.optional(Schema.Never),
 	immutable: Schema.Literal(true),
 	distribution,
 };
@@ -112,7 +111,7 @@ const writtenPolicy = Schema.Union([
 
 // Check the same combinations in repository input and decoded, persisted bindings.
 const validOptions = Schema.makeFilter<
-	Pick<Encoded<typeof writtenPolicy>, 'phase' | 'aliases' | 'promotionJob' | 'signed' | 'annotated'>
+	Pick<Encoded<typeof writtenPolicy>, 'phase' | 'aliases' | 'signed' | 'annotated'>
 >(value => {
 	if (value.aliases && Arr.dedupe(value.aliases).length !== value.aliases.length) {
 		return { path: ['aliases'], issue: 'Duplicate alias' };
@@ -120,18 +119,13 @@ const validOptions = Schema.makeFilter<
 	if (value.signed && value.annotated === false) {
 		return { path: ['annotated'], issue: 'Only an annotated tag can be signed' };
 	}
-	if (value.promotionJob !== undefined && value.phase !== 'aliases') {
-		return { path: ['promotionJob'], issue: 'Only alias publication can require a promotion job' };
-	}
 	return true;
 }, {
 	toJsonSchema: () => ({
 		properties: { aliases: { uniqueItems: true } },
 		not: {
-			anyOf: [
-				{ required: ['signed', 'annotated'], properties: { signed: { const: true }, annotated: { const: false } } },
-				{ required: ['promotionJob'], properties: { phase: { const: 'version' } } },
-			],
+			required: ['signed', 'annotated'],
+			properties: { signed: { const: true }, annotated: { const: false } },
 		},
 	}),
 });
@@ -162,16 +156,31 @@ export const refPolicy = mapped(written, refPolicyValue, currentPolicy, value =>
 	Schema.annotateEncoded({ identifier: 'refPolicy' }),
 );
 /** Policies stored before tag kinds have `signed: false` where the repository said nothing about signing. */
-export const storedRefPolicy = mapped(
-	written,
-	refPolicyValue,
-	value => {
-		if (value.signed !== false || value.kind !== undefined) return currentPolicy(value);
-		const { signed: _signed, ...policy } = value;
-		return currentPolicy(policy);
-	},
-	value => value,
+export const storedRefPolicy = Schema.Unknown.pipe(
+	Schema.decodeTo(Schema.Unknown, {
+		decode: SchemaGetter.transform(withoutPromotionJob),
+		encode: SchemaGetter.passthrough(),
+	}),
+	Schema.decodeTo(
+		mapped(
+			written,
+			refPolicyValue,
+			value => {
+				if (value.signed !== false || value.kind !== undefined) return currentPolicy(value);
+				const { signed: _signed, ...policy } = value;
+				return currentPolicy(policy);
+			},
+			value => value,
+		),
+		SchemaTransformation.passthrough({ strict: false }),
+	),
 );
+/** Older stored policies name a job of a workflow that GitHub started. */
+function withoutPromotionJob(stored: unknown): unknown {
+	if (!isRecord(stored)) return stored;
+	const { promotionJob: _promotionJob, ...policy } = stored;
+	return policy;
+}
 
 function defaultKind(phase: RefPolicy['phase']): 'annotated' | 'lightweight' {
 	return phase === 'version' ? 'annotated' : 'lightweight';

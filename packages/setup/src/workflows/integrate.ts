@@ -32,6 +32,7 @@ import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { ledgerManagers, publishWaitMinutes } from '@/domain/publication-ledger-protocol.ts';
 import { publisherAuth, registryVariables } from '@/domain/publisher-auth.ts';
+import { tagRefPrefix } from '@/domain/ref-pattern.ts';
 import type { Operation } from '@/domain/release-operation.ts';
 import { prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { hostedRunners } from '@/domain/runners.ts';
@@ -423,12 +424,14 @@ function acrossJobs(
 }
 
 /** Patch only selected jobs and the dispatch contract; leave other YAML nodes and comments intact. */
+/** `ref` names the release tag for a workflow that runs after the release. */
+type IntegratedWorkflow = SetupWorkflow & { ref?: string };
 export function integrateWorkflow(
 	actionRef: ActionRef,
 	snapshot: Snapshot,
 	stream: StreamName,
 	operation: Operation,
-	choice: SetupWorkflow,
+	choice: IntegratedWorkflow,
 	packages: Package[],
 	actionsRevision?: string,
 	required: string[] = packages.map(packageId),
@@ -889,6 +892,36 @@ function migrateRefSteps(
 		|| readsStep([{ ...job, steps: undefined }, steps.filter(other => other !== step)], step.id)
 	);
 }
+/** Let Beepboop start the workflow. `run-name` ties the run to its execution. */
+function dispatchedByBeepboop(
+	document: Document.Parsed,
+	trigger: Record<string, unknown>,
+	fail: (problem: string) => void,
+): void {
+	const dispatch = object(trigger.workflow_dispatch), inputs = object(dispatch.inputs);
+	for (const [name, value] of Object.entries(inputs)) {
+		if (name !== executionIdInput && object(value).required === true && object(value).default === undefined) {
+			fail(`required dispatch input ${name} needs a configured default`);
+		}
+	}
+	const existingId = object(inputs[executionIdInput]), existingTitle = object(inputs[titleInput]);
+	document.set('run-name', runName);
+	document.set('on', {
+		...trigger,
+		workflow_dispatch: {
+			...dispatch,
+			inputs: {
+				...inputs,
+				[executionIdInput]: existingId.type === 'string' && existingId.required === true
+					? existingId
+					: { description: 'Beepboop execution', required: true, type: 'string' },
+				[titleInput]: existingTitle.type === 'string' && existingTitle.required !== true
+					? existingTitle
+					: { description: 'Beepboop run title', required: false, type: 'string' },
+			},
+		},
+	});
+}
 function integrate(
 	actionRef: ActionRef,
 	document: Document.Parsed,
@@ -896,7 +929,7 @@ function integrate(
 	original: string | undefined,
 	stream: StreamName,
 	operation: Operation,
-	choice: SetupWorkflow,
+	choice: IntegratedWorkflow,
 	packages: Package[],
 	actionsRevision: string | undefined,
 	required: string[],
@@ -956,6 +989,29 @@ function integrate(
 		}
 		return { content: original ?? '', blockers, notes };
 	}
+	const events = workflowEvents(root);
+	const keepsJobs = original !== undefined && operation !== prepareOperation && !choice.job && !choice.binaries
+		&& !wired.length && (Object.keys(jobs).length > 1 || choice.ref?.startsWith(tagRefPrefix))
+		&& !choice.commands.trim() && !Object.keys(choice.publicationSteps).length;
+	if (keepsJobs) {
+		const push = object(object(root.on).push);
+		const releases = events.every(event =>
+			['workflow_dispatch', 'release'].includes(event)
+			|| event === 'push' && push.tags !== undefined && push.branches === undefined
+		);
+		if (!releases) fail('its triggers also start it for other work; move the release jobs to their own workflow first');
+		for (const context of ['github.event_name', 'github.event.release']) {
+			if (original.includes(context)) fail(`it reads ${context}, which changes when Beepboop starts the workflow`);
+		}
+		const trigger = object(root.on);
+		dispatchedByBeepboop(document, { workflow_dispatch: trigger.workflow_dispatch }, fail);
+		if (events.some(event => event !== 'workflow_dispatch')) {
+			notes.push(
+				`${choice.file}: replaces ${events.join(', ')} triggers with Beepboop dispatches. Its jobs do not change.`,
+			);
+		}
+		return { content: matchEnding(renderWorkflow(document), original), blockers, notes };
+	}
 	const jobName = choice.job || (Object.keys(jobs).length === 1 ? Object.keys(jobs)[0] : undefined)
 		|| (original ? '' : operation);
 	if (!jobName || (original && !jobs[jobName])) {
@@ -1003,7 +1059,6 @@ function integrate(
 		);
 		return { content: original ?? '', blockers, notes };
 	}
-	const events = workflowEvents(root);
 	if (events.some(event => event !== 'workflow_dispatch') && choice.existingTriggers !== 'replace-with-dispatch') {
 		fail(
 			'set existingTriggers to replace-with-dispatch to hand publication control to Beepboop; preserving automatic publication requires a separate workflow',
@@ -1015,33 +1070,14 @@ function integrate(
 	) {
 		fail('changing triggers would affect other jobs; split the selected job into a dedicated dispatch workflow first');
 	}
-	const trigger = choice.existingTriggers === 'replace-with-dispatch' ? {} : object(root.on);
-	const dispatch = object(trigger.workflow_dispatch), inputs = object(dispatch.inputs);
-	for (const [name, value] of Object.entries(inputs)) {
-		if (name !== executionIdInput && object(value).required === true && object(value).default === undefined) {
-			fail(`required dispatch input ${name} needs a configured default`);
-		}
-	}
 	if (events.some(event => event !== 'workflow_dispatch') && choice.existingTriggers === 'replace-with-dispatch') {
 		notes.push(`${choice.file}: replaces ${events.join(', ')} triggers with Beepboop dispatches.`);
 	}
-	const existingId = object(inputs[executionIdInput]), existingTitle = object(inputs[titleInput]);
-	document.set('run-name', runName);
-	document.set('on', {
-		...trigger,
-		workflow_dispatch: {
-			...dispatch,
-			inputs: {
-				...inputs,
-				[executionIdInput]: existingId.type === 'string' && existingId.required === true
-					? existingId
-					: { description: 'Beepboop execution', required: true, type: 'string' },
-				[titleInput]: existingTitle.type === 'string' && existingTitle.required !== true
-					? existingTitle
-					: { description: 'Beepboop run title', required: false, type: 'string' },
-			},
-		},
-	});
+	dispatchedByBeepboop(
+		document,
+		choice.existingTriggers === 'replace-with-dispatch' ? {} : object(root.on),
+		fail,
+	);
 	const permissions = job.permissions ?? root.permissions;
 	if (typeof permissions === 'string') {
 		fail('expand permissions to an explicit mapping before integration');

@@ -58,7 +58,6 @@ export const describedSetupFlags = {
 	).advanced(),
 	'action-release': flag.string().alias('A').describe('Action release settings as JSON').group('Configuration')
 		.advanced(),
-	observe: flag.string().alias('O').describe('Observed workflows as JSON').group('Configuration').advanced(),
 	'publication-needs': flag.string().alias('n').describe(`${publicationNeedsSentence}, as JSON`).group('Configuration')
 		.advanced(),
 	needs: flag.string().deprecated('Use --publication-needs').group('Legacy').advanced(),

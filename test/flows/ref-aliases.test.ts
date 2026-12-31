@@ -14,7 +14,6 @@ const metadata = { file: 'tools/oracle.json', key: 'version' };
 const alias = { prefix: 'upstream-', metadata, kind: 'annotated', signed: true } as const;
 const policy: RefPolicy = {
 	phase: 'aliases',
-	promotionJob: 'Promote all stable registry aliases',
 	prefix: 'rshellcheck-v',
 	aliases: [alias, 'major', { series: 'minor', prefix: 'cli/v', kind: 'annotated', signed: false }],
 };
@@ -25,7 +24,7 @@ function configuration(refs: unknown) {
 		streams: {
 			main: {
 				release: { workflow: { file: 'release.yml' } },
-				workflows: { aliases: { file: 'aliases.yml', mode: 'observe', needs: ['release'], refs } },
+				workflows: { aliases: { file: 'aliases.yml', needs: ['release'], refs } },
 			},
 		},
 	};
@@ -77,18 +76,6 @@ test.each([
 		input: { kind: 'lightweight', signed: true },
 		field: 'signed',
 		message: 'Only an annotated tag can be signed',
-	},
-	{
-		reason: 'empty promotion job',
-		input: { promotionJob: '' },
-		field: 'promotionJob',
-		message: 'length of at least 1',
-	},
-	{
-		reason: 'promotion job on a version tag',
-		input: { phase: 'version' },
-		field: 'promotionJob',
-		message: 'Only alias publication',
 	},
 ])('configuration identifies $reason at $field', ({ input, field, message }) => {
 	const result = parseRepositoryConfiguration(configuration({ ...policy, ...input }));
@@ -236,7 +223,7 @@ test('prereleases skip metadata lookups and lightweight companion tags follow th
 	expect(
 		await Effect.runPromise(planRefs(policy, prerelease, commit, [{ ...version, name: policy.prefix + prerelease }])),
 	).toEqual([]);
-	const lightweight = { ...policy, phase: 'version', kind: 'lightweight', promotionJob: undefined } as const;
+	const lightweight = { ...policy, phase: 'version', kind: 'lightweight' } as const;
 	const changes = await Effect.runPromise(planRefs(lightweight, '3.0.0', commit, [], ['go/v']));
 	expect(changes.map(change => [change.name, change.annotated, change.signed])).toEqual([
 		['rshellcheck-v3.0.0', false, false],

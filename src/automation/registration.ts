@@ -2,8 +2,8 @@ import { Clock, Context, Effect } from 'effect';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { upstream } from '@/domain/problems/domain-error.ts';
 
-// Pinned clients abort a POST at 30s. Leave room for the last probe, then for the response.
-export const registrationTiming = { pollMs: 5000, observationMs: 20_000, workMs: 24_000, responseMs: 26_000 };
+// Pinned clients abort a POST at 30s. Leave room for the response.
+export const registrationTiming = { workMs: 24_000, responseMs: 26_000 };
 export const RegistrationTiming = Context.Reference<typeof registrationTiming>(
 	'beepboop/automation/RegistrationTiming',
 	{

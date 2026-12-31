@@ -1,12 +1,25 @@
-import { Schema } from 'effect';
+import { Schema, SchemaGetter, SchemaTransformation } from 'effect';
 import { setupBootstrap, setupChoicesLegacyCodec } from '@/domain/setup-choices-and-requests.ts';
 import { setupCredentialBindings } from '@/domain/setup-plan.ts';
+import { isRecord } from '@/kernel/collections/records.ts';
 import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { encodeSync, looseStruct, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { savedSetupOptionsCodec } from '@/setup/types.ts';
 
 export const previouslyGeneratedSetupEditsSchema = mutableArray(
 	mutableStruct({ path: Schema.String, before: Schema.String, after: Schema.String }),
+);
+/** Older choices can watch workflows that started themselves. Setup proposes those again. */
+function withoutWatchedWorkflows(stored: unknown): unknown {
+	const streams = isRecord(stored) && Array.isArray(stored.streams) ? stored.streams : [];
+	return streams.some(stream => isRecord(stream) && Object.hasOwn(stream, 'observe')) ? undefined : stored;
+}
+const storedChoices = Schema.Unknown.pipe(
+	Schema.decodeTo(Schema.Unknown, {
+		decode: SchemaGetter.transform(withoutWatchedWorkflows),
+		encode: SchemaGetter.passthrough(),
+	}),
+	Schema.decodeTo(Schema.UndefinedOr(setupChoicesLegacyCodec), SchemaTransformation.passthrough({ strict: false })),
 );
 export const setupDocumentSchema = looseStruct({
 	url: Schema.optional(Schema.String),
@@ -21,8 +34,7 @@ export const setupDocumentSchema = looseStruct({
 	formatMigration: Schema.optional(Schema.String),
 	formatOnly: Schema.optional(Schema.Boolean),
 	inferred: Schema.optional(Schema.Boolean),
-	observationsKept: Schema.optional(Schema.Boolean),
-	choices: Schema.optional(setupChoicesLegacyCodec),
+	choices: Schema.optional(storedChoices),
 	credentialBindings: Schema.optional(setupCredentialBindings),
 	approvedBootstrap: Schema.optional(mutableArray(mutableStruct({
 		...setupBootstrap.fields,

@@ -718,10 +718,14 @@ const bindingsChoices = {
 		packages: ['pkg:cargo/lint-core', 'pkg:cargo/lint'],
 		required: ['pkg:cargo/lint-core', 'pkg:cargo/lint'],
 		versioning: 'workspace',
-		observe: [{
-			name: 'observe-release',
+		operations: [{
+			name: 'npm',
 			file: 'release.yml',
+			triggers: 'dispatchOnly',
+			commands: '',
+			publicationSteps: {},
 			ref: 'refs/tags/lint-v*',
+			needs: ['release'],
 			publications: ['pkg:npm/%40octo/lint'],
 		}],
 		prepare: {
@@ -751,7 +755,7 @@ cargo publish --locked --package 'lint'`,
 	}],
 };
 
-test('a saved plan with version files, credentials, a tag prefix and observed workflows applies unchanged', async () => {
+test('a saved plan with version files, credentials, a tag prefix and a workflow on the tag applies unchanged', async () => {
 	const repository = bindingsRepository();
 	const choices = join(directory, 'choices.json'), output = join(directory, 'plan.json');
 	await Bun.write(choices, JSON.stringify(bindingsChoices));
@@ -793,8 +797,8 @@ test('setup PRs and their refreshes are assigned to the owner with a review requ
 const lintSummary = [
 	'Release stream lint:',
 	'- When a release publishes, release-lint.yml (new) pushes the tag lint-v<version>.',
-	'- Tags matching lint-v* start release.yml. It publishes @octo/lint to npm, and Beepboop records each run. Its triggers stay as they are.',
-	'- After release.yml succeeds, publish-crates.yml (new) publishes lint and lint-core to crates.io.',
+	'- After release-lint.yml succeeds, Beepboop starts release.yml on the tag lint-v<version>. It publishes @octo/lint to npm.',
+	'- After release.yml succeeds, Beepboop starts publish-crates.yml (new). It publishes lint and lint-core to crates.io.',
 	'- prepare-release.yml (new) runs `cargo update --workspace` and `cargo test --workspace --locked` in the version PR.',
 	'- Publication order:',
 	'  1. @octo/lint to npm',
@@ -807,7 +811,7 @@ function expectProposal(output: string, sha: string) {
 	expect(output).toContain('bindings/js/package.json');
 	expect(output).toContain('crates/core/Cargo.toml');
 	expect(output).toContain('Release  release-lint.yml  →  lint-v<version>');
-	expect(output).toContain('Observe  release.yml  →  lint-v*');
+	expect(output).toContain('Publish  release.yml  →  refs/tags/lint-v*  after release-lint.yml');
 	expect(output).toContain('Publish  publish-crates.yml  after release.yml');
 	expect(output).toContain('+ .github/beepboop.json');
 	expect(output).toContain('lint-core (crates/core/Cargo.toml) lacks README');
@@ -1258,8 +1262,8 @@ jobs:
         run: npm publish
 `,
 	});
-	const observe = 'ship: use this setup? Answer no to pick the packages and workflows yourself.';
-	const initial = defaults({ 'ship: publish packages': 'ship.yml' }, { [observe]: false });
+	const proposed = 'ship: use this setup? Answer no to pick the packages and workflows yourself.';
+	const initial = defaults({ 'ship: publish packages': 'ship.yml' }, { [proposed]: false });
 	const blocked = await app.execute(['repositories', 'adopt', repository.name], {
 		prompter: initial.prompter,
 		isTTY: true,
@@ -1367,7 +1371,7 @@ test('an inferred stream gets a Beepboop release workflow that starts its existi
 	);
 	expect(session.prompts.some(prompt => prompt.message.includes('publish packages'))).toBe(false);
 	expect(result.stdout.join('')).toContain('Release  release-main.yml  →  v<version>');
-	expect(result.stdout.join('')).toContain('Observe  release.yml  →  v*');
+	expect(result.stdout.join('')).toContain('Publish  release.yml  →  refs/tags/v*  after release-main.yml');
 	expect(repository.pulls).toHaveLength(1);
 	expect(repository.pulls[0]?.body).toContain('## Release plan');
 	const config = decodeSync(
@@ -1376,7 +1380,7 @@ test('an inferred stream gets a Beepboop release workflow that starts its existi
 				main: mutableStruct({
 					workflows: mutableRecord(
 						Schema.String,
-						mutableStruct({ mode: Schema.String, file: Schema.String, needs: mutableArray(Schema.String) }),
+						mutableStruct({ file: Schema.String, ref: Schema.String, needs: mutableArray(Schema.String) }),
 					),
 					release: mutableStruct({ workflow: looseStruct({ file: Schema.String }) }),
 				}),
@@ -1385,15 +1389,21 @@ test('an inferred stream gets a Beepboop release workflow that starts its existi
 		JSON.parse(world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}'),
 	);
 	expect(Object.values(config.streams.main.workflows)).toEqual([
-		expect.objectContaining({ mode: 'observe', file: 'release.yml', needs: ['release'] }),
+		expect.objectContaining({ file: 'release.yml', ref: 'refs/tags/v*', needs: ['release'] }),
 	]);
 	expect(config.streams.main.release.workflow.file).toBe('release-main.yml');
 	expect(world.github.file(repository, '.github/workflows/release-main.yml', initialSetupBranch)).toContain(
 		'kjanat/beepboop/actions/publish-refs@v1',
 	);
-	expect(world.github.file(repository, '.github/workflows/release.yml', initialSetupBranch)).toBe(
-		world.github.file(repository, '.github/workflows/release.yml'),
-	);
+	const events = (ref?: string) =>
+		Object.keys(
+			decodeSync(
+				looseStruct({ on: looseStruct({}) }),
+				parse(world.github.file(repository, '.github/workflows/release.yml', ref) ?? ''),
+			).on,
+		);
+	expect(events()).toContain('push');
+	expect(events(initialSetupBranch)).toEqual(['workflow_dispatch']);
 });
 
 test('interactive setup asks for each proposed binary, its targets and every advanced field', async () => {

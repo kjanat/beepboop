@@ -10,7 +10,6 @@ import { workflowChoices } from '@/server/views/workflows.ts';
 test('only a stream that releases or prepares starts a release', () => {
 	expect(startsReleases({ kind: 'releases', summary: '' })).toBe(true);
 	expect(startsReleases({ kind: 'prepares', summary: '', lands: 'via-version-pr', through: 'manifests' })).toBe(true);
-	expect(startsReleases({ kind: 'observes', summary: '' })).toBe(false);
 	expect(startsReleases({ kind: 'unpublishable', summary: '' })).toBe(false);
 	expect(startsReleases(undefined)).toBe(false);
 });
@@ -22,7 +21,7 @@ test('workflow choices list every operation of each stream with its binding', ()
 			main: {
 				prepare: { workflow: { file: 'prepare.yml' } },
 				release: { workflow: { file: 'release.yml', ref: 'stable' } },
-				workflows: { build: { file: 'build.yml', mode: 'observe' } },
+				workflows: { build: { file: 'build.yml' } },
 			},
 		},
 	});
@@ -38,11 +37,11 @@ test('workflow choices list every operation of each stream with its binding', ()
 		diagnostics: [],
 		updatedAt: 0,
 	};
-	expect(workflowChoices(repository).map(({ operation, file, ref, mode }) => ({ operation, file, ref, mode })))
+	expect(workflowChoices(repository).map(({ operation, file, ref }) => ({ operation, file, ref })))
 		.toEqual([
-			{ operation: configuredOperationNamed('build'), file: 'build.yml', ref: 'master', mode: 'observe' },
-			{ operation: prepareOperation, file: 'prepare.yml', ref: 'master', mode: 'dispatch' },
-			{ operation: releaseOperation, file: 'release.yml', ref: 'stable', mode: 'dispatch' },
+			{ operation: configuredOperationNamed('build'), file: 'build.yml', ref: 'master' },
+			{ operation: prepareOperation, file: 'prepare.yml', ref: 'master' },
+			{ operation: releaseOperation, file: 'release.yml', ref: 'stable' },
 		]);
 	expect(workflowChoices({ ...repository, configuration: undefined })).toEqual([]);
 });

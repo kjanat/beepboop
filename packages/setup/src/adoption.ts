@@ -6,10 +6,11 @@ import { literalPrefix } from '@/discovery/domain/release-graph/workflows.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
-import { observedWorkflowPrefix, reservedOperations } from '@/domain/release-operation.ts';
+import { configuredOperation, reservedOperations } from '@/domain/release-operation.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import { latestTag, tagPrefix as sourceTagPrefix } from '@/domain/version-tags.ts';
 import { identifierPattern } from '@/kernel/schema/ids.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import { slug, unusedName } from '@/kernel/text/naming.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
 import { findAll, re2 } from '@/kernel/text/re2.ts';
@@ -37,18 +38,25 @@ const labels: Record<ObservedDestination, string> = {
 function list(values: string[]): string {
 	return values.map(code).join(', ');
 }
-function bindingName(file: string, taken: Set<string>): string {
+function stageName(file: string, taken: Set<string>): ExistingWorkflow['name'] {
 	const stem = slug(file.replace(re2(/\.ya?ml$/), ''));
 	let name = identifierPattern.test(stem) && !reservedOperations.some(operation => operation === stem)
 		? stem
-		: `${observedWorkflowPrefix}${stem}`;
+		: `publish-${stem}`;
 	name = name.slice(0, 64);
 	const candidate = unusedName(name, index => `${name.slice(0, 60)}-${index}`, used => taken.has(used));
 	taken.add(candidate);
-	return candidate;
+	return decodeSync(configuredOperation, candidate);
 }
 
-type Observation = { name: string; file: string; ref?: string; publications: string[] };
+/** A workflow of the repository that publishes packages, with the ref it runs on today. */
+export type ExistingWorkflow = {
+	name: typeof configuredOperation.Type;
+	file: string;
+	ref?: string;
+	publications: string[];
+};
+export type AdoptedStream = SetupChoices['streams'][number] & { existing: ExistingWorkflow[] };
 
 function branchRef(patterns: readonly string[]): string {
 	const [only] = patterns;
@@ -61,7 +69,7 @@ export function adoptionChoices(
 	graph: ReleaseGraph,
 	inventory: Inventory,
 	repository?: string,
-): SetupChoices['streams'] {
+): AdoptedStream[] {
 	const known = new Map(inventory.packages.filter(publishable).map(pkg => [packageId(pkg), pkg]));
 	const fileVersioned = (id: string) => {
 		const pkg = known.get(id);
@@ -91,7 +99,7 @@ export function adoptionChoices(
 			: undefined;
 		const members = new Map(stream.workflows.map(member => [member.file, member]));
 		const collected = new Set<string>();
-		const collect = (self: StreamWorkflow, entry: StreamWorkflow): Omit<Observation, 'name'>[] => {
+		const collect = (self: StreamWorkflow, entry: StreamWorkflow): Omit<ExistingWorkflow, 'name'>[] => {
 			const key = `${self.file}\n${entry.file}`;
 			if (collected.has(key)) return [];
 			collected.add(key);
@@ -217,7 +225,7 @@ export function adoptionChoices(
 				...downstream.flatMap(member => collect(member, entry)),
 			];
 		};
-		const merged = new Map<string, Omit<Observation, 'name'>>();
+		const merged = new Map<string, Omit<ExistingWorkflow, 'name'>>();
 		for (
 			const binding of stream.workflows.filter(entry => entry.role === 'entry' || entry.role === 'cadence').flatMap(
 				entry => collect(entry, entry),
@@ -232,10 +240,12 @@ export function adoptionChoices(
 					: binding,
 			);
 		}
-		const observe: Observation[] = [...merged.values()].map(binding => ({
-			name: bindingName(binding.file, taken),
-			...binding,
-		}));
+		const existing: ExistingWorkflow[] = [...merged.values()].filter(binding => binding.publications.length).map(
+			binding => ({
+				name: stageName(binding.file, taken),
+				...binding,
+			}),
+		);
 		const versionSource: SetupChoices['streams'][number]['versionSource'] =
 			stream.trigger.kind === 'tags' && !fileVersions ? { kind: 'tags', prefix: stream.trigger.prefix } : undefined;
 		return {
@@ -244,7 +254,7 @@ export function adoptionChoices(
 			versionScope,
 			mustPublish: required,
 			...(versionSource ? { versionSource } : {}),
-			...(observe.length ? { observe } : {}),
+			existing,
 		};
 	});
 }
@@ -273,33 +283,13 @@ function targetLine(target: Target): string {
 }
 
 export function startCommand(stream: StreamProposal, snapshot: Snapshot): string {
-	if (stream.trigger.kind === 'tags') {
-		const prefix = stream.trigger.prefix;
-		const latest = latestTag(snapshot.tags ?? [], prefix);
-		const next = latest
-			? latest.replace(
-				re2(/^(\d+)\.(\d+)\.(\d+).*$/),
-				(_, major: string, minor: string, patch: string) => `${major}.${minor}.${Number(patch) + 1}`,
-			)
-			: '0.1.0';
-		const tag = `${prefix}${next}`;
-		return `${latest ? `Latest release ${code(`${prefix}${latest}`)}. ` : 'No release tag yet. '}${
-			stream.targets.some(target => target.destination === 'crates-io')
-				? 'Once publishing prerequisites are satisfied, start'
-				: 'Start'
-		} the next release with ${
-			code(`git tag ${tag} && git push origin ${tag}`)
-		}; Beepboop observes the workflows it starts.`;
-	}
-	if (stream.trigger.kind === 'dispatch') {
-		return `Start a release with ${
-			code(`gh workflow run ${stream.trigger.workflow}`)
-		}; Beepboop observes the run and its publications.`;
-	}
-	if (stream.trigger.kind === 'schedule') {
-		return `${code(stream.trigger.workflow)} runs on its schedule; Beepboop observes each run.`;
-	}
-	return `${code(stream.trigger.kind === 'branch' ? stream.trigger.workflow : 'release')} starts on its own triggers.`;
+	const latest = stream.trigger.kind === 'tags' ? latestTag(snapshot.tags ?? [], stream.trigger.prefix) : undefined;
+	const found = stream.trigger.kind !== 'tags'
+		? ''
+		: latest
+		? `Latest release ${code(`${stream.trigger.prefix}${latest}`)}. `
+		: 'No release tag yet. ';
+	return `${found}Once this setup is merged, start the next release with ${code('beepboop release')}.`;
 }
 
 const roles: Record<StreamProposal['workflows'][number]['role'], string> = {

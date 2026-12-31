@@ -585,6 +585,17 @@ edition = "2024"
 		'bun.lock': '{}\n',
 	});
 }
+/** A workflow of the repository that Beepboop starts on the release tag. */
+const onReleaseTag = (name: string, publications: string[], file = 'publish.yml') => ({
+	name: configuredOperationNamed(name),
+	file,
+	existingTriggers: 'replace-with-dispatch' as const,
+	commands: '',
+	publicationSteps: {},
+	ref: 'refs/tags/v*',
+	needs: ['release'],
+	publications,
+});
 function binaryChoices(release: Partial<NonNullable<SetupChoices['streams'][number]['release']>> = {}): SetupChoices {
 	return {
 		streams: [{
@@ -1853,7 +1864,7 @@ test('a tag prefix adds ref publication before the report of an existing workflo
 	expect(replanned.edits.find(edit => edit.path === '.github/workflows/publish.yml')).toBeUndefined();
 });
 
-test('the release report leaves out observed publications and reports Go modules from the tag push', async () => {
+test('the release report leaves out what another workflow publishes and reports Go modules from the tag push', async () => {
 	const repository = widget(world.github, { configured: false });
 	world.github.push(repository, {
 		'go/go.mod': `\
@@ -1874,7 +1885,7 @@ go 1.26
 			packages: ['pkg:npm/widget', goModule],
 			mustPublish: ['pkg:npm/widget', goModule],
 			versionScope: 'one-for-stream',
-			observe: [{ name: 'npm', file: 'publish.yml', ref: 'master', publications: ['pkg:npm/widget'] }],
+			operations: [onReleaseTag('npm', ['pkg:npm/widget'])],
 			release: {
 				file: 'release-widget.yml',
 				job: 'publish',
@@ -2428,24 +2439,24 @@ test('adoption can add a standalone backfill without delegating release publicat
 	expect(streamSummary(summaryStream, plan).join('\n')).toContain(
 		'When a release publishes, release.yml (new) publishes widget to npm',
 	);
-	const observed = await Effect.runPromise(parseSetupPlan(
+	const publishedOnTag = await Effect.runPromise(parseSetupPlan(
 		(await api('/api/repositories/setup/preview', {
 			repository: repository.name,
 			choices: {
 				streams: choices.streams.map(stream => ({
 					...stream,
-					observe: [{ name: 'external', file: 'publish.yml', publications: packages }],
+					operations: [...stream.operations ?? [], onReleaseTag('npm', packages)],
 				})),
 			},
 		})).body,
 	));
-	expect(observed.blockers).toEqual([]);
-	expect(observed.edits.find(edit => edit.path === '.github/workflows/npm-backfill.yml')?.after)
+	expect(publishedOnTag.blockers).toEqual([]);
+	expect(publishedOnTag.edits.find(edit => edit.path === '.github/workflows/npm-backfill.yml')?.after)
 		.toContain('pkg:npm/widget');
 	const configuration = plan.edits.find(edit => edit.path === '.github/beepboop.json');
 	expect(JSON.parse(configuration?.after ?? '{}').streams.main).toMatchObject({
 		release: { workflow: { publications: [...packages, 'github-release:octo/widget'] } },
-		workflows: { 'npm-backfill': { mode: 'dispatch', backfill: true, publications: packages } },
+		workflows: { 'npm-backfill': { backfill: true, publications: packages } },
 	});
 	world.github.push(repository, Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after])), 'Merge setup');
 	const reopened = await Effect.runPromise(
@@ -3919,7 +3930,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 	const before = configuration({
 		credentials: ['npm-token'],
 		workflows: {
-			'observe-release': {
+			'publish-tag': {
 				file: 'release.yml',
 				publications: ['pkg:npm/%40kjanat/rshellcheck', 'pkg:github/octo/shellcheck'],
 				needs: ['release'],
@@ -3929,7 +3940,7 @@ test('a setup update body leads with old and new values, then held packages, cho
 	}, ['npm']);
 	const after = configuration({
 		credentials: ['npm-token', 'crates-io'],
-		workflows: { 'observe-release': { file: 'release.yml', publications: ['pkg:npm/%40kjanat/rshellcheck'] } },
+		workflows: { 'publish-tag': { file: 'release.yml', publications: ['pkg:npm/%40kjanat/rshellcheck'] } },
 		release: {
 			publishWhen: 'version-pr-merged',
 			workflow: {
@@ -3963,8 +3974,8 @@ ${releaseOnly.slice('jobs:\n'.length)}`,
 	const changes = [
 		'- `rshellcheck`',
 		'  - `credentials` changes.',
-		'  - `workflows.observe-release.publications`: removes `pkg:github/octo/shellcheck`.',
-		'  - `workflows.observe-release.needs`: `release` → none.',
+		'  - `workflows.publish-tag.publications`: removes `pkg:github/octo/shellcheck`.',
+		'  - `workflows.publish-tag.needs`: `release` → none.',
 		'  - `release.publishWhen`: `approved-in-beepboop` → `version-pr-merged`. Merging the version PR publishes it once the checks pass. Nobody publishes it in Beepboop.',
 		'  - `release.workflow.publications`: adds `github-release:octo/shellcheck`. This workflow now publishes the GitHub release.',
 		'  - `prepare.versionLands`: none → `via-version-pr`. Beepboop opens a version PR, and merging it puts the new version on the default branch.',
@@ -4045,40 +4056,16 @@ ${releaseOnly.slice('jobs:\n'.length)}`,
 		branchConflict: false,
 	};
 	const body = setupBody(plan, { branch: updateBranch, defaultBranch: 'master' });
-	for (const tagPatterns of [[], ['v*']]) {
-		const observedStream = {
-			...defined(plan.choices.streams[0]),
-			release: undefined,
-			observe: [{ name: 'publish', file: 'release.yml', ref: 'refs/heads/master', publications: ['pkg:npm/widget'] }],
-		};
-		const summary = streamSummary(observedStream, {
-			...plan,
-			workflows: [{ ...evidence('release.yml'), events: ['push', 'workflow_dispatch'], tagPatterns }],
-		}).join('\n');
-		expect(summary).toContain(
-			tagPatterns.length ? 'Tags matching v* start release.yml' : 'Release.yml runs on its own triggers',
-		);
-	}
-
-	const observed = {
-		...plan,
-		choices: {
-			...plan.choices,
-			streams: [{
-				...defined(plan.choices.streams[0]),
-				release: undefined,
-				observe: [
-					{ name: 'npm', file: 'release.yml', ref: 'refs/tags/v*', publications: ['pkg:npm/widget'] },
-					{ name: 'github', file: 'release.yml', ref: 'refs/tags/v*', publications: ['pkg:github/octo/widget'] },
-				],
-			}],
-		},
+	const onTag = {
+		...defined(plan.choices.streams[0]),
+		operations: [
+			onReleaseTag('npm', ['pkg:npm/widget'], 'release.yml'),
+			onReleaseTag('github', ['pkg:github/octo/widget'], 'release.yml'),
+		],
 	};
-	expect(
-		setupBody(observed, { branch: updateBranch, defaultBranch: 'master' }).split('\n').find(line =>
-			line.startsWith('  - Publication:')
-		),
-	).toBe('  - Publication: observes `release.yml`');
+	expect(streamSummary(onTag, { ...plan, workflows: [evidence('release.yml')] }).join('\n')).toContain(
+		'After release-rshellcheck.yml succeeds, Beepboop starts release.yml on the tag v<version>.',
+	);
 
 	expect(body.slice(0, body.indexOf('### Choices'))).toBe(
 		`\
@@ -4237,7 +4224,7 @@ Moved on.
 		.toEqual([]);
 });
 
-test('a package ticked again in an observed stream becomes required again', () => {
+test('a package ticked again becomes required again', () => {
 	const go = 'pkg:golang/github.com/kjanat/shellcheck-rs/bindings/wasm/go';
 	const npm = 'pkg:npm/%40kjanat/rshellcheck';
 	const stream: SetupChoices['streams'][number] = {
@@ -4245,7 +4232,7 @@ test('a package ticked again in an observed stream becomes required again', () =
 		packages: [npm],
 		mustPublish: [npm],
 		versionScope: 'one-for-stream',
-		observe: [{ name: 'observe-release', file: 'release.yml', publications: [npm] }],
+		operations: [onReleaseTag('npm', [npm])],
 	};
 	const options: Parameters<typeof bodyChoices>[1] = [npm, go].map(id => ({
 		kind: 'package',
@@ -4440,8 +4427,8 @@ jobs:
 	expect(jobs.ship.steps.find(step => step.uses === 'acme/tool@v1')).toMatchObject({ with: { version: '1.2.3' } });
 });
 
-for (const observed of [false, true]) {
-	test(`editing release setup preserves published optional packages (observed=${observed})`, async () => {
+for (const onTag of [false, true]) {
+	test(`editing release setup preserves published optional packages (another workflow on the tag: ${onTag})`, async () => {
 		const optional = 'pkg:npm/widget-freebsd-arm64';
 		const configuration = {
 			streams: {
@@ -4454,13 +4441,13 @@ for (const observed of [false, true]) {
 						approval: 'required',
 						workflow: { file: 'publish.yml', publications: ['pkg:npm/widget', optional] },
 					},
-					...(observed
+					...(onTag
 						? {
 							workflows: {
 								backfill: {
-									mode: 'observe',
 									file: 'backfill.yml',
-									ref: 'refs/heads/master',
+									ref: 'refs/tags/v*',
+									needs: ['release'],
 									publications: ['pkg:npm/widget', optional],
 								},
 							},
@@ -4475,7 +4462,7 @@ for (const observed of [false, true]) {
 			'packages/freebsd/package.json': npmManifest('widget-freebsd-arm64', '1.0.0'),
 			'packages/freebsd/README.md': '# Experimental FreeBSD package\n',
 			'packages/freebsd/LICENSE': licenseText,
-			...(observed ? { '.github/workflows/backfill.yml': publishWorkflow } : {}),
+			...(onTag ? { '.github/workflows/backfill.yml': publishWorkflow } : {}),
 		}, 'Add an optional experimental platform');
 		world.npm.publish('widget', '1.0.0');
 		world.npm.publish('widget-freebsd-arm64', '1.0.0');
@@ -4493,6 +4480,29 @@ for (const observed of [false, true]) {
 		}
 	});
 }
+
+test('a saved proposal that watched a workflow is proposed again', async () => {
+	const { repository, api } = await gadgetSetup();
+	const saved = decodeSync(
+		looseStruct({ choices: looseStruct({ streams: mutableArray(looseStruct({})) }) }),
+		await storedSetupDocument(world, repository.id),
+	);
+	const [stream] = saved.choices.streams;
+	await saveSetupDocument(world, repository.id, {
+		...saved,
+		choices: {
+			streams: [{ ...stream, observe: [{ name: 'npm', file: 'publish.yml', publications: ['pkg:npm/widget'] }] }],
+		},
+	});
+	world.github.push(repository, { 'README.md': '# widget\n' }, 'Add a readme');
+	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
+	const document = decodeSync(
+		looseStruct({ choices: looseStruct({ streams: mutableArray(looseStruct({})) }) }),
+		await storedSetupDocument(world, repository.id),
+	);
+	expect(document.choices.streams).toMatchObject([{ name: 'main', release: { file: 'publish.yml' } }]);
+	expect(document.choices.streams[0]).not.toHaveProperty('observe');
+});
 
 test('a saved setup preview stores the readable choice names, and an earlier saved preview still loads', async () => {
 	const { repository, api, pull } = await gadgetSetup();

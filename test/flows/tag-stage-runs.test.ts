@@ -1,0 +1,261 @@
+import { expect, test } from 'bun:test';
+import { defined } from '@root/test/support/defined.ts';
+import type { Repository } from '@root/test/support/github.ts';
+import { bearer, field } from '@root/test/support/http.ts';
+import { tagRun } from '@root/test/support/tag-run.ts';
+import type { World } from '@root/test/support/world.ts';
+import { eachWorld } from '@root/test/support/world.ts';
+import { Schema } from 'effect';
+import type { ExecutionState } from '@/domain/execution-states.ts';
+import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
+import { runFailedNote } from '@/release/domain/execution/execution.ts';
+
+let world: World;
+eachWorld(created => {
+	world = created;
+});
+
+type TagRun = Awaited<ReturnType<typeof tagRun>>;
+const tag = 'v1.2.0';
+
+async function finish({ repository, run, coordinator, execution }: TagRun, conclusion: string, attempt = 1) {
+	Object.assign(run, { status: 'completed', conclusion, attempt });
+	await world.workflowRun(repository, run, conclusion, 'workflow_dispatch');
+	await world.wait(2_000);
+	return defined(await coordinator.execution(execution.id));
+}
+
+/** The run on tag v1.2.0 registered and failed. */
+async function failedTagRun() {
+	const started = await tagRun(world);
+	expect((await started.begin()).status).toBe(200);
+	const failed = await finish(started, 'failure');
+	expect(failed.state).toBe('failed');
+	const api = bearer(world, await world.cliSession());
+	const recover = (id: string = failed.id, body: object = {}) =>
+		api('/api/executions/recover', { id, recovery: 'retry', ...body });
+	return { ...started, started, failed, api, recover };
+}
+
+function moveOn(repository: Repository) {
+	return world.github.push(repository, { 'README.md': '# widget\n' }, 'Document widget').sha;
+}
+
+test.each<[string, boolean, ExecutionState]>([
+	['succeeds when the package and the GitHub release exist', true, 'succeeded'],
+	['fails without its GitHub release', false, 'failed'],
+])('a tag run %s', async (_, released, state) => {
+	const started = await tagRun(world, {
+		npm: {
+			file: 'npm.yml',
+			ref: 'refs/tags/v*',
+			needs: ['release'],
+			publications: ['pkg:npm/widget', 'pkg:github/octo/widget'],
+		},
+	});
+	expect((await started.begin()).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	if (released) {
+		started.repository.releases.push({
+			id: 42,
+			tag,
+			target: world.github.head(started.repository),
+			draft: false,
+			prerelease: false,
+			authorId: 1,
+			body: '',
+			assets: ['widget.zip'],
+		});
+	}
+	expect((await finish(started, 'success')).state).toBe(state);
+});
+
+test('a run that fails after publishing every required package counts as succeeded', async () => {
+	const started = await tagRun(world);
+	expect((await started.begin()).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	expect(await finish(started, 'failure')).toMatchObject({
+		state: 'succeeded',
+		reason: runFailedNote,
+		publications: [{ id: 'pkg:npm/widget', outcome: 'succeeded' }],
+	});
+});
+
+test('a failed run counts as succeeded once every required package is on the registry', async () => {
+	const { coordinator, failed } = await failedTagRun();
+	world.npm.publish('widget', '1.2.0');
+	await coordinator.recover(failed.id, 'reconcile', { kind: 'admin', subject: 'test' });
+	await world.wait(2_000);
+	expect(await coordinator.execution(failed.id)).toMatchObject({ state: 'succeeded', reason: runFailedNote });
+});
+
+test('a retry by short ID re-runs the failed jobs of the same run', async () => {
+	const { begin, failed, recover, run, started } = await failedTagRun();
+	const retried = await recover(failed.id.slice(0, 12));
+	expect([retried.status, field(retried.body, 'id'), field(retried.body, 'state')]).toEqual([
+		200,
+		failed.id,
+		'uncertain',
+	]);
+	expect(run.attempt).toBe(2);
+	Object.assign(run, { status: 'in_progress', conclusion: null });
+	expect((await begin(2)).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	expect(await finish(started, 'success', 2)).toMatchObject({ runAttempt: 2, state: 'succeeded' });
+});
+
+test('a retry refuses a tag that moved to a later commit', async () => {
+	const { failed, recover, repository, run } = await failedTagRun();
+	const later = moveOn(repository);
+	repository.refs.set(`tags/${tag}`, later);
+	const refused = await recover();
+	expect([refused.status, field(refused.body, 'error')]).toEqual([
+		422,
+		`Tag ${tag} moved to ${later.slice(0, 12)}; this release builds ${failed.sourceSha.slice(0, 12)}`,
+	]);
+	expect(run.attempt).toBe(1);
+});
+
+test('a retry refuses a deleted tag while a branch has its name', async () => {
+	const { recover, repository, run } = await failedTagRun();
+	repository.refs.set(`heads/${tag}`, world.github.head(repository));
+	repository.refs.delete(`tags/${tag}`);
+	const refused = await recover();
+	expect([refused.status, field(refused.body, 'error')]).toEqual([422, `Workflow ref ${tag} no longer exists`]);
+	expect(run.attempt).toBe(1);
+});
+
+test('a retry reads the tag while a branch with its name sits at another commit', async () => {
+	const { recover, repository, run } = await failedTagRun();
+	repository.refs.set(`heads/${tag}`, moveOn(repository));
+	expect((await recover()).status).toBe(200);
+	expect(run.attempt).toBe(2);
+});
+
+test('a workflow that waits for jobs of a tag run starts when those jobs pass', async () => {
+	const started = await tagRun(world, {
+		mirror: { file: 'publish.yml', needs: ['npm'], needsJobs: { npm: ['publish'] }, publications: [] },
+	});
+	const { begin, executions, repository, run } = started;
+	expect((await begin()).status).toBe(200);
+	const mirrors = async () =>
+		(await executions()).filter(execution => execution.operation === 'mirror' && execution.runId);
+	run.jobs = [{ name: 'publish', status: 'in_progress', conclusion: null }];
+	await world.workflowRun(repository, run, null, 'workflow_dispatch', 'in_progress');
+	await world.wait(30_000);
+	expect(await mirrors()).toEqual([]);
+
+	run.jobs = [{ name: 'publish', status: 'completed', conclusion: 'success' }];
+	await world.wait(60_000);
+	expect(await mirrors()).toMatchObject([{ version: '1.2.0', sourceSha: run.headSha }]);
+});
+
+for (const lostResponse of [false, true]) {
+	test(`a tag run that got no runner is retried once after a ${lostResponse ? 'lost' : 'successful'} response`, async () => {
+		if (lostResponse) {
+			world.network.serve('api.github.com', async request => {
+				const response = await world.github.handle(request);
+				return request.url.endsWith('/rerun-failed-jobs') ? Response.json({}, { status: 502 }) : response;
+			});
+		}
+		const started = await tagRun(world);
+		expect((await started.begin()).status).toBe(200);
+		started.run.jobs = [{ name: 'Build', status: 'completed', conclusion: 'cancelled', runner_id: 0, steps: [] }];
+		await finish(started, 'failure');
+		await world.wait(60_000);
+		expect(started.run.attempt).toBe(2);
+		const second = await finish(started, 'failure', 2);
+		expect(second).toMatchObject({ state: 'running', capacityRetryAttempts: [1] });
+		expect(second.pendingCapacityRetry).toBeUndefined();
+	});
+}
+
+test('a run that finishes while Beepboop reads its earlier state is settled at once', async () => {
+	const { begin, coordinator, execution, repository, run } = await tagRun(world);
+	expect((await begin()).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	const reached = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
+	let held = false;
+	world.network.serve('api.github.com', async request => {
+		const response = await world.github.handle(request);
+		if (!held && new URL(request.url).pathname.includes('/actions/runs')) {
+			held = true;
+			reached.resolve();
+			await gate.promise;
+		}
+		return response;
+	});
+	await coordinator.runReported(run.id, 1);
+	const reading = world.wait(1_000);
+	await reached.promise;
+	Object.assign(run, { status: 'completed', conclusion: 'success' });
+	const reported = coordinator.runReported(run.id, 1);
+	gate.resolve();
+	await Promise.all([reading, reported]);
+	await world.wait(2_000);
+	expect((await coordinator.execution(execution.id))?.state).toBe('succeeded');
+});
+
+test('a short ID that matches no operation is unknown', async () => {
+	const api = bearer(world, await world.cliSession());
+	expect((await api('/api/executions/recover', { id: 'abcdef012345', recovery: 'retry' })).status).toBe(404);
+});
+
+test('a short ID shared by two operations is refused before either changes', async () => {
+	const { api, coordinator, failed, recover, run } = await failedTagRun();
+	const prefix = failed.id.slice(0, 8);
+	const twin = `${prefix}${failed.id.slice(8).split('').reverse().join('')}`;
+	expect(twin).not.toBe(failed.id);
+	const row = decodeSync(
+		mutableStruct({
+			repository_id: Schema.Finite,
+			state: Schema.String,
+			document: Schema.String,
+			updated_at: Schema.Finite,
+		}),
+		await world.db.prepare('SELECT repository_id,state,document,updated_at FROM executions WHERE id=?')
+			.bind(failed.id).first(),
+	);
+	await world.db.prepare('INSERT INTO executions(id,repository_id,state,document,updated_at) VALUES(?,?,?,?,?)')
+		.bind(twin, row.repository_id, row.state, row.document, row.updated_at).run();
+	for (const refused of [await recover(prefix), await api('/api/executions/cancel', { id: prefix })]) {
+		expect([refused.status, field(refused.body, 'error')]).toEqual([
+			422,
+			`Several executions start with ${prefix}; give more of the ID`,
+		]);
+	}
+	expect((await coordinator.execution(failed.id))?.state).toBe('failed');
+	expect(run.attempt).toBe(1);
+	const longer = await api('/api/executions/cancel', { id: failed.id.slice(0, 63) });
+	expect([longer.status, field(longer.body, 'id'), field(longer.body, 'state')]).toEqual([200, failed.id, 'cancelled']);
+});
+
+test('a short ID needs eight characters', async () => {
+	const { failed, recover, run } = await failedTagRun();
+	expect((await recover(failed.id.slice(0, 7))).status).toBe(404);
+	expect(run.attempt).toBe(1);
+	const retried = await recover(failed.id.slice(0, 8));
+	expect([retried.status, field(retried.body, 'id')]).toEqual([200, failed.id]);
+	expect(run.attempt).toBe(2);
+});
+
+test('cancelling by short ID cancels that operation', async () => {
+	const { api, coordinator, failed } = await failedTagRun();
+	const cancelled = await api('/api/executions/cancel', { id: failed.id.slice(0, 8) });
+	expect([cancelled.status, field(cancelled.body, 'id'), field(cancelled.body, 'state')]).toEqual([
+		200,
+		failed.id,
+		'cancelled',
+	]);
+	expect((await coordinator.execution(failed.id))?.state).toBe('cancelled');
+});
+
+test('a full ID with its repository reaches an operation the index has no row for', async () => {
+	const { failed, recover, repository, run } = await failedTagRun();
+	await world.db.prepare('DELETE FROM executions WHERE id=?').bind(failed.id).run();
+	expect((await recover()).status).toBe(404);
+	expect(run.attempt).toBe(1);
+	const retried = await recover(failed.id, { repositoryId: repository.id });
+	expect([retried.status, field(retried.body, 'id')]).toEqual([200, failed.id]);
+	expect(run.attempt).toBe(2);
+});

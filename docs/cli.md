@@ -379,7 +379,7 @@ beepboop adopt owner/repository --release-file release.yml \
   packages, use a new `--stream` for a separate binary-only release. A binary-only
   stream without version files or a preparation workflow takes its version from
   Git tags.
-- `--version-source`, `--version-files`, `--observe`, `--publication-needs`,
+- `--version-source`, `--version-files`, `--publication-needs`,
   `--operations` and `--actions-revision` take the JSON or text the choices file uses.
 
 With `--choices`, a flag replaces that one field of the file. `--setup-plan` refuses
@@ -431,9 +431,9 @@ stream has these fields:
   pushes on the release commit. Setup proposes it in its notes when a module's
   tags follow another stream's tags, and never sets it unasked.
 - `prepare` and `release`, each a workflow choice.
-- `observe`, a list of workflows that Beepboop watches. Each entry has `name`,
-  `file`, an optional `ref` pattern and the `publications` that workflow
-  produces. An observed stream needs no `prepare` or `release`.
+- `operations`, the other workflows of the release. Each entry is a workflow
+  choice with a `name`, the operations it `needs` and the `publications` that
+  workflow produces. A `ref` such as `refs/tags/v*` runs it on the release tag.
 
 A workflow choice has these fields:
 

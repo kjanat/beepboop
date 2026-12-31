@@ -14,6 +14,8 @@ export const diagnosticCodes = [
 	'binding-missing',
 	'binding-not-dispatchable',
 	'wildcard-ref',
+	'starts-twice',
+	'never-starts',
 	'each-package-input',
 	'required-uncovered',
 	'version-file-missing',

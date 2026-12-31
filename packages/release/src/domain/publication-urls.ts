@@ -5,6 +5,7 @@ import { publicationTargetHref } from '@/publication/domain/target-href.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionTags } from '@/release/domain/github-release.ts';
 import { resolvePublicationTarget } from '@/release/domain/reference-probe.ts';
+import { tagOfRun } from '@/release/domain/release-ref.ts';
 
 type TargetExecution = Pick<
 	Execution,
@@ -18,6 +19,7 @@ type TargetExecution = Pick<
 	| 'package'
 	| 'release'
 	| 'draftRelease'
+	| 'recoveryTag'
 	| 'moduleTags'
 	| 'refPlan'
 	| 'discoveredPublicationIds'
@@ -58,7 +60,7 @@ export function plannedPublicationUrls(execution: TargetExecution): {
 	const { refTag, releaseTag } = executionTags(
 		execution.version,
 		policy,
-		execution.release?.tag ?? execution.draftRelease?.tag,
+		execution.release?.tag ?? execution.draftRelease?.tag ?? tagOfRun(execution),
 	);
 	const urls = new Map<string, string>();
 	const plannedAlias = policy?.phase === 'aliases' && execution.refPlan?.changes.length === 1

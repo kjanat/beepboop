@@ -22,7 +22,7 @@ import { Keys } from '@/release/adapters/do/keys.ts';
 import { workflowArchive } from '@/release/distribution/artifact.ts';
 import { inState, withoutReason } from '@/release/domain/execution/execution.ts';
 import type { ArchiveCheck, Execution } from '@/release/domain/execution/types.ts';
-import { managedReleaseForObservedTag, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { releasePublicationCommit } from '@/release/domain/refs.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { CoordinatorLock } from '@/release/services/coordinator/coordinator-lock.ts';
@@ -98,7 +98,7 @@ const make = Effect.gen(function*() {
 		const producer = yield* executions.get(input.executionId);
 		if (
 			producer.state !== 'succeeded' || producer.operation !== input.operation || producer.stream !== execution.stream
-			|| !(sameReleaseEvent(producer, execution) || managedReleaseForObservedTag(execution, producer))
+			|| !sameReleaseEvent(producer, execution)
 			|| input.sourceSha !== (producer.checkoutSha ?? producer.sourceSha)
 			|| input.version !== producer.version || producer.version !== execution.version
 			|| input.artifact.runId !== producer.runId

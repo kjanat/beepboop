@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import {
@@ -490,6 +491,17 @@ function crateChoices(mode: Partial<SetupChoices['streams'][number]> = {}): Setu
 		}],
 	};
 }
+/** A workflow of the repository that Beepboop starts on the release tag. */
+const onReleaseTag = {
+	name: configuredOperationNamed('github-release'),
+	file: 'github-release.yml',
+	existingTriggers: 'replace-with-dispatch' as const,
+	commands: '',
+	publicationSteps: {},
+	ref: 'refs/tags/v*',
+	needs: ['release'],
+	publications: ['pkg:github/octo/tool'],
+};
 const tick = (body: string, id: string) =>
 	body.replace(`- [ ] <!-- beepboop:choice:${id} -->`, `- [x] <!-- beepboop:choice:${id} -->`);
 const choiceId = (...parts: string[]) => parts.map(part => encodeURIComponent(part).replaceAll('-', '%2D')).join(':');
@@ -506,7 +518,6 @@ test('an operation inherited through nested presets cannot be removed by deletin
 	);
 	const backfill = {
 		file: 'backfill.yml',
-		mode: 'dispatch',
 		backfill: true,
 		publications: ['pkg:cargo/tool'],
 		setup: { job: 'publish', commands: 'beepboop publish' },
@@ -757,7 +768,7 @@ test('a maintenance rebuild keeps the approval, starts and bump the default bran
 	);
 });
 
-test('a rebuild keeps the needs and the GitHub release publication of an observed workflow', async () => {
+test('a rebuild keeps the needs and the GitHub release publication of a workflow on the release tag', async () => {
 	const repository = world.github.create('octo/tool', {
 		'Cargo.toml': `\
 [package]
@@ -777,21 +788,14 @@ jobs:
 `,
 	});
 	const api = bearer(world, await world.cliSession());
-	const observed = {
-		name: 'observe-release',
-		file: 'github-release.yml',
-		ref: 'refs/tags/v*',
-		publications: ['pkg:github/octo/tool'],
-		needs: ['release'],
-	};
-	const choices = crateChoices({ observe: [observed] });
+	const choices = crateChoices({ operations: [onReleaseTag] });
 	const plan = await applyChoices(api, repository.name, choices);
 	const workflows = mutableStruct({
 		streams: mutableStruct({ main: mutableStruct({ workflows: mutableRecord(Schema.String, looseStruct({})) }) }),
 	});
 	const binding = (ref?: string) =>
 		decodeSync(workflows, JSON.parse(world.github.file(repository, '.github/beepboop.json', ref) ?? '{}')).streams.main
-			.workflows['observe-release'];
+			.workflows['github-release'];
 	expect(binding(initialSetupBranch)).toMatchObject({
 		publications: ['pkg:github/octo/tool'],
 		needs: ['release'],
@@ -809,11 +813,86 @@ jobs:
 	world.github.merge(repository, pull.number);
 	const reread = await previewSetup(api, repository.name);
 	expect(reread.edits).toEqual([]);
-	expect(reread.choices.streams[0]?.observe).toEqual([observed]);
-	expect(plan.choices.streams[0]?.observe).toEqual([observed]);
+	expect(reread.choices.streams[0]?.operations).toEqual([onReleaseTag]);
+	expect(plan.choices.streams[0]?.operations).toEqual([onReleaseTag]);
 });
 
-test('a setup update whose saved choices lost observed needs and publications gets them back', async () => {
+test('setup leaves a package to the hand-written workflow that publishes it', async () => {
+	const repository = world.github.create('octo/tool', {
+		'Cargo.toml': `\
+[package]
+name = "tool"
+version = "1.0.0"
+edition = "2024"
+`,
+		'src/main.rs': 'fn main() {}\n',
+		'.github/workflows/crates.yml': `\
+name: crates.io
+on:
+  workflow_dispatch:
+    inputs:
+      beepboop_execution_id: { required: true, type: string }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: cargo test
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: kjanat/beepboop/actions/begin@v1
+        with:
+          execution-id: \${{ inputs.beepboop_execution_id }}
+          stream: main
+          operation: crates
+      - run: cargo publish
+`,
+		'.github/beepboop.json': JSON.stringify({
+			streams: {
+				main: {
+					packages: ['pkg:cargo/tool'],
+					release: { workflow: { file: 'release.yml', publications: [], refs: { phase: 'version', prefix: 'v' } } },
+					workflows: {
+						crates: {
+							file: 'crates.yml',
+							ref: 'refs/tags/v*',
+							needs: ['release'],
+							publications: ['pkg:cargo/tool'],
+						},
+					},
+				},
+			},
+		}),
+	});
+	const api = bearer(world, await world.cliSession());
+	const { choices } = await previewSetup(api, repository.name);
+	const [stream] = choices.streams;
+	if (!stream) throw new Error('Missing stream');
+	const plan = await previewSetup(api, repository.name, {
+		streams: [{
+			...stream,
+			release: {
+				file: 'release.yml',
+				job: 'release',
+				existingTriggers: 'keep-and-report',
+				commands: '',
+				publicationSteps: {},
+				tagPrefix: 'v',
+			},
+		}],
+	});
+	expect(plan.blockers).toEqual([]);
+	const edited = (path: string) => plan.edits.find(edit => edit.path === path)?.after;
+	expect(edited('.github/workflows/crates.yml')).toBeUndefined();
+	expect(edited('.github/workflows/release.yml')).not.toContain('actions/publish@');
+	expect(JSON.parse(edited('.github/beepboop.json') ?? '{}').streams.main).toMatchObject({
+		release: { workflow: { publications: ['github-release:octo/tool'] } },
+		workflows: { crates: { publications: ['pkg:cargo/tool'] } },
+	});
+});
+
+test('a maintenance rebuild does not bring back publications that explicit choices removed', async () => {
 	const repository = world.github.create('octo/tool', {
 		'Cargo.toml': `\
 [package]
@@ -833,19 +912,8 @@ jobs:
 `,
 	});
 	const api = bearer(world, await world.cliSession());
-	await applyChoices(
-		api,
-		repository.name,
-		crateChoices({
-			observe: [{
-				name: 'observe-release',
-				file: 'github-release.yml',
-				ref: 'refs/tags/v*',
-				publications: ['pkg:github/octo/tool'],
-				needs: ['release'],
-			}],
-		}),
-	);
+	const stage = (publications: string[]) => crateChoices({ operations: [{ ...onReleaseTag, publications }] });
+	await applyChoices(api, repository.name, stage(['pkg:github/octo/tool']));
 	world.github.merge(repository, 1);
 	const source = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
 	const legacy = JSON.stringify(source, (key, value) => key === 'setup' ? undefined : value, '\t');
@@ -856,102 +924,22 @@ jobs:
 	await world.wait(16_000);
 	const pull = repository.pulls.find(entry => entry.state === 'open');
 	if (!pull) throw new Error('Missing setup update PR');
-	const document = looseStruct({
-		choices: looseStruct({
-			streams: mutableArray(looseStruct({ observe: Schema.optional(mutableArray(looseStruct({}))) })),
-		}),
-	});
-	const lose = async () => {
-		const { observationsKept: _kept, ...saved } = decodeSync(document, await storedSetupDocument(world, repository.id));
-		saved.inferred = false;
-		for (const stream of saved.choices.streams) {
-			stream.observe = stream.observe?.map(({ needs: _needs, ...entry }) => ({ ...entry, publications: [] }));
-		}
-		await saveSetupDocument(world, repository.id, saved);
-	};
+	await applyChoices(api, repository.name, stage([]));
 	const workflows = mutableStruct({
 		streams: mutableStruct({ main: mutableStruct({ workflows: mutableRecord(Schema.String, looseStruct({})) }) }),
 	});
 	const binding = () =>
 		decodeSync(workflows, JSON.parse(world.github.file(repository, '.github/beepboop.json', pull.head.ref) ?? '{}'))
 			.streams
-			.main.workflows['observe-release'];
-	const kept = () => {
-		expect(binding()).toMatchObject({ publications: ['pkg:github/octo/tool'], needs: ['release'] });
-		expect(pull.body).not.toContain('pkg:github/octo/tool');
-		expect(pull.body).not.toContain('workflows.observe-release.needs');
-	};
-	await lose();
-	world.github.push(repository, { 'README.md': '# tool\n' }, 'Document the tool');
-	await discover();
-	await world.wait(16_000);
-	kept();
-	await lose();
-	await editPull(world, repository, pull, tick(pull.body, choiceId('publishWhen', 'main', 'approved-in-beepboop')));
-	await world.wait(16_000);
-	expect(modeOf(repository, pull.head.ref).publishWhen).toBe('approved-in-beepboop');
-	kept();
-});
-
-test('a maintenance rebuild keeps observed needs and publications that explicit choices removed', async () => {
-	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': `\
-[package]
-name = "tool"
-version = "1.0.0"
-edition = "2024"
-`,
-		'src/main.rs': 'fn main() {}\n',
-		'.github/workflows/github-release.yml': `\
-name: GitHub release
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
-      - run: gh release create "$GITHUB_REF_NAME"
-`,
-	});
-	const api = bearer(world, await world.cliSession());
-	const observed = (entry: Partial<NonNullable<SetupChoices['streams'][number]['observe']>[number]>) =>
-		crateChoices({
-			observe: [{
-				name: 'observe-release',
-				file: 'github-release.yml',
-				ref: 'refs/tags/v*',
-				publications: [],
-				...entry,
-			}],
-		});
-	await applyChoices(api, repository.name, observed({ publications: ['pkg:github/octo/tool'], needs: ['release'] }));
-	world.github.merge(repository, 1);
-	const source = JSON.parse(world.github.file(repository, '.github/beepboop.json') ?? '{}');
-	const legacy = JSON.stringify(source, (key, value) => key === 'setup' ? undefined : value, '\t');
-	world.github.push(repository, { '.github/beepboop.json': `${legacy}\n` }, 'Drop setup inputs');
-	const discover = async () =>
-		expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
-	await discover();
-	await world.wait(16_000);
-	const pull = repository.pulls.find(entry => entry.state === 'open');
-	if (!pull) throw new Error('Missing setup update PR');
-	await applyChoices(api, repository.name, observed({}));
-	const workflows = mutableStruct({
-		streams: mutableStruct({ main: mutableStruct({ workflows: mutableRecord(Schema.String, looseStruct({})) }) }),
-	});
-	const binding = () =>
-		decodeSync(workflows, JSON.parse(world.github.file(repository, '.github/beepboop.json', pull.head.ref) ?? '{}'))
-			.streams
-			.main.workflows['observe-release'];
+			.main.workflows['github-release'];
 	expect(binding()).toMatchObject({ publications: [] });
-	expect(binding()).not.toHaveProperty('needs');
 	world.github.push(repository, { 'README.md': '# tool\n' }, 'Document the tool');
 	await discover();
 	await world.wait(16_000);
 	expect(binding()).toMatchObject({ publications: [] });
-	expect(binding()).not.toHaveProperty('needs');
 });
 
-test('unticking a package drops it from the observed workflow that publishes it', async () => {
+test('unticking a package drops it from the workflow that publishes it', async () => {
 	const repository = world.github.create('octo/tool', {
 		'Cargo.toml': `\
 [workspace]
@@ -987,12 +975,7 @@ jobs:
 		repository.name,
 		crateChoices({
 			packages: ['pkg:cargo/tool', 'pkg:cargo/extra'],
-			observe: [{
-				name: 'observe-release',
-				file: 'github-release.yml',
-				ref: 'refs/tags/v*',
-				publications: ['pkg:github/octo/tool', 'pkg:cargo/extra'],
-			}],
+			operations: [{ ...onReleaseTag, publications: ['pkg:github/octo/tool', 'pkg:cargo/extra'] }],
 		}),
 	);
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -1014,11 +997,11 @@ jobs:
 		JSON.parse(world.github.file(repository, '.github/beepboop.json', initialSetupBranch) ?? '{}'),
 	);
 	expect(stored.streams.main.packages).toEqual(['pkg:cargo/tool']);
-	expect(stored.streams.main.workflows['observe-release']).toMatchObject({ publications: ['pkg:github/octo/tool'] });
+	expect(stored.streams.main.workflows['github-release']).toMatchObject({ publications: ['pkg:github/octo/tool'] });
 });
 
 for (const name of ['octo/tool', 'Octo/Tool']) {
-	test(`setup proposes no binaries when an observed workflow already publishes the GitHub release of ${name}`, async () => {
+	test(`setup proposes no binaries when a workflow already publishes the GitHub release of ${name}`, async () => {
 		const repository = world.github.create(name, {
 			'Cargo.toml': `\
 [package]
@@ -1042,12 +1025,7 @@ jobs:
 			api,
 			repository.name,
 			crateChoices({
-				observe: [{
-					name: 'observe-release',
-					file: 'github-release.yml',
-					ref: 'refs/tags/v*',
-					publications: [`pkg:github/${name}`],
-				}],
+				operations: [{ ...onReleaseTag, publications: [`pkg:github/${name}`] }],
 			}),
 		);
 		world.github.merge(repository, 1);
@@ -1066,11 +1044,11 @@ jobs:
 				)
 			}\n`;
 		world.github.push(repository, { '.github/beepboop.json': legacy([`pkg:github/${name}`]) }, 'Drop setup inputs');
-		const observed = await previewSetup(api, repository.name);
-		expect(observed.choices.streams[0]?.release?.binaries).toBeUndefined();
-		world.github.push(repository, { '.github/beepboop.json': legacy([]) }, 'Stop observing the GitHub release');
-		const unobserved = await previewSetup(api, repository.name);
-		expect(unobserved.choices.streams[0]?.release?.binaries?.builds.map(build => build.name)).toEqual(['tool']);
+		const published = await previewSetup(api, repository.name);
+		expect(published.choices.streams[0]?.release?.binaries).toBeUndefined();
+		world.github.push(repository, { '.github/beepboop.json': legacy([]) }, 'Publish no GitHub release');
+		const unpublished = await previewSetup(api, repository.name);
+		expect(unpublished.choices.streams[0]?.release?.binaries?.builds.map(build => build.name)).toEqual(['tool']);
 	});
 }
 

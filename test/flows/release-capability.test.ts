@@ -59,31 +59,14 @@ beforeEach(async () => {
 });
 
 const module = 'pkg:golang/github.com/octo/statute';
-const observers = {
-	'observe-release': {
-		file: 'release.yml',
-		ref: 'refs/tags/v*',
-		mode: 'observe',
-		publications: ['pkg:github/octo/statute'],
-	},
-	pkg: { file: 'pkg.yml', ref: 'refs/tags/v*', mode: 'observe', publications: [module] },
-};
-const observed =
-	'release.yml on refs/tags/v* or pkg.yml on refs/tags/v* starts a release of main. Beepboop records the run and starts no release of this stream.';
 
-async function statute(release?: Record<string, unknown>): Promise<Repository> {
+async function statute(release: Record<string, unknown>): Promise<Repository> {
 	const repository = world.github.create('octo/statute', {
 		'go.mod': `\
 module github.com/octo/statute
 
 go 1.26
 `,
-		'.github/workflows/release.yml': `\
-name: Release
-${runWorkflow("{ push: { tags: ['v*'] } }", 'gh release create "$GITHUB_REF_NAME"')}`,
-		'.github/workflows/pkg.yml': `\
-name: Index
-${runWorkflow("{ push: { tags: ['v*'] } }", 'go list -m')}`,
 		'.github/workflows/tag.yml': dispatchedPublishWorkflow('Tag', 'main', 'release', '      - run: echo tag\n'),
 		'.github/beepboop.json': JSON.stringify({
 			streams: {
@@ -91,8 +74,7 @@ ${runWorkflow("{ push: { tags: ['v*'] } }", 'go list -m')}`,
 					packages: [module],
 					mustPublish: [module],
 					versionSource: { kind: 'tags', prefix: 'v' },
-					...(release ? { release } : {}),
-					workflows: observers,
+					release,
 				},
 			},
 		}),
@@ -147,67 +129,6 @@ async function renderPage(component: 'Releases' | 'Repositories', query: string,
 function refusal(body: unknown): string {
 	return decodeSync(errorEnvelope, body).error;
 }
-
-test('a stream that only observes offers no release and every surface says what starts one', async () => {
-	const repository = await statute();
-	expect(await release(repository)).toEqual({ kind: 'observes', summary: observed });
-
-	const request = { repositoryId: repository.id, stream: 'main', version: { bump: 'patch' } };
-	const planned = await api('/api/releases/plan', request);
-	expect([planned.status, refusal(planned.body)]).toEqual([422, observed]);
-	const prepared = await api('/api/releases/prepare', { ...request, sourceSha: 'a'.repeat(40), planId: 'plan' });
-	expect([prepared.status, refusal(prepared.body)]).toEqual([422, observed]);
-	const set = await api('/api/releases/plan-set', {
-		repositoryId: repository.id,
-		stream: 'main',
-		plan: { groups: [{ id: 'main', packages: ['pkg:npm/widget'], version: '1.0.0' }] },
-	});
-	expect([set.status, refusal(set.body)]).toEqual([422, observed]);
-
-	const form = await rendered('Releases', `?repository=${repository.id}`);
-	expect(form.text).toContain(observed);
-	expect(form.text).toContain('Releases start on GitHub');
-	expect(form.buttons).toEqual(['Apply stream']);
-	const list = await rendered('Repositories', '');
-	expect(list.text).toContain(observed);
-	expect(list.buttons).not.toContain('Prepare a release');
-
-	const cli = await runCli(['release', 'patch', '--repository', repository.name, '--json']);
-	expect(cli.exitCode).not.toBe(0);
-	expect(cli.stdout.join('')).toContain(observed);
-	const named = await runCli(['release', 'patch', '--repository', repository.name, '--stream', 'main', '--json']);
-	expect(named.exitCode).not.toBe(0);
-	expect(named.stdout.join('')).toContain('STREAM_CANNOT_RELEASE');
-	expect(named.stdout.join('')).toContain(observed);
-	const show = await runCli(['repositories', 'show', repository.name]);
-	expect(show.stdout.join('')).toContain(observed);
-	expect(await executions(api)).toEqual([]);
-});
-
-test('the form names the last release an observing stream recorded', async () => {
-	const repository = await statute();
-	const run = {
-		id: 9001,
-		path: '.github/workflows/pkg.yml',
-		event: 'push',
-		headSha: world.github.head(repository),
-		headBranch: 'v0.13.1',
-		status: 'completed' as const,
-		conclusion: 'success',
-		attempt: 1,
-		title: 'Index',
-		inputs: {},
-	};
-	world.network.serve('proxy.golang.org', () => Response.json({ Version: 'v0.13.1' }));
-	repository.runs.push(run);
-	await world.workflowRun(repository, run, 'success', 'push');
-	await world.wait(20_000);
-	const recorded = (await executions(api)).find(execution => execution.state === 'succeeded');
-	expect(recorded?.version).toBe('0.13.1');
-	const form = await rendered('Releases', `?repository=${repository.id}`);
-	expect(form.text).toContain('Last recorded release: 0.13.1');
-	expect(form.links).toContain(`/executions?execution=${recorded?.id}#${recorded?.id}`);
-});
 
 test('a tag-versioned stream with a publishing workflow goes straight to a release execution', async () => {
 	const repository = await statute({

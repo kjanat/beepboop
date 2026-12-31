@@ -18,7 +18,7 @@ import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import { releaseScope } from '@/release/domain/cancellation.ts';
-import { isRoutinePush, runFailedNote } from '@/release/domain/execution/execution.ts';
+import { runFailedNote } from '@/release/domain/execution/execution.ts';
 import { orderAttempts } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionActions, missingPublications, releaseTag } from '@/release/domain/execution-facts.ts';
@@ -83,7 +83,7 @@ export function dashboard(
 		replacements?: readonly Execution[];
 	} = {},
 ) {
-	const executions = recorded.filter(run => !isRoutinePush(run) || run.publications.length);
+	const executions = [...recorded];
 	const archived = new Set<Execution>();
 	const published = new Set<Execution>();
 	const visible = new Set(executions.map(run => run.id));
@@ -91,10 +91,9 @@ export function dashboard(
 	const workflows = attempts.filter(run => !isReleaseExecution(run));
 	for (const runs of Object.values(Arr.groupBy(workflows, attemptTarget))) {
 		orderAttempts(runs);
-		const latest = Arr.lastNonEmpty(runs);
 		for (const run of runs) {
 			if (run.stopProgress || !settledStates.includes(run.state)) continue;
-			if (run.state === 'succeeded' || (run.workflow?.mode === 'observe' && run !== latest)) archived.add(run);
+			if (run.state === 'succeeded') archived.add(run);
 		}
 	}
 	const versioned = attempts.filter(run =>
@@ -298,8 +297,6 @@ export function executionCard(run: Execution, now: number, historical = false) {
 			: versionPrMergeSentences[merge.method].replaceAll('`', ''),
 		workflowCommit: run.workflowSha
 			? undefined
-			: run.trigger.kind === 'observed'
-			? 'Started on GitHub'
 			: 'Not dispatched yet',
 		until: historical ? undefined : scheduled(run, now),
 		missing: historical ? [] : missingPublications(run),
@@ -338,14 +335,12 @@ export function pipeline(release: ReleaseSummary, now: number) {
 			),
 		);
 		const done = live.filter(group => group.at(-1)?.state === 'succeeded').length;
-		const awaited = release.awaited.find(publisher => publisher.operation === operation);
+		const awaited = release.awaited.some(name => name === operation);
 		const note = [
 			execution
 				? unpublished(execution, release)
 					? `${release.verified} of ${release.publications.length} published`
 					: progress(execution, now)
-				: awaited?.onGitHub
-				? 'waiting for GitHub'
 				: awaited
 				? 'waiting to start'
 				: 'not run',
@@ -356,7 +351,7 @@ export function pipeline(release: ReleaseSummary, now: number) {
 		return {
 			operation,
 			execution,
-			tone: execution ? stageTone(execution, release) : awaited?.onGitHub ? 'active' : awaited ? 'waiting' : 'neutral',
+			tone: execution ? stageTone(execution, release) : awaited ? 'waiting' : 'neutral',
 			note: note.join(', '),
 			runHref: execution?.runId
 				? githubHref(execution.repository, 'actions', 'runs', String(execution.runId))

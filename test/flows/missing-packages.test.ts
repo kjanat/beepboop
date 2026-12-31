@@ -6,11 +6,11 @@ import { bearer } from '@root/test/support/http.ts';
 import { buildThenRelease, finish, lastRun, releaseSet } from '@root/test/support/release-sets.ts';
 import { approveRelease, only, releaseExecutions } from '@root/test/support/releases.ts';
 import {
+	dispatchedPublishWorkflow,
 	editableConfiguration,
 	npmManifest,
 	passChecks,
 	publishWorkflow,
-	runWorkflow,
 	widget,
 } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -19,7 +19,8 @@ import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 import { dashboard } from '@/server/views/executions.ts';
 
 // Beepboop starts `publish.yml`, which creates the release of `widget` 1.1.0.
-// GitHub starts `npm.yml`, which publishes the package to npm.
+// `npm.yml` publishes the package to npm. With `npmStage` Beepboop starts it after the release.
+// Otherwise the configuration does not name it, and Beepboop only asks npm for the package.
 
 let world: World;
 eachWorld(created => {
@@ -27,6 +28,9 @@ eachWorld(created => {
 });
 
 const minute = 60_000;
+const npmStage = {
+	npm: { file: 'npm.yml', ref: 'refs/tags/v*', needs: ['release'], publications: ['pkg:npm/widget'] },
+};
 const notOnNpm = 'widget 1.1.0 is not on npm.';
 
 /** The commit with version 1.1.0 is on master. The release waits for approval. */
@@ -42,6 +46,7 @@ async function pushVersion(repository: Repository) {
 async function release(api: Api, repository: Repository, sha: string) {
 	await approveRelease(api, sha);
 	await world.wait(16_000);
+	repository.refs.set('tags/v1.1.0', sha);
 	const run = defined(repository.runs.at(-1));
 	run.status = 'completed';
 	run.conclusion = 'success';
@@ -65,12 +70,12 @@ async function repositoryWithTwoWorkflows(otherWorkflows = {}) {
 	const { main } = configuration.streams;
 	main.release.workflow.publications = [];
 	Object.assign(main, {
-		workflows: { npm: { file: 'npm.yml', mode: 'observe', publications: ['pkg:npm/widget'] }, ...otherWorkflows },
+		workflows: otherWorkflows,
 	});
 	world.github.push(repository, {
 		'.github/beepboop.json': JSON.stringify(configuration),
 		'.github/workflows/repair.yml': publishWorkflow.replace('operation: release', 'operation: repair'),
-		'.github/workflows/npm.yml': `name: npm\n${runWorkflow('{ push: { branches: [master] } }', 'npm publish')}`,
+		'.github/workflows/npm.yml': dispatchedPublishWorkflow('npm', 'main', 'npm', ''),
 	}, 'Publish in a second workflow');
 	const api = bearer(world, await world.cliSession());
 	expect((await api('/api/repositories/discover', { repository: repository.name })).status).toBe(200);
@@ -89,23 +94,14 @@ async function releasedWidget(otherWorkflows = {}) {
 	return { api, repository, sha };
 }
 
-/** `npm.yml` finished on `headSha`. */
-async function finishNpmWorkflow(repository: Repository, headSha: string, conclusion = 'success', attempt = 1) {
-	const run = {
-		id: 7001,
-		path: '.github/workflows/npm.yml',
-		event: 'push',
-		headSha,
-		headBranch: 'master',
-		status: 'completed',
-		conclusion,
-		attempt,
-		title: 'npm',
-		inputs: {},
-	};
-	repository.runs = [...repository.runs.filter(({ id }) => id !== run.id), run];
-	await world.workflowRun(repository, run, conclusion, 'push');
+async function finishNpmWorkflow(repository: Repository, conclusion = 'success') {
 	await world.wait(16_000);
+	const run = defined(repository.runs.find(({ path }) => path === '.github/workflows/npm.yml'));
+	run.status = 'completed';
+	run.conclusion = conclusion;
+	await world.workflowRun(repository, run, conclusion, 'workflow_dispatch');
+	await world.wait(16_000);
+	return run;
 }
 
 async function runs(repository: Repository) {
@@ -135,8 +131,8 @@ test('Beepboop asks npm for the exact version after the release workflow finishe
 });
 
 test('npm holds the version for its own checks: the release is not listed and then turns green', async () => {
-	const { repository, sha } = await releasedWidget();
-	await finishNpmWorkflow(repository, sha);
+	const { repository } = await releasedWidget(npmStage);
+	await finishNpmWorkflow(repository);
 	await world.wait(10 * minute);
 	expect(await npmRuns(repository)).toMatchObject([{ state: 'verifying', version: '1.1.0' }]);
 	expect(await listed(repository)).toEqual([]);
@@ -147,8 +143,8 @@ test('npm holds the version for its own checks: the release is not listed and th
 });
 
 test('the publishing workflow is green but npm never shows the version', async () => {
-	const { repository, sha } = await releasedWidget();
-	await finishNpmWorkflow(repository, sha);
+	const { repository } = await releasedWidget(npmStage);
+	await finishNpmWorkflow(repository);
 	await world.wait(31 * minute);
 	expect(await listed(repository)).toEqual([['npm', notOnNpm]]);
 });
@@ -184,35 +180,20 @@ test('Beepboop stops asking npm after a day, and the release stays listed', asyn
 });
 
 test('a failed publishing workflow is listed at once, with the release it belongs to', async () => {
-	const { repository, sha } = await releasedWidget();
-	await finishNpmWorkflow(repository, sha, 'failure');
+	const { repository } = await releasedWidget(npmStage);
+	await finishNpmWorkflow(repository, 'failure');
 	expect(await npmRuns(repository)).toMatchObject([{ state: 'failed', version: '1.1.0' }]);
 	expect((await listed(repository)).map(([operation]) => operation)).toEqual(['npm']);
 });
 
-test('a green push that releases nothing is not recorded', async () => {
-	const { repository } = await repositoryWithTwoWorkflows();
-	const manifest = npmManifest('widget', '1.0.0', { private: true });
-	const { sha } = world.github.push(repository, { 'package.json': manifest }, 'Stop publishing');
-	await finishNpmWorkflow(repository, sha);
-	expect(await npmRuns(repository)).toEqual([]);
-});
-
-test('a green push of a version that waits for approval is not listed', async () => {
-	const { repository, sha } = await versionCommit();
-	await finishNpmWorkflow(repository, sha);
-	await world.wait(31 * minute);
-	expect((await npmRuns(repository)).map(run => run.version)).toEqual([undefined]);
-	expect((await listed(repository)).map(([operation]) => operation)).toEqual(['release']);
-});
-
-test('a failed push leaves the list when its second attempt is green', async () => {
-	const { repository } = await repositoryWithTwoWorkflows();
-	const manifest = npmManifest('widget', '1.0.0', { private: true });
-	const { sha } = world.github.push(repository, { 'package.json': manifest }, 'Stop publishing');
-	await finishNpmWorkflow(repository, sha, 'failure');
+test('a failed publishing workflow leaves the list when its second attempt is green', async () => {
+	const { repository } = await releasedWidget(npmStage);
+	const run = await finishNpmWorkflow(repository, 'failure');
 	expect(await listed(repository)).toHaveLength(1);
-	await finishNpmWorkflow(repository, sha, 'success', 2);
+	world.npm.publish('widget', '1.1.0');
+	run.attempt = 2;
+	await finishNpmWorkflow(repository);
+	await world.wait(2 * minute);
 	expect(await listed(repository)).toEqual([]);
 });
 
@@ -240,7 +221,6 @@ test('a backfill for the same package does not count as its publisher', async ()
 	const { api } = await releasedWidget({
 		repair: {
 			file: 'repair.yml',
-			mode: 'dispatch',
 			backfill: true,
 			ref: 'refs/heads/master',
 			publications: ['pkg:npm/widget'],

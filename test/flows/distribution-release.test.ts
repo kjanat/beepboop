@@ -1,12 +1,12 @@
 import { afterEach, expect, test } from 'bun:test';
-import { begin, runIdentity } from '@root/test/support/actions.ts';
+import { begin, configuredOperationNamed, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, FakeGitHub, filesAt, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { executions } from '@root/test/support/releases.ts';
-import { npmManifest, passChecks, publishWorkflow, runWorkflow } from '@root/test/support/repositories.ts';
+import { npmManifest, passChecks, publishWorkflow } from '@root/test/support/repositories.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -48,7 +48,7 @@ async function fixture(
 		moveCompanionOnReleaseRead?: boolean;
 		companion?: boolean;
 		longComparison?: boolean;
-		observeAliases?: boolean;
+		tagAliases?: boolean;
 	} = {},
 ) {
 	key = signingKey('Release Maintainer <release@example.com>');
@@ -78,11 +78,10 @@ async function fixture(
 					aliases: {
 						file: 'aliases.yml',
 						needs: ['release'],
-						...(options.observeAliases ? { mode: 'observe', ref: 'refs/tags/v*' } : {}),
+						...(options.tagAliases ? { ref: 'refs/tags/v*' } : {}),
 						refs: {
 							phase: 'aliases',
 							aliases: ['major', 'minor'],
-							...(options.observeAliases ? { promotionJob: 'Promote' } : {}),
 						},
 					},
 				},
@@ -96,9 +95,7 @@ async function fixture(
 		LICENSE: 'MIT License\n',
 		'.github/beepboop.json': JSON.stringify(configuration),
 		'.github/workflows/publish.yml': publishWorkflow,
-		'.github/workflows/aliases.yml': options.observeAliases
-			? runWorkflow("{ push: { tags: ['v*'] }, workflow_dispatch: {} }", 'echo promote')
-			: publishWorkflow,
+		'.github/workflows/aliases.yml': publishWorkflow,
 	});
 	const source = world.github.head(repository);
 	passChecks(repository, source);
@@ -207,7 +204,21 @@ async function fixture(
 		return { execution, identity };
 	};
 	const releaseExecution = await create('release');
-	return { repository, source, api, coordinator, signer, releaseExecution, create, settings };
+	const startTagAliases = async () => {
+		await coordinator.enqueue({
+			...await world.run(createExecution(ready, {
+				stream: defaultStreamName,
+				operation: 'aliases',
+				trigger: parseExecutionTrigger('distribution'),
+				sourceSha: source,
+				version: '1.2.3',
+			})),
+			dependencies: [releaseExecution.execution.id],
+		});
+		await world.wait(16_000);
+		return defined(repository.runs.find(run => run.path === '.github/workflows/aliases.yml'));
+	};
+	return { repository, source, api, coordinator, signer, releaseExecution, create, settings, startTagAliases };
 }
 
 function recordRelease(repository: Repository, target: string, authorId: number) {
@@ -580,60 +591,31 @@ test('immutable publication accepts only the frozen distribution commit and reco
 	expect(repository.releases.at(-1)?.target).toBe(plan.distribution.commit);
 });
 
-test.each(['push', 'workflow_dispatch'])(
-	'a distribution tag %s promotes the verified build, preserving the approved source',
-	async event => {
-		const { coordinator, releaseExecution, repository, source } = await fixture({ observeAliases: true });
-		const { id } = releaseExecution.execution;
-		const plan = await coordinator.refs(id, releaseExecution.identity, files);
-		const { commit } = defined(plan.distribution);
-		await coordinator.publishRelease(id, releaseExecution.identity);
-		await completeRun(repository, releaseExecution.identity.runId, 'success');
-		const runId = 125;
-		repository.runs.push({
-			id: runId,
-			path: '.github/workflows/aliases.yml',
-			event,
-			headSha: commit,
-			headBranch: 'v1.2.3',
-			status: 'in_progress',
-			conclusion: null,
-			attempt: 1,
-			title: 'Promote',
-			inputs: {},
-			jobs: [{ name: 'Promote', status: 'completed', conclusion: 'success' }],
-		});
-		const api = bearer(
-			world,
-			await world.runToken({
-				repository,
-				runId,
-				file: 'aliases.yml',
-				sha: commit,
-				event,
-				ref: 'refs/tags/v1.2.3',
-			}),
-		);
-		if (event === 'push') {
-			const begin = await api('/api/workflow/begin', { stream: defaultStreamName, operation: 'aliases' });
-			expect(begin.status, JSON.stringify(begin.body)).toBe(200);
-		}
-		const promote = () => api('/api/workflow/promote-refs', { kind: 'aliases' });
-		const distribution = defined(repository.commits.get(commit));
-		const tree = distribution.tree;
-		distribution.tree = 'e'.repeat(40);
-		const invalid = await promote();
-		expect(invalid.status, JSON.stringify(invalid.body)).toBe(422);
-		expect(JSON.stringify(invalid.body)).toContain('Distribution commit signatures, trees or parents');
-		expect(repository.refs.has('tags/v1')).toBe(false);
-		distribution.tree = tree;
-		const response = await promote();
-		expect(response.status, JSON.stringify(response.body)).toBe(200);
-		expect(repository.refs.get('tags/v1')).toBe(commit);
-		expect(repository.refs.get('tags/v1.2')).toBe(commit);
-		expect((await coordinator.execution(id))?.sourceSha).toBe(source);
-	},
-);
+test('aliases that run on the distribution tag move to the verified build', async () => {
+	const { coordinator, releaseExecution, repository, source, startTagAliases } = await fixture({ tagAliases: true });
+	const { id } = releaseExecution.execution;
+	const plan = await coordinator.refs(id, releaseExecution.identity, files);
+	const { commit } = defined(plan.distribution);
+	await coordinator.publishRelease(id, releaseExecution.identity);
+	await completeRun(repository, releaseExecution.identity.runId, 'success');
+	const run = await startTagAliases();
+	expect([run.headBranch, run.headSha]).toEqual(['v1.2.3', commit]);
+	run.status = 'in_progress';
+	const identity = runIdentity(repository, run, 'aliases.yml');
+	const aliasesId = defined(run.inputs.beepboop_execution_id);
+	await begin(world, identity, aliasesId, 'main', configuredOperationNamed('aliases'));
+	const promote = () => runAction(world, 'refs-plan', identity, { EXECUTION_ID: aliasesId });
+	const distribution = defined(repository.commits.get(commit));
+	const tree = distribution.tree;
+	distribution.tree = 'e'.repeat(40);
+	await expect(promote()).rejects.toThrow('Distribution commit signatures, trees or parents');
+	expect(repository.refs.has('tags/v1')).toBe(false);
+	distribution.tree = tree;
+	await promote();
+	expect(repository.refs.get('tags/v1')).toBe(commit);
+	expect(repository.refs.get('tags/v1.2')).toBe(commit);
+	expect((await coordinator.execution(id))?.sourceSha).toBe(source);
+});
 
 test('deleting the tags of one distribution one after the other brings each back unchanged', async () => {
 	const { coordinator, releaseExecution, repository, api } = await fixture({ companion: true });
@@ -663,27 +645,22 @@ test('deleting the tags of one distribution one after the other brings each back
 });
 
 test('retrying a workflow that ran on a deleted distribution tag makes that tag again', async () => {
-	const { coordinator, releaseExecution, repository, api, source } = await fixture({ observeAliases: true });
+	const { coordinator, releaseExecution, repository, api, source, startTagAliases } = await fixture({
+		tagAliases: true,
+	});
 	const { execution, identity } = releaseExecution;
 	const plan = await coordinator.refs(execution.id, identity, files);
 	await coordinator.publishRelease(execution.id, identity);
 	await completeRun(repository, identity.runId, 'success');
 	const commit = defined(plan.distribution).commit;
-	repository.runs.push({
-		...defined(repository.runs.find(entry => entry.id === identity.runId)),
-		id: 9001,
-		path: '.github/workflows/aliases.yml',
-		event: 'push',
-		headSha: commit,
-		headBranch: 'v1.2.3',
-		inputs: {},
-	});
-	const observed = defined(repository.runs.at(-1));
-	observed.conclusion = 'failure';
-	await world.workflowRun(repository, observed, 'failure', 'push');
+	const aliases = await startTagAliases();
+	expect(aliases.headSha).toBe(commit);
+	aliases.status = 'completed';
+	aliases.conclusion = 'failure';
+	await world.workflowRun(repository, aliases, 'failure', 'workflow_dispatch');
 	await world.wait(16_000);
-	const failed = defined((await executions(api)).find(entry => entry.operation === 'aliases'));
-	expect([failed.state, failed.sourceSha === commit, commit === source]).toEqual(['failed', true, false]);
+	const failed = defined((await executions(api)).find(entry => entry.id === aliases.inputs.beepboop_execution_id));
+	expect([failed.state, commit === source]).toEqual(['failed', false]);
 	for (const { id } of await executions(api)) {
 		if (id !== execution.id && id !== failed.id) await api('/api/executions/cancel', { id });
 	}

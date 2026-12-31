@@ -177,7 +177,7 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 		}));
 		if (
 			!packageChoices.length && !standalone.length && !plan.actionReleaseOffer
-			&& !plan.choices.streams.some(stream => stream.observe?.length)
+			&& !plan.choices.streams.some(stream => stream.operations?.length)
 		) {
 			return yield* Effect.fail(
 				failure('No publishable packages discovered', 'NO_PACKAGES', 'Inspect the repository diagnostics first'),
@@ -650,21 +650,21 @@ export function chooseSetup(plan: SetupPlan, ask: Ask, out: Out): Effect.Effect<
 						};
 					}
 				}
-				if (stream.observe?.length) {
+				if (plan.releasePlanMarkdownLines && stream.operations?.length) {
 					describeStream(out, plan, stream);
-					const observe = yield* prompted(() =>
+					const accepted = yield* prompted(() =>
 						ask({
 							kind: 'confirm',
 							message: `${stream.name}: use this setup? Answer no to pick the packages and workflows yourself.`,
 							default: true,
 						})
 					);
-					if (observe) {
+					if (accepted) {
 						stream.mustPublish = stream.mustPublish.filter(id => stream.packages.includes(id));
 						choices.streams.push(stream);
 						return;
 					}
-					delete stream.observe;
+					delete stream.operations;
 					delete stream.versionSource;
 				}
 				stream.packages = packageChoices.length ? yield* packages(stream.name, stream.packages) : [];

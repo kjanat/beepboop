@@ -44,10 +44,6 @@ test('each due source arms the coordinator alarm at its own time', async () => {
 	expect(await armed({})).toBeNull();
 	expect(await armed({ 'release-wake:p': { due: now + 1_000 } })).toBe(now + 1_000);
 	expect(await armed({ 'release-wake:p': true })).toBe(0);
-	expect(await armed({ 'observe:7': { repositoryId: 1, runId: 7, due: now + 2_000 } })).toBe(now + 2_000);
-	expect(await armed({ 'observe:7': { repositoryId: 1, runId: 7 } })).toBe(now);
-	expect(await armed({ 'track:7': { repositoryId: 1, runId: 7, due: now + 3_000 } })).toBe(now + 3_000);
-	expect(await armed({ 'track:7': { repositoryId: 1, runId: 7 } })).toBe(now);
 	expect(await armed({ 'inbox:d': inbox(now + 4_000) })).toBe(now + 4_000);
 	expect(await armed({ 'reconcile-at': now + 5_000 })).toBe(now + 5_000);
 	expect(await armed({ 'reconcile-at': null })).toBeNull();
@@ -56,7 +52,7 @@ test('each due source arms the coordinator alarm at its own time', async () => {
 
 test('an unreadable queue entry arms the alarm now, an unreadable reconcile time arms nothing, and an unreadable setup edit fails', async () => {
 	const now = Date.now();
-	for (const key of ['release-wake:p', 'observe:7', 'track:7', 'inbox:d']) {
+	for (const key of ['release-wake:p', 'inbox:d']) {
 		expect(await armed({ [key]: { broken: true } })).toBe(now);
 	}
 	expect(await armed({ 'reconcile-at': 'soon' })).toBeNull();
@@ -81,8 +77,6 @@ test('the coordinator alarm fires at the earliest of all due sources', async () 
 	const now = Date.now();
 	const sources = {
 		'release-wake:p': { due: now + 6_000 },
-		'observe:7': { repositoryId: 1, runId: 7, due: now + 5_000 },
-		'track:7': { repositoryId: 1, runId: 7, due: now + 4_000 },
 		'inbox:d': inbox(now + 3_000),
 		'reconcile-at': now + 2_000,
 		'setup-edit': setupEdit(now + 1_000),

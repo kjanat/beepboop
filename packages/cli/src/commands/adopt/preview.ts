@@ -10,6 +10,7 @@ import {
 	defaultPolicyNotes,
 	movingRefRisk,
 	registryPublishingSteps,
+	stageFile,
 	streamSummary,
 } from '@/setup/summary.ts';
 
@@ -45,22 +46,19 @@ export function describeStream(out: Out, plan: SetupPlan, stream: Stream, verbos
 	const { prepare, release } = stream;
 	if (prepare) line(out, `Prepare  ${prepare.file}`);
 	if (release) line(out, `Release  ${release.file}${release.tagPrefix ? `  →  ${release.tagPrefix}<version>` : ''}`);
-	for (const file of new Set(stream.observe?.map(entry => entry.file))) {
-		const workflow = plan.workflows.find(entry => entry.file === file);
-		const tags = workflow?.events.includes('push') ? workflow.tagPatterns : undefined;
-		line(out, `Observe  ${file}  →  ${tags?.length ? tags.join(', ') : 'existing triggers'}`);
-		for (const check of plan.publishingChecks ?? []) {
-			if (check.file === file && check.status === 'passed') line(out, look.note(`${check.subject}  ${check.message}`));
-		}
-	}
 	for (const operation of stream.operations ?? []) {
-		const after = operation.needs.map(name => stream.observe?.find(entry => entry.name === name)?.file ?? name);
+		const after = operation.needs.map(name => stageFile(stream, name));
 		line(
 			out,
 			`${operation.backfill ? 'Backfill' : 'Publish'}  ${operation.file}${
-				after.length ? `  after ${after.join(', ')}` : ''
-			}`,
+				operation.ref ? `  →  ${operation.ref}` : ''
+			}${after.length ? `  after ${after.join(', ')}` : ''}`,
 		);
+		for (const check of plan.publishingChecks ?? []) {
+			if (check.file === operation.file && check.status === 'passed') {
+				line(out, look.note(`${check.subject}  ${check.message}`));
+			}
+		}
 	}
 	return defaults;
 }

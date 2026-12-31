@@ -26,14 +26,6 @@ const releaseSetRecord: Schema.Codec<ReleaseSetRecord, unknown> = mutableStruct(
 	started: Schema.optional(Schema.Boolean),
 	completed: Schema.optional(Schema.Boolean),
 });
-const observation = mutableStruct({
-	repositoryId: Schema.Finite,
-	runId: Schema.Finite,
-	due: Schema.optional(Schema.Finite),
-	attempts: Schema.optional(Schema.Finite.check(Schema.isInt()).check(Schema.isGreaterThanOrEqualTo(0))),
-	error: Schema.optional(Schema.String),
-});
-export type Observation = Decoded<typeof observation>;
 const releaseWake = Schema.Union([
 	Schema.Literal(true),
 	mutableStruct({ members: Schema.optional(mutableArray(Schema.String)), due: Schema.Finite }),
@@ -93,7 +85,6 @@ export const Keys = {
 		'release-stopped:',
 		decoder(Schema.Array(Schema.Struct({ owner: Schema.String, events: Schema.Array(Schema.String) }))),
 	),
-	workflowRegistration: Keyspace.make('workflow-registration:', decoder(executionIdentifier)),
 	releaseSet: Keyspace.make('release-set:', decoder(releaseSetRecord)),
 	releaseEventJournal: Keyspace.make('release:', decodeEventV1),
 	outbox: Keyspace.make('outbox:', decoder(outboxEntry)),
@@ -105,10 +96,6 @@ export const Keys = {
 	releaseEventOutbox: Keyspace.make('release-event:', decodeEventV1),
 	releaseEmitted: Keyspace.make('release-emitted:', decoder(marker)),
 	subscriptionIssue: Keyspace.make('subscription-issue:', decoder(marker)),
-	observe: Keyspace.make('observe:', decoder(observation)),
-	track: Keyspace.make('track:', decoder(observation)),
-	observeDead: Keyspace.make('observe-dead:', decoder(observation)),
-	trackDead: Keyspace.make('track-dead:', decoder(observation)),
 	inbox: Keyspace.make('inbox:', decoder(inboxEntry)),
 	inboxDead: Keyspace.make('inbox-dead:', decoder(inboxEntry)),
 	quarantine: Keyspace.make('quarantine:', decoder(quarantine)),

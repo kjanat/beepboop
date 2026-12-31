@@ -78,10 +78,6 @@ import {
 } from '@/kernel/schema/structs.ts';
 import { re2, splitFields } from '@/kernel/text/re2.ts';
 
-export const bindingModes = ['observe', 'dispatch'] as const;
-export type BindingMode = (typeof bindingModes)[number];
-export const observeMode: BindingMode = 'observe';
-export const dispatchMode: BindingMode = 'dispatch';
 export const managerNameSchema = Schema.Literals(managerNames);
 
 // The stored field order is part of the persisted plan identity. Repository inputs
@@ -92,9 +88,8 @@ const bindingFields = {
 	artifactInputs: Schema.optional(mutableArray(inputSchema)),
 	platform: Schema.optional(platformSchema),
 	refs: Schema.optional(refPolicyValue),
-	mode: Schema.optional(Schema.Literals(bindingModes)),
 	backfill: Schema.optional(Schema.Boolean).annotate({
-		description: 'Allow this standalone dispatch operation to run for an existing published release',
+		description: 'Allow this standalone operation to run for an existing published release',
 	}),
 	each: Schema.optional(Schema.Literal('package')),
 	needs: Schema.optional(strings),
@@ -231,7 +226,7 @@ const inputFields = {
 		),
 	).annotate({
 		description:
-			'Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation',
+			'Jobs of an operation in needs that must succeed before this operation starts, keyed by that operation. Without them, the whole operation must succeed',
 	}),
 	schedule: Schema.optional(cron),
 	publications: Schema.optional(packageReferences),
@@ -244,13 +239,13 @@ const inputFields = {
 
 function checkBinding(binding: Omit<WorkflowBinding, 'file'>, ctx: ValidationContext): void {
 	if (
-		binding.backfill && (binding.mode !== 'dispatch' || binding.refs || binding.each || binding.schedule
+		binding.backfill && (binding.refs || binding.each || binding.schedule
 			|| binding.needs?.length || binding.artifactInputs?.length)
 	) {
 		issue(
 			ctx,
 			'reserved-operation',
-			'Backfill requires standalone dispatch without refs, a schedule or dependencies',
+			'Backfill requires a standalone operation without refs, a schedule or dependencies',
 			[
 				'backfill',
 			],
@@ -279,7 +274,7 @@ function checkWithoutFile(binding: WorkflowBinding, ctx: ValidationContext): voi
 	const unused = Object.values(others).every(value =>
 		value === undefined || (typeof value === 'object' && !Object.keys(value).length)
 	);
-	if (refs?.phase !== 'aliases' || refs.promotionJob !== undefined || !unused) {
+	if (refs?.phase !== 'aliases' || !unused) {
 		ctx.addIssue({ message: 'Name a workflow file. Without one, Beepboop only moves aliases', path: ['file'] });
 	}
 }
@@ -538,7 +533,7 @@ function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext
 		if (operation.releaseAssets?.length) {
 			const location = [...where(name), 'releaseAssets'];
 			if (
-				operation.mode === observeMode || !approved(name)
+				!approved(name)
 				|| !operation.publications?.some(id => id.startsWith('pkg:github/') || id.startsWith('github-release:'))
 			) {
 				issue(ctx, 'unknown-reference', 'Release assets require a dispatched GitHub release operation', location);
@@ -580,23 +575,18 @@ function graph(stream: Stream, path: (string | number)[], ctx: ValidationContext
 			}
 		}
 		for (const needed of Object.keys(operation.needsJobs ?? {})) {
-			if (!operation.needs?.includes(needed) || bindingOf(needed)?.mode !== observeMode) {
-				issue(ctx, 'unknown-reference', `needsJobs.${needed} must name an observed operation listed in needs`, [
-					...where(name),
-					'needsJobs',
-					needed,
-				]);
+			if (!operation.needs?.includes(needed) || bindingOf(needed)?.file === undefined) {
+				issue(
+					ctx,
+					'unknown-reference',
+					`needsJobs.${needed} must name an operation in needs that has a workflow file`,
+					[
+						...where(name),
+						'needsJobs',
+						needed,
+					],
+				);
 			}
-		}
-		if (
-			operation.refs?.promotionJob
-			&& (operation.mode !== observeMode || operation.needs?.length !== 1 || operation.needs[0] !== releaseOperation)
-		) {
-			issue(ctx, 'unknown-reference', 'A promotion job requires an observed workflow that depends only on release', [
-				...where(name),
-				'refs',
-				'promotionJob',
-			]);
 		}
 		if (operation.refs && !approved(name)) {
 			issue(ctx, 'unknown-reference', 'Ref publication must run after the release workflow', [

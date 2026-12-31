@@ -12,7 +12,7 @@ import type { CoordinatorBindings } from '@/server/durable/automation-coordinato
 import { AutomationCoordinator } from '@/server/durable/automation-coordinator.ts';
 
 const sha = 'a'.repeat(40);
-const workflow = { file: 'build.yml', mode: 'observe', ref: 'refs/heads/main' };
+const workflow = { file: 'build.yml', ref: 'refs/heads/main' };
 const identity: RunIdentity = {
 	repository: 'octo/widget',
 	repositoryId: 1,
@@ -25,7 +25,7 @@ const identity: RunIdentity = {
 	reusableWorkflowSha: null,
 	workflowRef: `octo/widget/.github/workflows/build.yml@${workflow.ref}`,
 	ref: workflow.ref,
-	event: 'push',
+	event: 'workflow_dispatch',
 	deploymentEnvironment: null,
 };
 
@@ -63,7 +63,7 @@ export class RegistrationCoordinator extends AutomationCoordinator {
 						repository: { id: 1 },
 						display_title: 'Build',
 						path: '.github/workflows/build.yml',
-						event: 'push',
+						event: 'workflow_dispatch',
 						status: 'in_progress',
 						conclusion: null,
 						head_sha: sha,
@@ -85,17 +85,18 @@ export class RegistrationCoordinator extends AutomationCoordinator {
 			repository: identity.repository,
 			stream: 'main',
 			operation: 'build',
-			trigger: { kind: 'observed', runId: identity.runId },
+			trigger: { kind: 'schedule', tick: 1 },
 			configuration: decodeSync(configurationSchema, { streams: { main: { workflows: { build: workflow } } } }),
 			configurationSha: sha,
 			sourceSha: sha,
 			presetShas: {},
 			workflow,
 			dependencies: [],
-			attempts: 0,
+			attempts: 1,
 			publications: [],
 			artifacts: [],
-			state: 'pending',
+			state: 'dispatching',
+			dispatchedAt: 1,
 			createdAt: 1,
 			updatedAt: 1,
 		});

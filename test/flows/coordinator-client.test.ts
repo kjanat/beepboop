@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { beginTagRun, frozenTagRun, tagObserver } from '@root/test/support/tag-run.ts';
+import { tagRun } from '@root/test/support/tag-run.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -59,50 +59,28 @@ test('a preparation version lookup can recover from a transient coordinator fail
 	expect(versions.mock.calls).toEqual([[defaultStreamName], [defaultStreamName]]);
 });
 
-test('retrying a lost enqueue response creates one execution for the observed run', async () => {
-	const run = await beginTagRun(world, { publish: tagObserver });
-	const coordinator = world.coordinator(run.repository);
-	const enqueue = coordinator.enqueue.bind(coordinator);
-	const calls = spyOn(coordinator, 'enqueue').mockImplementationOnce(async (...args) => {
-		await enqueue(...args);
-		throw new Error('Network connection lost.');
-	});
-
-	const response = await run.begin('publish');
-
-	expect(response.status).toBe(200);
-	expect(calls).toHaveBeenCalledTimes(2);
-	const observed = (await run.executions()).filter(execution => execution.trigger.kind === 'observed');
-	expect(observed).toMatchObject([{ state: 'running', runId: run.identity.runId }]);
-});
-
 test('begin can repeat a registration whose response was lost after the run was bound', async () => {
-	const { run, historicalId, parentRun, repository, trigger } = await frozenTagRun(world);
-	parentRun.status = 'completed';
-	parentRun.conclusion = 'success';
-	const coordinator = world.coordinator(repository);
+	const { begin, coordinator, execution, run } = await tagRun(world);
 	const register = coordinator.register.bind(coordinator);
 	const registrations = spyOn(coordinator, 'register').mockImplementationOnce(async (...args) => {
 		await register(...args);
 		throw new Error('Network connection lost.');
 	});
 
-	const response = await run.begin('release', 'v1.2.0');
+	const response = await begin();
 
 	expect(response.status).toBe(200);
 	expect(registrations).toHaveBeenCalledTimes(2);
 	expect(registrations.mock.calls[1]?.slice(0, 3)).toEqual(registrations.mock.calls[0]?.slice(0, 3));
-	expect(await coordinator.execution(historicalId)).toMatchObject({ state: 'running', runId: trigger.runId });
+	expect(await coordinator.execution(execution.id)).toMatchObject({ state: 'running', runId: run.id });
 });
 
 test('exhausted registration retries let the Action retry begin as an upstream failure', async () => {
-	const { run, parentRun, repository } = await frozenTagRun(world);
-	parentRun.status = 'completed';
-	parentRun.conclusion = 'success';
-	const register = spyOn(world.coordinator(repository), 'register')
+	const { begin, coordinator } = await tagRun(world);
+	const register = spyOn(coordinator, 'register')
 		.mockRejectedValue(Object.assign(new Error('private transport detail'), { retryable: true }));
 
-	const response = await run.begin('release', 'v1.2.0');
+	const response = await begin();
 
 	expect(register).toHaveBeenCalledTimes(3);
 	expect(response.status).toBe(502);

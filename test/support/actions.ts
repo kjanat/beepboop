@@ -127,10 +127,18 @@ export function runAction(
 
 export function runIdentity(
 	repository: Repository,
-	run: Pick<Run, 'id' | 'headSha'>,
+	run: Pick<Run, 'id' | 'headBranch' | 'headSha'>,
 	file: string,
 ): FakeWorkflowRunIdentity {
-	return { repository, runId: run.id, sha: run.headSha, file, actorId: botId };
+	const tag = `tags/${run.headBranch}`;
+	return {
+		repository,
+		runId: run.id,
+		sha: run.headSha,
+		file,
+		actorId: botId,
+		...(repository.refs.has(tag) ? { ref: `refs/${tag}` } : {}),
+	};
 }
 
 export function configuredOperationNamed(name: string): ConfiguredOperation {

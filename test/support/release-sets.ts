@@ -1,13 +1,7 @@
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { call, cliTransport, discoveredWidget } from '@root/test/support/client.ts';
 import type { Repository, Run } from '@root/test/support/github.ts';
-import {
-	dispatchedPublishWorkflow,
-	licenseText,
-	npmManifest,
-	passChecks,
-	runWorkflow,
-} from '@root/test/support/repositories.ts';
+import { dispatchedPublishWorkflow, licenseText, npmManifest, passChecks } from '@root/test/support/repositories.ts';
 import type { WorkflowRecord } from '@root/test/support/workflows.ts';
 import type { World } from '@root/test/support/world.ts';
 import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow-launcher.ts';
@@ -27,8 +21,8 @@ export async function prepareReleaseSet(
 	world: World,
 	operations: PlannedOperations = buildThenRelease,
 	companion?: { name: string; version: string },
-	/** GitHub starts `npm.yml`, which publishes the package. The release workflow does not. */
-	observedPublisher = false,
+	/** The release workflow does not publish the package, and no other workflow in the configuration does. */
+	publishedElsewhere = false,
 ) {
 	const token = await world.cliSession();
 	const transport = cliTransport(world, token);
@@ -44,9 +38,6 @@ export async function prepareReleaseSet(
 		...(companion
 			? { '.github/workflows/audit.yml': dispatchedPublishWorkflow('Audit', 'main', 'audit', '      - run: make\n') }
 			: {}),
-		...(observedPublisher
-			? { '.github/workflows/npm.yml': runWorkflow('{ push: { branches: [master] } }', 'npm publish') }
-			: {}),
 		'.github/workflows/build.yml': dispatchedPublishWorkflow('Build', 'main', 'build', '      - run: make\n'),
 		'.github/beepboop.json': JSON.stringify({
 			managers: ['npm', 'workflow'],
@@ -58,14 +49,11 @@ export async function prepareReleaseSet(
 					prepare: { strategy: 'managed' },
 					release: {
 						publishWhen: 'approved-in-beepboop',
-						workflow: { file: 'publish.yml', publications: observedPublisher ? [] : ['pkg:npm/widget'] },
+						workflow: { file: 'publish.yml', publications: publishedElsewhere ? [] : ['pkg:npm/widget'] },
 					},
 					workflows: {
 						build: { file: 'build.yml' },
 						...(companion ? { audit: { file: 'audit.yml' } } : {}),
-						...(observedPublisher
-							? { npm: { file: 'npm.yml', mode: 'observe', publications: ['pkg:npm/widget'] } }
-							: {}),
 					},
 				},
 			},
@@ -93,13 +81,13 @@ export async function releaseSet(
 	world: World,
 	operations: PlannedOperations = buildThenRelease,
 	companion?: { name: string; version: string },
-	observedPublisher = false,
+	publishedElsewhere = false,
 ) {
 	const { repository, transport, preparation, pull } = await prepareReleaseSet(
 		world,
 		operations,
 		companion,
-		observedPublisher,
+		publishedElsewhere,
 	);
 	const merged = world.github.merge(repository, pull.number);
 	passChecks(repository, merged.sha);
