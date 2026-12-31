@@ -874,7 +874,7 @@ scheduled sweep.
   - *Code* `ApprovalGate` (`approval-gate.ts`), `ApprovalMode`
 - **execution control** The service that cancels and recovers executions.
   - *Code* `ExecutionControl` (`execution-control.ts`), `RecoveryAction`
-- **job gates** The check whether the jobs under `needsJobs` of a running workflow have succeeded.
+- **job gates** The check whether the jobs under `needsJobs` of another workflow have succeeded.
   - *Code* `dependenciesPastJobs` (`job-gates.ts`)
 - **run callbacks** The service that answers `begin`, `report` and `prepared` from workflow runs.
   - *Code* `RunCallbacks` (`run-callbacks.ts`)

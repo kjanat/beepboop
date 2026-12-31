@@ -9,7 +9,7 @@ import { ReleaseSets } from '@/automation/release-sets.ts';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { Automation } from '@/automation/service.ts';
 import { wakeUp } from '@/automation/wake-up.ts';
-import { runningStates, statesAwaitingTheDispatchedWorkflowRun } from '@/domain/execution-state-groups.ts';
+import { statesAwaitingTheDispatchedWorkflowRun } from '@/domain/execution-state-groups.ts';
 import { recover } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
@@ -78,8 +78,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 	readonly dispatch: (
 		execution: Execution,
 		executions: Execution[],
-		active: Execution[],
-		busy: Set<string>,
+		running: Execution[],
 	) => Effect.Effect<void, DomainError>;
 	readonly redispatch: (
 		execution: Execution,
@@ -241,8 +240,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			const dispatch = Effect.fnUntraced(function*(
 				execution: Execution,
 				all: Execution[],
-				active: Execution[],
-				busy: Set<string>,
+				running: Execution[],
 			) {
 				const clock = yield* Clock.Clock;
 				const workflow = execution.workflow;
@@ -391,21 +389,16 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					return;
 				}
 				if (file === undefined) return yield* moveAliases(execution);
-				if (busy.has(execution.stream)) {
-					const releaseId = execution.releaseSet?.workflowId;
-					// Independent operations within one frozen release may run together, and so may an
-					// operation and the workflow whose jobs it needs. Others own the stream exclusively.
-					const together = (other: Execution) =>
-						releaseId
-							? other.releaseSet?.workflowId === releaseId
-							: workflow.needsJobs?.[other.operation] !== undefined && sameReleaseEvent(other, execution);
-					if (
-						active.some(other =>
-							other.stream === execution.stream && other.id !== execution.id && runningStates.includes(other.state)
-							&& !together(other)
-						)
-					) return;
-				}
+				const releaseId = execution.releaseSet?.workflowId;
+				// Independent operations within one frozen release may run together, and so may an
+				// operation and the workflow whose jobs it needs. Others own the stream exclusively.
+				const together = (other: Execution) =>
+					releaseId
+						? other.releaseSet?.workflowId === releaseId
+						: workflow.needsJobs?.[other.operation] !== undefined && sameReleaseEvent(other, execution);
+				if (
+					running.some(other => other.stream === execution.stream && other.id !== execution.id && !together(other))
+				) return;
 				const reason = yield* commits.moved(execution, token, { allowChangelogCorrection: true });
 				if (reason) {
 					yield* executions.put(inState({ ...execution, reason }, 'failed'));
@@ -422,7 +415,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					}
 					if (planned.success) return;
 				}
-				busy.add(ready.stream);
+				running.push(ready);
 				yield* executions.put(
 					dispatchingSince({ ...ready, attempts: ready.attempts + 1 }, clock.currentTimeMillisUnsafe()),
 				);
@@ -453,8 +446,8 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 			});
 
 			return Dispatcher.of({
-				dispatch: (execution, all, active, busy) =>
-					dispatch(execution, all, active, busy).pipe(
+				dispatch: (execution, all, running) =>
+					dispatch(execution, all, running).pipe(
 						recover(error =>
 							Effect.gen(function*() {
 								const reason = `Beepboop could not continue: ${decodeError(error)}`;
