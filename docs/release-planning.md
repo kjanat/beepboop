@@ -378,13 +378,15 @@ Set `refs.phase` to `version` on the release workflow:
 { "phase": "version", "prefix": "rshellcheck-v", "kind": "signed" }
 ```
 
-`kind` says what sort of Git tag Beepboop makes:
+Git has two sorts of tags. A lightweight tag is only a name that points at a
+commit. An annotated tag is an object of its own with a message, and only that
+object can carry a signature. `kind` picks one of the three combinations:
 
-| `kind`        | Git tag                                                        | Default for  |
-| ------------- | -------------------------------------------------------------- | ------------ |
-| `signed`      | has a message and a signature, and GitHub shows it as verified | version tags |
-| `annotated`   | has a message, but no signature                                |              |
-| `lightweight` | only a name that points at a commit                            | aliases      |
+| `kind`        | Tag         | Signature | Default for  |
+| ------------- | ----------- | --------- | ------------ |
+| `signed`      | annotated   | yes       | version tags |
+| `annotated`   | annotated   | no        |              |
+| `lightweight` | lightweight | no        | aliases      |
 
 The service publishes the version and companion module tags together.
 Distribution releases require signing and immutable Releases. The

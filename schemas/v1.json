@@ -1183,7 +1183,7 @@
 				"annotated",
 				"signed"
 			],
-			"description": "Sort of Git tag: signed, annotated (a message, no signature) or lightweight (only a name). Default: signed version tags, lightweight aliases."
+			"description": "lightweight: only a name. annotated: a tag object with a message. signed: annotated, with a signature. Default: signed version tags, lightweight aliases."
 		},
 		"versionField": {
 			"anyOf": [

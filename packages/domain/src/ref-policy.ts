@@ -12,7 +12,7 @@ const kind = Schema.optional(
 	Schema.Literals(['lightweight', 'annotated', 'signed']).annotate({
 		identifier: 'tagKind',
 		description:
-			'Sort of Git tag: signed, annotated (a message, no signature) or lightweight (only a name). Default: signed version tags, lightweight aliases.',
+			'lightweight: only a name. annotated: a tag object with a message. signed: annotated, with a signature. Default: signed version tags, lightweight aliases.',
 	}),
 );
 export type TagKind = NonNullable<Decoded<typeof kind>>;

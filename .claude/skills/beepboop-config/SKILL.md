@@ -252,11 +252,11 @@ Workflow binding fields:
 - `refs` creates tags. In the example, a release of 1.2.3 creates the signed
   tag `v1.2.3` and moves the lightweight tags `v1` and `v1.2` to it. `phase` is
   `version` or `aliases`, `prefix` defaults to `v`, and `aliases` takes `major`
-  and `minor`. `kind` is the sort of Git tag: `signed`, `annotated` (a
-  message, no signature) or `lightweight` (only a name). Version tags default to
-  `signed`, aliases to `lightweight`. Beepboop signs the tags itself, and the
-  ref step fails unless GitHub reports signed tags as verified. A `refs` binding
-  must be `release` or depend on `release` through `needs`.
+  and `minor`. `kind` is `lightweight` (only a name), `annotated` (a tag
+  object with a message) or `signed` (annotated, with a signature). Version tags
+  default to `signed`, aliases to `lightweight`. Beepboop signs the tags itself,
+  and the ref step fails unless GitHub reports signed tags as verified. A `refs`
+  binding must be `release` or depend on `release` through `needs`.
 - `schedule` is a five-field UTC cron.
 - `platform`, `outputs` and `artifactInputs` describe platform builds. See
   `docs/release-planning.md`.
