@@ -1011,12 +1011,13 @@ function integrate(
 			|| event === 'push' && push.tags !== undefined && push.branches === undefined
 		);
 		if (!releases) fail('its triggers also start it for other work; move the release jobs to their own workflow first');
-		for (const context of changedByDispatch(original)) {
+		const replaced = events.some(event => event !== 'workflow_dispatch');
+		for (const context of replaced ? changedByDispatch(original) : []) {
 			fail(`it reads ${context}, which changes when Beepboop starts the workflow`);
 		}
 		const trigger = object(root.on);
 		dispatchedByBeepboop(document, { workflow_dispatch: trigger.workflow_dispatch }, fail);
-		if (events.some(event => event !== 'workflow_dispatch')) {
+		if (replaced) {
 			notes.push(
 				`${choice.file}: replaces ${events.join(', ')} triggers with Beepboop dispatches. Its jobs do not change.`,
 			);

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { runAction } from '@root/test/support/actions.ts';
+import { runAction, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
@@ -11,7 +11,7 @@ import { Schema } from 'effect';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { runFailedNote } from '@/release/domain/execution/execution.ts';
+import { inState, runFailedNote } from '@/release/domain/execution/execution.ts';
 
 let world: World;
 eachWorld(created => {
@@ -173,6 +173,36 @@ test('a retried workflow of an older Beepboop gets a token to publish its GitHub
 	expect(await grant({}, { attempt: 1 })).toBe(403);
 });
 
+test('a retried workflow of an older Beepboop still moves the aliases it asks for', async () => {
+	const failedRun = await failedTagRun({
+		npm: { file: 'npm.yml', ref: 'refs/tags/v*', needs: ['release'], refs: { phase: 'aliases', aliases: ['major'] } },
+	});
+	const { identity, ready, recover, release, repository, run, store } = failedRun;
+	const tagObject = 'b'.repeat(40);
+	world.github.recordTag(repository, tag, tagObject, ready.sha, true);
+	await store({
+		...inState(release, 'succeeded'),
+		workflow: { ...defined(release.workflow), refs: { phase: 'version', prefix: 'v', aliases: [] } },
+		confirmedTagOid: tagObject,
+		refPlan: {
+			repository: repository.name,
+			executionId: release.id,
+			version: '1.2.0',
+			changes: [{ name: tag, commit: ready.sha, expected: null, annotated: true, signed: true }],
+		},
+	});
+	const again = { ...identity, event: 'push', attempt: 2 };
+	const promote = async () =>
+		bearer(world, await world.runToken(again))('/api/workflow/promote-refs', { kind: 'aliases' });
+	expect((await promote()).status).toBe(403);
+	await storedByOlderBeepboop(failedRun);
+	expect((await recover()).status).toBe(200);
+	Object.assign(run, { event: 'push', status: 'in_progress', conclusion: null });
+	await runAction(world, 'begin', again, { STREAM: 'main', OPERATION: 'npm' });
+	expect(await promote()).toMatchObject({ status: 200, body: { changes: [{ name: 'v1', commit: ready.sha }] } });
+	expect(repository.refs.get('tags/v1')).toBe(ready.sha);
+});
+
 test('a run that Beepboop started has to pass its execution ID', async () => {
 	const { identity, run } = await failedTagRun();
 	Object.assign(run, { status: 'in_progress', conclusion: null, attempt: 2 });
@@ -288,6 +318,64 @@ test('a workflow that waits for jobs still starts when their run failed on anoth
 	await world.workflowRun(repository, docs, 'success', 'workflow_dispatch');
 	await world.wait(30_000);
 	expect(runsOf('publish.yml')).toHaveLength(1);
+});
+
+const publishesOnTag = { file: 'publish.yml', ref: 'refs/tags/v*', publications: ['github-release:octo/widget'] };
+
+/** Asks for the token to publish the GitHub release from the publish.yml run of an operation. */
+async function publicationToken({ executions, repository }: TagRun, operation: string) {
+	const execution = defined((await executions()).find(entry => entry.operation === operation && entry.runId));
+	const run = defined(repository.runs.find(entry => entry.id === execution.runId));
+	run.status = 'in_progress';
+	const api = bearer(world, await world.runToken(runIdentity(repository, run, 'publish.yml')));
+	expect((await api('/api/workflow/begin', { executionId: execution.id })).status).toBe(200);
+	return api('/api/workflow/token', {
+		purpose: 'publish-tagged-release',
+		permissions: { contents: 'write' },
+		executionId: execution.id,
+	});
+}
+
+test('a workflow that waited for jobs publishes the GitHub release after their run failed on another job', async () => {
+	const started = await tagRun(world, {
+		mirror: { ...publishesOnTag, needs: ['npm'], needsJobs: { npm: ['publish'] } },
+	});
+	const { begin, ready, repository, run } = started;
+	world.github.recordTag(repository, tag, 'b'.repeat(40), ready.sha, true);
+	expect((await begin()).status).toBe(200);
+	run.jobs = [{ name: 'publish', status: 'completed', conclusion: 'success' }];
+	expect((await finish(started, 'failure')).state).toBe('failed');
+	await world.wait(30_000);
+	expect((await publicationToken(started, 'mirror')).status).toBe(200);
+});
+
+test('a workflow publishes the GitHub release after one that waited for jobs of the release', async () => {
+	const started = await tagRun(world, {
+		npm: { file: 'npm.yml', needs: ['release'], needsJobs: { release: ['publish'] }, publications: [] },
+		github: { ...publishesOnTag, needs: ['npm'] },
+	});
+	const { execution, ready, release, repository, run, store } = started;
+	world.github.recordTag(repository, tag, 'b'.repeat(40), ready.sha, true);
+	const releaseRun = {
+		...run,
+		id: run.id + 100,
+		path: '.github/workflows/publish.yml',
+		jobs: [{ name: 'publish', status: 'completed', conclusion: 'success' }],
+	};
+	repository.runs.splice(0, Infinity, releaseRun);
+	const releaseIs = (state: 'running' | 'succeeded') =>
+		store({ ...inState({ ...release, attempts: 1 }, state), runId: releaseRun.id, runAttempt: 1 });
+	await releaseIs('running');
+	await store(inState({ ...execution, runId: undefined, attempts: 0 }, 'ready'));
+	await world.wait(60_000);
+	const npm = defined(repository.runs.find(entry => entry.path === '.github/workflows/npm.yml'));
+
+	await releaseIs('succeeded');
+	Object.assign(releaseRun, { status: 'completed', conclusion: 'success' });
+	Object.assign(npm, { status: 'completed', conclusion: 'success' });
+	await world.workflowRun(repository, npm, 'success', 'workflow_dispatch');
+	await world.wait(60_000);
+	expect((await publicationToken(started, 'github')).status).toBe(200);
 });
 
 test('two workflows that wait for the same workflow run one after the other', async () => {

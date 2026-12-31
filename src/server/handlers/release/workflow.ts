@@ -266,6 +266,17 @@ export const workflowEndpoints = {
 	workflowPromoteRefs: workflow(
 		routes.workflowPromoteRefs,
 		(input, { identity, service, env }) => Effect.gen(function*() {
+			if (input.kind === 'aliases') {
+				const [execution, other] = (yield* executionsWithoutId(service, identity)).filter(stored =>
+					stored.workflow?.refs?.phase === 'aliases'
+				);
+				if (!execution || other) {
+					return yield* forbidden(
+						'Only a run of an older Beepboop can ask for its aliases here. Use actions/publish-refs.',
+					);
+				}
+				return yield* service.coordinators.refs(identity.repositoryId, execution.id, identity, []);
+			}
 			if (identity.repository !== 'kjanat/beepboop' || identity.deploymentEnvironment !== 'tag') {
 				return yield* forbidden('Expected the Beepboop Actions publication environment');
 			}

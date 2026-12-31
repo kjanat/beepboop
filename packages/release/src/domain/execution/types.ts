@@ -183,6 +183,8 @@ export interface ExecutionCommonFields {
 	awaited?: Publication[];
 	version?: string;
 	dependencies: ExecutionId[];
+	/** Dependencies whose needed jobs have passed. Their workflows may still run or have failed on another job. */
+	jobsPassed?: ExecutionId[];
 	workflow?: WorkflowBinding & { ref: string };
 	runId?: number;
 	runAttempt?: number;

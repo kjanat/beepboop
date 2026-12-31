@@ -18,7 +18,7 @@ import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { completedReleaseOf } from '@/release/domain/completed-release.ts';
-import { unapprovedRelease } from '@/release/domain/execution/execution.ts';
+import { dependencyReady, unapprovedRelease } from '@/release/domain/execution/execution.ts';
 import type { Execution, Stream } from '@/release/domain/execution/types.ts';
 import { releaseTagTarget, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { runsOnTag } from '@/release/domain/release-ref.ts';
@@ -212,20 +212,21 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						: all.find(other =>
 							other.operation === releaseOperation && other.dependencies.includes(execution.id) && sameRelease(other)
 						);
-					const pending = [...execution.dependencies];
+					const pending = execution.dependencies.map(id => ({ dependent: execution, id }));
 					const visited = new Set<string>();
 					let dependenciesSucceeded = true;
 					while (!releaseExecution && pending.length) {
-						const id = pending.pop();
-						if (id === undefined || visited.has(id)) continue;
+						const edge = pending.pop();
+						if (!edge || visited.has(edge.id)) continue;
+						const { dependent, id } = edge;
 						visited.add(id);
 						const dependency = all.find(other => other.id === id);
-						if (dependency?.state !== 'succeeded' || !sameRelease(dependency)) {
+						if (!dependency || !dependencyReady(dependent, dependency) || !sameRelease(dependency)) {
 							dependenciesSucceeded = false;
 							continue;
 						}
 						if (dependency.operation === releaseOperation) releaseExecution = dependency;
-						else pending.push(...dependency.dependencies);
+						else pending.push(...dependency.dependencies.map(id => ({ dependent: dependency, id })));
 					}
 					if (!releaseExecution && dependenciesSucceeded) {
 						releaseExecution = all.find(other =>

@@ -481,10 +481,15 @@ export function validatePublicationIdentity(
 	});
 }
 
+/** An execution can continue after a dependency that succeeded, or whose needed jobs have passed. */
+export function dependencyReady(execution: Execution, dependency: Execution): boolean {
+	return dependency.state === 'succeeded' || execution.jobsPassed?.includes(dependency.id) === true;
+}
+
 export function dependenciesReady(execution: Execution, candidates: Execution[]): boolean {
 	return execution.dependencies.every(id =>
 		candidates.some(dependency =>
-			dependency.id === id && dependency.state === 'succeeded'
+			dependency.id === id && dependencyReady(execution, dependency)
 			&& sameRelease(execution, dependency)
 		)
 	);
