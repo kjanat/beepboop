@@ -619,7 +619,11 @@ export class RefPublication extends Context.Service<RefPublication, {
 					token,
 				);
 				if (document === null) return policy;
-				const { configuration } = yield* repositoryConfiguration(gateway, yield* fromJson(document));
+				const { configuration } = yield* repositoryConfiguration(
+					gateway,
+					yield* fromJson(document),
+					execution.presetShas,
+				);
 				const stream = configuration.streams[execution.stream];
 				const written = execution.operation === releaseOperation
 					? stream?.release.workflow?.refs

@@ -21,20 +21,36 @@ eachWorld(created => {
 	world = created;
 });
 
-async function release(refs: Record<string, unknown>, signer: 'available' | 'missing', older = false) {
+interface OlderRelease {
+	/** What the preset with the tag settings says once the release runs. */
+	presetNow?: Record<string, unknown>;
+}
+
+async function release(refs: Record<string, unknown>, signer: 'available' | 'missing', older?: OlderRelease) {
 	if (signer === 'missing') Reflect.deleteProperty(world.env, 'SIGNER');
+	const tagSettings = (settings: Record<string, unknown>) => ({
+		streams: { main: { release: { workflow: { file: 'publish.yml', refs: { phase: 'version', ...settings } } } } },
+	});
+	const presets = world.github.create('octo/presets', { 'tags.json': JSON.stringify(tagSettings(refs)) });
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
 		'README.md': '# widget\n',
 		LICENSE: 'MIT License\n',
 		'.github/beepboop.json': JSON.stringify({
+			...(older?.presetNow ? { extends: ['github>octo/presets:tags'] } : {}),
 			managers: ['npm', 'workflow'],
 			streams: {
 				main: {
 					packages: ['pkg:npm/widget'],
 					mustPublish: ['pkg:npm/widget'],
 					prepare: { strategy: 'managed' },
-					release: { workflow: { file: 'publish.yml', publications: [], refs: { phase: 'version', ...refs } } },
+					release: {
+						workflow: {
+							file: 'publish.yml',
+							publications: [],
+							...(older?.presetNow ? {} : { refs: { phase: 'version', ...refs } }),
+						},
+					},
 					workflows: {
 						npm: { file: 'npm.yml', needs: ['release'], publications: ['pkg:npm/widget'] },
 					},
@@ -60,6 +76,13 @@ async function release(refs: Record<string, unknown>, signer: 'available' | 'mis
 	const identity = runIdentity(repository, run, 'publish.yml');
 	const id = defined(run.inputs.beepboop_execution_id);
 	if (older) await storeWithOldDefault(String(repository.id), `execution:${id}`);
+	if (older?.presetNow) {
+		world.github.push(
+			presets,
+			{ 'tags.json': JSON.stringify(tagSettings(older.presetNow)) },
+			'Change the tag settings',
+		);
+	}
 	await begin(world, identity, id, 'main', 'release');
 	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
 	return repository.tagObjects.get(defined(repository.refs.get('tags/v1.1.0')));
@@ -91,8 +114,18 @@ describe('an annotated version tag', () => {
 		{ refs: {}, verified: true },
 		{ refs: { signed: false }, verified: false },
 	])('of a release stored by an older Beepboop follows the written $refs', async ({ refs, verified }) => {
-		expect(await release(refs, 'available', true)).toMatchObject({ verified });
+		expect(await release(refs, 'available', {})).toMatchObject({ verified });
 	});
+
+	test.each([
+		{ refs: {}, presetNow: { signed: false }, verified: true },
+		{ refs: { signed: false }, presetNow: {}, verified: false },
+	])(
+		'of a release stored by an older Beepboop follows its preset $refs, not the later $presetNow',
+		async ({ refs, presetNow, verified }) => {
+			expect(await release(refs, 'available', { presetNow })).toMatchObject({ verified });
+		},
+	);
 
 	test('is refused when it must be signed and there is no signer', async () => {
 		await expect(release({ signed: true }, 'missing')).rejects.toThrow('signing service');

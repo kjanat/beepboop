@@ -106,16 +106,19 @@ export function deprecatedKeyDiagnostics(uses: readonly DeprecatedKeyUse[]): Dia
 	});
 }
 
+/** `revisions` names the commit to read a preset from. Other presets are read as they are now. */
 export function resolveConfiguration(
 	value: unknown,
 	load: PresetLoader,
+	revisions: PresetRevisions = {},
 ): Effect.Effect<ResolvedConfiguration, Invalid> {
-	return resolveWithCachedPresets(value, load, new Map());
+	return resolveWithCachedPresets(value, load, revisions, new Map());
 }
 
 function resolveWithCachedPresets(
 	value: unknown,
 	load: PresetLoader,
+	revisions: PresetRevisions,
 	cache: Map<string, { readonly value: unknown; readonly revision: PresetRevision }>,
 ): Effect.Effect<ResolvedConfiguration, Invalid> {
 	const presetShas: PresetRevisions = {};
@@ -144,11 +147,15 @@ function resolveWithCachedPresets(
 					if (stack.includes(reference)) {
 						return yield* precondition(`Preset cycle: ${[...stack, reference].join(' -> ')}`);
 					}
+					const revision = revisions[reference];
 					const loaded = cache.get(reference) ?? (parsed.kind === 'builtin'
 						? yield* builtinPreset(parsed.preset).pipe(
 							Effect.map(({ value, digest }) => ({ value, revision: contentDigestPresetRevision(digest) })),
 						)
-						: yield* published(presetFile(parsed)).pipe(
+						: yield* published({
+							...presetFile(parsed),
+							...(revision?.kind === 'commit' ? { ref: revision.sha } : {}),
+						}).pipe(
 							Effect.map(({ value, sha }) => ({ value, revision: commitPresetRevision(sha) })),
 						));
 					cache.set(reference, loaded);
@@ -197,7 +204,7 @@ function resolveWithCachedPresets(
 			deprecatedKeys: deprecated,
 			workflowsFromPresets,
 			resolveChange: document =>
-				resolveWithCachedPresets(document, load, cache).pipe(Effect.map(next => next.configuration)),
+				resolveWithCachedPresets(document, load, revisions, cache).pipe(Effect.map(next => next.configuration)),
 		};
 	});
 }
