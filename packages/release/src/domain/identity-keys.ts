@@ -364,8 +364,12 @@ export function sameRelease(dependent: Execution, dependency: Execution): boolea
 }
 
 /** In an older Beepboop, GitHub started tag workflows. Those have a trigger of their own and the commit of the tag. */
+export function startedByGitHub(run: Pick<Execution, 'trigger'>): boolean {
+	return run.trigger.kind === 'legacy' && run.trigger.key.startsWith('observed:');
+}
+
 function startedOnTagOf(run: Execution, release: Execution): boolean {
-	return run.trigger.kind === 'legacy' && run.trigger.key.startsWith('observed:') && run.version !== undefined
+	return startedByGitHub(run) && run.version !== undefined
 		&& release.operation === releaseOperation && release.repositoryId === run.repositoryId
 		&& release.stream === run.stream && release.version === run.version
 		&& releaseTagTarget(release) === run.sourceSha;

@@ -238,6 +238,8 @@ export class RunCallbacks extends Context.Service<RunCallbacks, {
 					const draft = repair ? yield* releases.draft(source) : source.draftRelease;
 					const checkout = runsOnTag(workflow)
 						? identity.sha
+						: source.recoveryTag
+						? yield* commits.releaseTagCommit(source)
 						: workflow.refs?.distribution
 						? (yield* refs.completedRelease(source))?.sourceSha
 						: undefined;

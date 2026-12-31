@@ -390,7 +390,12 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					const record = yield* store.repositories.get(execution.repositoryId);
 					if (publishesFromTag(execution)) {
 						if (!record) return yield* precondition('Repository is no longer enrolled');
-						const target = yield* taggedRecoveryTarget(gateway, execution, record.defaultBranch);
+						const target = yield* taggedRecoveryTarget(
+							gateway,
+							execution,
+							record.defaultBranch,
+							yield* commits.releaseTagCommit(execution),
+						);
 						if (!supportsTaggedRecovery(target.source)) {
 							return yield* precondition(
 								`${workflow.file} on ${target.branch} needs the workflow_dispatch inputs ${executionIdInput}, ${releaseTagInput} and ${titleInput} to publish ${target.tag}`,

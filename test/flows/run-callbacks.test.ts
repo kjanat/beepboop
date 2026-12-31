@@ -104,6 +104,32 @@ test('a run on the release tag registers once, after its release succeeded', asy
 	expect(repository.runs.filter(entry => entry.path === run.path)).toHaveLength(1);
 });
 
+test('a tag workflow that follows its release through another workflow gets a token to publish the GitHub release', async () => {
+	const { begin, execution, executions, identity, ready, release, repository, store } = await tagRun(world, {
+		npm: {
+			file: 'npm.yml',
+			ref: 'refs/tags/v*',
+			needs: ['release'],
+			publications: ['github-release:octo/widget'],
+		},
+		docs: { file: 'docs.yml', needs: ['release'], publications: [] },
+	});
+	world.github.recordTag(repository, 'v1.2.0', 'b'.repeat(40), ready.sha, true);
+	const docs = defined((await executions()).find(({ operation }) => operation === 'docs'));
+	expect(docs.dependencies).toEqual([release.id]);
+	await store(inState(docs, 'succeeded'));
+	await store({ ...execution, dependencies: [docs.id] });
+	expect((await begin()).status).toBe(200);
+	const api = bearer(world, await world.runToken(identity));
+	expect(
+		(await api('/api/workflow/token', {
+			purpose: 'publish-tagged-release',
+			permissions: { contents: 'write' },
+			executionId: execution.id,
+		})).status,
+	).toBe(200);
+});
+
 test('only the registered run on the approved annotated tag gets a token to publish the GitHub release', async () => {
 	const { begin, coordinator, execution, identity, ready, release, repository, run, store } = await tagRun(world, {
 		npm: {

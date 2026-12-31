@@ -26,6 +26,7 @@ export const taggedRecoveryTarget = Effect.fnUntraced(function*(
 	gateway: RepositoryGateway,
 	execution: Execution,
 	branch: string,
+	commit: string,
 ) {
 	const workflow = execution.workflow;
 	const tag = tagOfRun(execution);
@@ -33,7 +34,7 @@ export const taggedRecoveryTarget = Effect.fnUntraced(function*(
 	const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
 	const tagRef = yield* readGitRef(gateway, execution.repository, 'tags', tag, token);
 	const target = tagRef && (yield* gateway.peelTag(execution.repository, tagRef.object, token));
-	if (target?.type !== 'commit' || target.sha !== (execution.runHeadSha ?? execution.sourceSha)) {
+	if (target?.type !== 'commit' || target.sha !== commit) {
 		return yield* precondition(`Tag ${tag} no longer points at the original commit`);
 	}
 	const ref = yield* readGitRef(gateway, execution.repository, 'heads', branch, token);

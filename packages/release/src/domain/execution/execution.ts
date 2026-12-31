@@ -375,16 +375,20 @@ export function reopened(publications: Publication[]): Publication[] {
 		publication.outcome === 'succeeded' ? publication : { ...publication, outcome: 'pending' as const }
 	);
 }
+function followsTag(execution: Execution): boolean {
+	return execution.version !== undefined && execution.operation !== releaseOperation
+		&& (runsOnTag(execution.workflow) || execution.recoveryTag !== undefined);
+}
+
 /** A failed workflow of a tag can publish that tag again from the default branch, with a workflow that has been fixed. */
 export function publishesFromTag(execution: Execution): boolean {
-	return execution.version !== undefined && execution.operation !== releaseOperation
-		&& (runsOnTag(execution.workflow) || execution.recoveryTag !== undefined)
+	return followsTag(execution)
 		&& (execution.publications.length > 0 || (execution.workflow?.publications?.length ?? 0) > 0);
 }
 
 /** Someone can run the jobs of a tag again on GitHub. That continues the stopped execution, unless it was cancelled. */
 export function resumedOnTag(execution: Execution, runAttempt: number): boolean {
-	return publishesFromTag(execution) && stoppedStates.includes(execution.state)
+	return followsTag(execution) && stoppedStates.includes(execution.state)
 		&& !execution.cancelledBy && !execution.releaseCancelledBy && runAttempt > (execution.runAttempt ?? 1);
 }
 

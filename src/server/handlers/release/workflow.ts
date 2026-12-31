@@ -30,11 +30,12 @@ import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
+import { completedReleaseOf } from '@/release/domain/completed-release.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { checkArtifactBudget, stageEdits } from '@/release/domain/freeze-edits.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
-import { releaseTagTarget, sameRelease } from '@/release/domain/identity-keys.ts';
+import { releaseTagTarget } from '@/release/domain/identity-keys.ts';
 
 import {
 	isSubmissionEdit,
@@ -115,12 +116,10 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 		|| workflowRef(identity.repository, execution.workflow.file, identity.ref) !== identity.workflowRef
 	) return yield* forbidden(mismatch);
 	const tag = identity.ref.slice(tagRefPrefix.length);
-	const release = (yield* Effect.forEach(execution.dependencies, read)).find(parent =>
-		parent?.operation === releaseOperation && parent.state === 'succeeded' && parent.version === execution.version
-		&& sameRelease(execution, parent) && releaseTagTarget(parent) === identity.sha
-		&& githubRelease(parent)?.tag === tag
-	);
-	if (!release) return yield* forbidden(mismatch);
+	const release = yield* completedReleaseOf(execution, read);
+	if (!release || releaseTagTarget(release) !== identity.sha || githubRelease(release)?.tag !== tag) {
+		return yield* forbidden(mismatch);
+	}
 	const { gateway } = service;
 	const token = yield* gateway.token(identity.repository, identity.repositoryId, { contents: 'read' });
 	const ref = yield* readGitRef(gateway, identity.repository, 'tags', tag, token);
