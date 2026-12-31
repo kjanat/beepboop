@@ -342,3 +342,23 @@ test('npm can be retried after the release workflow was taken out of the configu
 	expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
 	expect(npm.attempt).toBe(2);
 });
+
+test('a retry names the deleted tag that the changed configuration no longer makes', async () => {
+	const { repository, push, recover, releaseRuns, runsOf, find } = await release(true);
+	const run = defined(runsOf('npm.yml').at(-1));
+	run.status = 'completed';
+	run.conclusion = 'failure';
+	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
+	await world.wait(16_000);
+	const npm = await find('npm');
+	repository.refs.delete('tags/v1.1.0');
+	const document = JSON.parse(configuration(true));
+	document.streams.main.release.workflow.refs.prefix = 'release-';
+	await push({ '.github/beepboop.json': JSON.stringify(document) });
+	const reply = await recover(npm.id, 'retry');
+	expect([reply.status, field(reply.body, 'error')]).toEqual([
+		422,
+		'Tag v1.1.0 is gone and the configuration no longer makes it. Restore its prefix or module in .github/beepboop.json, then retry.',
+	]);
+	expect(releaseRuns()).toHaveLength(1);
+});

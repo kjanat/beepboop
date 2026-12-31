@@ -65,6 +65,7 @@ import {
 	tagConflicts,
 	tagPrefixes,
 	versionTagged,
+	versionTags,
 } from '@/release/domain/refs.ts';
 import type { RefsRequest } from '@/release/domain/refs-request.ts';
 import { Background } from '@/release/services/coordinator/background.ts';
@@ -1024,7 +1025,21 @@ export class RefPublication extends Context.Service<RefPublication, {
 							releases,
 						));
 					if (!unpublished && !(reason === 'retry' && missing)) return undefined;
-					if (!plan.distribution) return { tagMoves: unpublished ? unsigned : [] };
+					if (!plan.distribution) {
+						const parsed = safeDecode(semVer, version);
+						const planned = policy && parsed.success
+							? versionTags(policy, parsed.data, streamModuleTagPrefixes(record.inventory.packages, stream))
+							: undefined;
+						const dropped = plan.changes.find(change =>
+							planned && !planned.includes(change.name) && !refs.some(ref => ref.name === change.name)
+						);
+						if (dropped) {
+							return yield* precondition(
+								`Tag ${dropped.name} is gone and the configuration no longer makes it. Restore its prefix or module in .github/beepboop.json, then retry.`,
+							);
+						}
+						return { tagMoves: unpublished ? unsigned : [] };
+					}
 					const changes = yield* Effect.forEach(plan.changes, change => {
 						const ref = refs.find(ref => ref.name === change.name);
 						if (!ref) return Effect.succeed({ ...change, expected: null });
