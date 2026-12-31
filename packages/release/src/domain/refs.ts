@@ -186,13 +186,15 @@ export function planRefs(
 		const tag = tagFor(policy, normalized);
 		const full = refs.find(ref => ref.name === tag);
 		if (policy.phase === 'version') {
+			const form = tagForm(policy);
 			return versionTags(policy, normalized, modulePrefixes).map(name => {
 				const existing = refs.find(ref => ref.name === name);
 				return {
 					name,
 					expected: existing?.oid ?? null,
 					commit,
-					...tagForm(policy),
+					annotated: form.kind === 'annotated',
+					signed: form.signed,
 					...(existing && (existing.commit !== commit || reclaimed(existing, reclaims)) ? { replaces: true } : {}),
 				};
 			});
@@ -217,8 +219,9 @@ export function planRefs(
 				name,
 				expected: old?.oid ?? null,
 				commit,
-				...form,
-				...(old && (form.annotated || old.oid !== commit) ? { replaces: true } : {}),
+				annotated: form.kind === 'annotated',
+				signed: form.signed,
+				...(old && (form.kind === 'annotated' || old.oid !== commit) ? { replaces: true } : {}),
 			};
 			targets.push({ alias, series, previous: old?.commit, change });
 		}

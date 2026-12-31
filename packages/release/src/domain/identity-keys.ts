@@ -105,8 +105,7 @@ function identifiedBinding(binding: unknown, operations: OperationNames, publica
 function identifiedRefs(refs: unknown): unknown {
 	const policy = safeDecode(refPolicyValue, refs);
 	if (!policy.success) return refs;
-	const { annotated } = tagForm(policy.data);
-	const { phase, prefix, aliases, kind: _kind, signed = false, promotionJob, ...rest } = policy.data;
+	const { phase, prefix, aliases, kind, signed = false, promotionJob, ...rest } = policy.data;
 	return {
 		phase,
 		prefix,
@@ -115,8 +114,9 @@ function identifiedRefs(refs: unknown): unknown {
 			const { signed: _signed, ...rest } = alias;
 			return { ...rest, kind: 'signed' };
 		}),
-		...(!annotated && phase === 'version' ? { annotated: false } : {}),
-		...(annotated && !signed && phase === 'aliases' ? { annotated: true } : {}),
+		...(kind !== undefined && (policy.data.signed !== false || kind !== tagForm({ phase }).kind)
+			? { annotated: kind === 'annotated' }
+			: {}),
 		...(promotionJob === undefined ? {} : { promotionJob }),
 		signed,
 		...rest,

@@ -709,7 +709,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					&& other.sourceSha === execution.sourceSha
 				);
 				const record = yield* store.repositories.get(execution.repositoryId);
-				if (!release || !record?.configuration?.streams[release.stream]) return false;
+				const stream = release && record?.configuration?.streams[release.stream];
+				if (!release || !record || !stream) return false;
+				if (!(yield* refs.tagsToRestore(release, stream.release.workflow?.refs, 'retry'))) return false;
 				const request = yield* createExecution(yield* requireReady(record), {
 					stream: release.stream,
 					operation: releaseOperation,
@@ -718,7 +720,6 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					version: release.version,
 				});
 				if (request.id !== release.id) return false;
-				if (!(yield* refs.tagsToRestore(release, request.workflow?.refs, 'retry'))) return false;
 				yield* enqueue(
 					{
 						...request,

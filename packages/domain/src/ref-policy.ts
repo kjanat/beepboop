@@ -178,7 +178,7 @@ function defaultKind(phase: RefPolicy['phase']): 'annotated' | 'lightweight' {
 }
 
 export interface TagForm {
-	readonly annotated: boolean;
+	readonly kind: 'annotated' | 'lightweight';
 	/** Undefined means signed when a signer is available. */
 	readonly signed: boolean | undefined;
 }
@@ -190,10 +190,10 @@ export function tagForm(
 	const kind = alias.kind ?? (alias.signed ? 'annotated' : undefined)
 		?? policy.kind ?? (policy.signed ? 'annotated' : defaultKind(policy.phase));
 	return kind === 'annotated'
-		? { annotated: true, signed: alias.signed ?? policy.signed }
-		: { annotated: false, signed: false };
+		? { kind, signed: alias.signed ?? policy.signed }
+		: { kind, signed: false };
 }
 
 export function createsLightweightVersionTags(policy: RefPolicy | undefined): boolean {
-	return policy?.phase === 'version' && !tagForm(policy).annotated;
+	return policy?.phase === 'version' && tagForm(policy).kind === 'lightweight';
 }

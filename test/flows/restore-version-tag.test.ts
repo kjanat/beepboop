@@ -216,3 +216,15 @@ test('aliases that failed run again after their version tag is made again, also 
 	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
 	expect(repository.refs.get('tags/v1')).toBe(sha);
 });
+
+test('npm can be retried after the release workflow was taken out of the configuration', async () => {
+	const { repository, push, recover, npmRelease } = await refusedRelease();
+	const document = JSON.parse(configuration(undefined));
+	document.streams.main.release.workflow.mode = 'observe';
+	await push({ '.github/beepboop.json': JSON.stringify(document) });
+	repository.tagObjects.set('d'.repeat(40), { name: 'v1.1.0', commit: npmRelease.sourceSha, verified: true });
+	repository.refs.set('tags/v1.1.0', 'd'.repeat(40));
+	const reply = await recover(npmRelease.id, 'retry');
+	expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
+	expect(repository.runs.find(entry => entry.id === 9001)?.attempt).toBe(2);
+});

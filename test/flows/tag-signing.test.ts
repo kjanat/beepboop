@@ -6,14 +6,16 @@ import { prepareRelease } from '@root/test/support/releases.ts';
 import { dispatchedPublishWorkflow, npmManifest, passChecks } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Result } from 'effect';
-import { readableConfiguration } from '@/domain/configuration/names.ts';
+import { Effect, Result } from 'effect';
+import { deprecatedKeyMessage, deprecatedKeys, readableConfiguration } from '@/domain/configuration/names.ts';
 import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
 import { refPolicy } from '@/domain/ref-policy.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import { storedBinding } from '@/persistence/codecs/configuration.ts';
+import type { ReleasePlan } from '@/release/domain/execution/types.ts';
+import { planIdentity } from '@/release/domain/identity-keys.ts';
 
 let world: World;
 eachWorld(created => {
@@ -129,6 +131,14 @@ describe('the written policy', () => {
 		expect(aliases).toEqual([{ series: 'major', kind: 'annotated', signed: true }]);
 	});
 
+	test('the old alias kind "signed" gives a notice that says what to write', () => {
+		const refs = { phase: 'aliases', aliases: ['minor', { series: 'major', kind: 'signed' }] };
+		const document = { streams: { main: { workflows: { move: { file: 'move.yml', refs } } } } };
+		expect(deprecatedKeys(document).map(key => deprecatedKeyMessage('beepboop.json', key))).toEqual([
+			'beepboop.json: streams.main.workflows.move.refs.aliases[1].kind "signed" is deprecated. Use kind "annotated" with signed true.',
+		]);
+	});
+
 	test.each([
 		{ phase: 'version', kind: 'lightweight', signed: true },
 		{ phase: 'version', annotated: false, signed: true },
@@ -136,4 +146,63 @@ describe('the written policy', () => {
 	])('%j is refused, because a lightweight tag has nothing to sign', written => {
 		expect(safeDecode(refPolicy, written).success).toBe(false);
 	});
+});
+
+test.each<{ refs: Record<string, unknown>; identity: string }>([
+	{ refs: { phase: 'version' }, identity: 'fd60577b9306badbb31f05be99ee05fd2c48bcf24bbaeeb554e5d7510cbe1176' },
+	{
+		refs: { phase: 'version', signed: true },
+		identity: '3f60277fc26b1cd0cd47331b362296c5ffd47d41423e29833fa5272763db9c2c',
+	},
+	{
+		refs: { phase: 'version', annotated: true },
+		identity: '1c204682e5a880791a44cbe7390d17e97e139f90c92480b2620a2a83a13307ce',
+	},
+	{
+		refs: { phase: 'version', annotated: true, signed: true },
+		identity: '9fc426fd355aa82532a8003de30274e98877bfe1c8dbc167ec02a4b335796048',
+	},
+	{
+		refs: { phase: 'version', annotated: false },
+		identity: 'aedb78daf5ea34f1a7bd05c568131d5ae5f91c2c8213f76ed96197ef459eac76',
+	},
+	{
+		refs: { phase: 'aliases', aliases: ['major'], signed: true },
+		identity: '3e5d4ce68e1c4ebdd67267da99be7cd8e175d1924e297acc5a0c0205833f01e5',
+	},
+	{
+		refs: { phase: 'aliases', aliases: ['major'], annotated: true },
+		identity: '8d31ba8c85df782bd6dbdaed96da2813fe4a9d49c026f8907f06cd6ffeba2e22',
+	},
+	{
+		refs: { phase: 'aliases', aliases: ['major'], annotated: true, signed: true },
+		identity: '3a7194e06a236c5aa0ff1e09aca55e0ed93c9a8f277498ccfe73568da77afcc8',
+	},
+	{
+		refs: { phase: 'aliases', aliases: ['major'], annotated: false },
+		identity: '600c38336bb7c1b87599e61d04ead8aad4572a979276829422aa1bcc2af18e7d',
+	},
+	{
+		refs: { phase: 'aliases', aliases: [{ series: 'major', kind: 'signed' }] },
+		identity: 'f273f7e20e5a96c469739ebce19a47176e8cf5c8e6d03775bceb80a822223b60',
+	},
+])('the plan identity of $refs is the one from before tag kinds', async ({ refs, identity }) => {
+	const release = { workflow: { file: 'release.yml', ...(refs.phase === 'version' ? { refs } : {}) } };
+	const workflows = refs.phase === 'version'
+		? {}
+		: { workflows: { move: { file: 'move.yml', needs: ['release'], refs } } };
+	const configuration = Result.getOrThrow(
+		parseRepositoryConfiguration(readableConfiguration({ streams: { main: { release, ...workflows } } })),
+	);
+	const plan: ReleasePlan = {
+		_tag: 'Release',
+		version: '1.1.0',
+		sourceSha: 'a'.repeat(40),
+		edits: [],
+		packages: [],
+		diagnostics: [],
+		requiresPreparation: false,
+	};
+	// Captured by running the same plan on master before tag kinds.
+	expect(await Effect.runPromise(planIdentity(plan, { configuration, presetShas: {} }))).toBe(identity);
 });

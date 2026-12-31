@@ -371,6 +371,15 @@ function bindingDeprecations(value: unknown, path: string, replacementPath: stri
 			`${path}.refs`,
 			`${replacementPath}.refs`,
 		),
+		...(isRecord(value.refs) && Array.isArray(value.refs.aliases) ? value.refs.aliases : []).flatMap((alias, index) =>
+			isRecord(alias) && alias.kind === 'signed'
+				? [{
+					kind: 'renamed' as const,
+					key: `${path}.refs.aliases[${index}].kind "signed"`,
+					replacement: 'kind "annotated" with signed true',
+				}]
+				: []
+		),
 	];
 }
 
