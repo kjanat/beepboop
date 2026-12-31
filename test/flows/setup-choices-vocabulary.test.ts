@@ -110,6 +110,22 @@ test('setup choices with the earlier names decode as deprecated aliases and warn
 	]);
 });
 
+test('workflows that an older setup watched become operations that Beepboop starts after the release', () => {
+	const [stream] = readable.streams;
+	const watched = { name: 'npm', file: 'npm.yml', ref: 'refs/tags/v*', publications: ['pkg:npm/widget'] };
+	const decoded = decodeSync(setupChoicesInputCodec, {
+		streams: [{ ...stream, observe: [watched, { name: 'site', file: 'site.yml', needs: ['npm'] }] }],
+	});
+	expect(decoded.choices.streams[0]?.operations).toMatchObject([
+		{ ...watched, needs: ['release'], commands: '', publicationSteps: {} },
+		{ name: 'site', file: 'site.yml', needs: ['npm'], publications: [] },
+		{ name: operation.name },
+	]);
+	expect(deprecatedSetupChoiceWarnings('--choices choices.json', decoded.deprecatedKeys)).toEqual([
+		'--choices choices.json: streams[0].observe is deprecated. Use streams[0].operations.',
+	]);
+});
+
 test('a readable setup choice wins over its earlier name, and a missing scope is refused', () => {
 	const [stream] = readable.streams;
 	if (!stream) throw new Error('stream expected');

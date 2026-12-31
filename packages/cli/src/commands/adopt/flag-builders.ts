@@ -61,6 +61,7 @@ export const describedSetupFlags = {
 	'publication-needs': flag.string().alias('n').describe(`${publicationNeedsSentence}, as JSON`).group('Configuration')
 		.advanced(),
 	needs: flag.string().deprecated('Use --publication-needs').group('Legacy').advanced(),
+	observe: flag.string().alias('O').deprecated('Use --operations').group('Legacy').advanced(),
 	operations: flag.string().alias('E').describe('Extra operations as JSON').group('Configuration').advanced(),
 	'prepare-file': flag.string().alias('f').describe('Preparation workflow file').group('Preparation').advanced(),
 	'prepare-job': flag.string().alias('k').describe('Job in the preparation workflow').group('Preparation').advanced(),

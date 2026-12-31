@@ -168,7 +168,6 @@ const cases: {
 		value: [id],
 	},
 	{ flags: ['first-publication'], args: ['-b', '[]'], read: c => main(c).bootstrap, value: [] },
-	{ flags: ['operations'], args: ['--operations', '[]'], read: c => main(c).operations, value: [] },
 	{
 		flags: ['publication-needs'],
 		args: ['--publication-needs', '{}'],
@@ -303,6 +302,20 @@ const legacyCases: typeof cases = [
 		value: 'replace-with-dispatch',
 	},
 	{ flags: ['needs'], args: ['--needs', '{}'], read: c => main(c).publicationNeeds, value: {} },
+	{
+		flags: ['observe'],
+		args: [
+			'--operations',
+			'[{"name":"docs","file":"docs.yml","commands":"","publicationSteps":{},"needs":["npm"]}]',
+			'--observe',
+			'[{"name":"npm","file":"npm.yml","ref":"refs/tags/v*"}]',
+		],
+		read: c => main(c).operations?.map(({ name, file, ref, needs }) => ({ name, file, ref, needs })),
+		value: [
+			{ name: 'npm', file: 'npm.yml', ref: 'refs/tags/v*', needs: ['release'] },
+			{ name: 'docs', file: 'docs.yml', ref: undefined, needs: ['npm'] },
+		],
+	},
 ];
 
 test('each earlier flag name still sets its field and warns about its current name', async () => {
@@ -317,6 +330,7 @@ test('each earlier flag name still sets its field and warns about its current na
 		'release-triggers': 'release-existing-triggers',
 		'promote-triggers': 'release-existing-triggers',
 		needs: 'publication-needs',
+		observe: 'operations',
 	};
 	for (const entry of legacyCases) {
 		const workflow = entry.args.includes('--promote-file') ? [] : release;
