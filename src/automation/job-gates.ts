@@ -9,21 +9,23 @@ import type { Execution } from '@/release/domain/execution/types.ts';
 
 const jobsPassed = Effect.fnUntraced(function*(
 	gateway: RepositoryGateway,
-	running: Execution,
+	needed: Execution,
 	required: readonly string[],
 	token: string,
 ) {
-	if (running.state !== 'running' || running.runId === undefined || running.releaseCancelledBy) return false;
-	const run = yield* readWorkflowRunById(gateway, running.repository, running.runId, token);
-	if (run.repository.id !== running.repositoryId || run.path !== workflowPath(running.workflow?.file)) return false;
-	const source = yield* gateway.file(running.repository, run.path, run.head_sha, token);
+	if (!['running', 'failed'].includes(needed.state) || needed.runId === undefined || needed.releaseCancelledBy) {
+		return false;
+	}
+	const run = yield* readWorkflowRunById(gateway, needed.repository, needed.runId, token);
+	if (run.repository.id !== needed.repositoryId || run.path !== workflowPath(needed.workflow?.file)) return false;
+	const source = yield* gateway.file(needed.repository, run.path, run.head_sha, token);
 	const jobs = source === null ? undefined : workflowJobs(source);
 	if (!jobs || !resolvable(jobs, required)) return false;
-	return gateState(jobs, required, yield* runJobs(gateway, running.repository, run, token)) === 'ready';
+	return gateState(jobs, required, yield* runJobs(gateway, needed.repository, run, token)) === 'ready';
 });
 
 /**
- * The dependencies that still count for an execution. When the jobs that it needs of a running
+ * The dependencies that still count for an execution. When the jobs that it needs of another
  * workflow have succeeded, it depends on what that workflow depended on.
  */
 export const dependenciesPastJobs = Effect.fnUntraced(function*(
@@ -35,10 +37,10 @@ export const dependenciesPastJobs = Effect.fnUntraced(function*(
 	const needsJobs = execution.workflow?.needsJobs ?? {};
 	const dependencies = new Set<Execution['dependencies'][number]>();
 	for (const id of execution.dependencies) {
-		const running = all.find(other => other.id === id);
-		const required = running && needsJobs[running.operation];
-		if (running && required && (yield* jobsPassed(gateway, running, required, token))) {
-			for (const earlier of running.dependencies) dependencies.add(earlier);
+		const needed = all.find(other => other.id === id);
+		const required = needed && needsJobs[needed.operation];
+		if (needed && required && (yield* jobsPassed(gateway, needed, required, token))) {
+			for (const earlier of needed.dependencies) dependencies.add(earlier);
 		} else dependencies.add(id);
 	}
 	return [...dependencies];

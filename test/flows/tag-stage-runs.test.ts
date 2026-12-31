@@ -188,6 +188,49 @@ test('a workflow that waits for jobs of a tag run starts when those jobs pass', 
 	expect(await mirrors()).toMatchObject([{ version: '1.2.0', sourceSha: run.headSha }]);
 });
 
+test('a workflow that waits for jobs still starts when their run failed on another job', async () => {
+	const started = await tagRun(world, {
+		docs: { file: 'docs.yml', needs: ['release'], publications: [] },
+		mirror: { file: 'publish.yml', needs: ['npm', 'docs'], needsJobs: { npm: ['publish'] }, publications: [] },
+	});
+	const { begin, repository, run } = started;
+	const runsOf = (file: string) => repository.runs.filter(entry => entry.path === `.github/workflows/${file}`);
+	expect((await begin()).status).toBe(200);
+	run.jobs = [
+		{ name: 'publish', status: 'completed', conclusion: 'success' },
+		{ name: 'announce', status: 'completed', conclusion: 'failure' },
+	];
+	expect((await finish(started, 'failure')).state).toBe('failed');
+	await world.wait(30_000);
+	const docs = defined(runsOf('docs.yml')[0]);
+	expect(runsOf('publish.yml')).toEqual([]);
+
+	Object.assign(docs, { status: 'completed', conclusion: 'success' });
+	await world.workflowRun(repository, docs, 'success', 'workflow_dispatch');
+	await world.wait(30_000);
+	expect(runsOf('publish.yml')).toHaveLength(1);
+});
+
+test('two workflows that wait for the same workflow run one after the other', async () => {
+	const started = await tagRun(world, {
+		docs: { file: 'docs.yml', needs: ['npm'], publications: [] },
+		mirror: { file: 'publish.yml', needs: ['npm'], publications: [] },
+	});
+	const { begin, repository } = started;
+	const later = () => repository.runs.filter(entry => /\/(?:docs|publish)\.yml$/.test(entry.path));
+	expect((await begin()).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	expect((await finish(started, 'success')).state).toBe('succeeded');
+	await world.wait(30_000);
+	expect(later()).toHaveLength(1);
+
+	const first = defined(later()[0]);
+	Object.assign(first, { status: 'completed', conclusion: 'success' });
+	await world.workflowRun(repository, first, 'success', 'workflow_dispatch');
+	await world.wait(30_000);
+	expect(new Set(later().map(entry => entry.path)).size).toBe(2);
+});
+
 for (const lostResponse of [false, true]) {
 	test(`a tag run that got no runner is retried once after a ${lostResponse ? 'lost' : 'successful'} response`, async () => {
 		if (lostResponse) {

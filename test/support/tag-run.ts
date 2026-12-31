@@ -27,6 +27,7 @@ export async function tagRun(world: World, workflows: Record<string, object> = {
 		'.github/beepboop.json': JSON.stringify(configuration),
 		[`.github/workflows/${file}`]: dispatchedPublishWorkflow('npm', 'main', 'begin', '      - run: npm publish\n')
 			.replace('operation: release', `operation: ${operation}`),
+		'.github/workflows/docs.yml': dispatchedPublishWorkflow('Docs', 'main', 'docs', ''),
 	}, 'Publish to npm from the release tag').sha;
 	repository.refs.set(`tags/v${version}`, sourceSha);
 	const ready = await world.run(

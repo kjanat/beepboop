@@ -48,7 +48,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 				execution: Execution,
 				all: Execution[],
 				active: Execution[],
-				busy: Set<string>,
+				running: Execution[],
 			): Effect.fn.Return<ReconcileStep, DomainError> {
 				// A version can be stopped after a release set was already launched.
 				// Pause the group's work until the workflow is woken after Retry.
@@ -64,7 +64,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 					yield* managed.run(execution);
 					return 'continue';
 				}
-				yield* dispatcher.dispatch(execution, all, active, busy);
+				yield* dispatcher.dispatch(execution, all, running);
 				return 'continue';
 			});
 
@@ -87,7 +87,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 						}
 						if (!onlyExecution) yield* planner.clearReconcileHold;
 						const active = all.filter(e => !settledStates.includes(e.state));
-						const busy = new Set(active.filter(e => runningStates.includes(e.state)).map(e => e.stream));
+						const running = active.filter(e => runningStates.includes(e.state));
 						if (active.some(e => !e.releaseSet?.workflowId) || all.some(execution => unresolved(execution, started))) {
 							yield* planner.requestReconcile(started + reconcileInterval);
 						}
@@ -114,7 +114,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 								yield* executions.isolate(execution.id, work.failure);
 								continue;
 							}
-							const outcome = yield* advance(execution, all, active, busy).pipe(
+							const outcome = yield* advance(execution, all, active, running).pipe(
 								recover(error => executions.isolate(execution.id, error).pipe(Effect.as('continue' as const))),
 							);
 							if (outcome === 'stop') return;
