@@ -655,7 +655,7 @@ export const routes = {
 		idempotent: true,
 		request: Schema.Union([
 			mutableStruct({ executionId: executionIdentifier }),
-			// Older clients ask for a run that GitHub started. The service refuses it with an explanation.
+			// A workflow of an older Beepboop has no execution ID. The service finds the stored execution of its run.
 			mutableStruct({
 				stream: streamNameSchema,
 				operation: Schema.optional(operationName),

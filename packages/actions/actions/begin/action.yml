@@ -60,5 +60,7 @@ runs:
       shell: bash
       env:
         EXECUTION_ID: ${{ inputs.execution-id }}
+        OPERATION: ${{ inputs.operation }}
         SERVICE_ORIGIN: ${{ inputs.service }}
+        STREAM: ${{ inputs.stream }}
       run: bun "${GITHUB_ACTION_PATH}/../runtime/client.ts" begin

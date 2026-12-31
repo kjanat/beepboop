@@ -79,6 +79,37 @@ test.each([
 	expect(plan.blockers).toEqual([blocker]);
 });
 
+test.each([
+	['github.event_name', 'github.event_name'],
+	['github.event.release.tag_name', 'github.event.release'],
+	['github.event.action', 'github.event.action'],
+	["github.event['action']", 'github.event.action'],
+	['github.event.head_commit.message', 'github.event.head_commit'],
+])('setup refuses a publishing workflow that reads %s', async (expression, named) => {
+	const { '.github/workflows/release.yml': workflow = '', ...files }: Record<string, string> = widget(
+		'{ push: { tags: [widget-v*] } }',
+	);
+	const repository = world.github.create('octo/widget', {
+		...files,
+		'.github/workflows/release.yml': `${workflow}      - run: echo "\${{ ${expression} }}"\n`,
+	});
+	const plan = await discoverSetup(bearer(world, await world.cliSession()), repository.name);
+	expect(plan.blockers).toEqual([
+		`release.yml: it reads ${named}, which changes when Beepboop starts the workflow`,
+	]);
+});
+
+test('setup accepts a publishing workflow that reads the repository from its event', async () => {
+	const { '.github/workflows/release.yml': workflow = '', ...files }: Record<string, string> = widget(
+		'{ push: { tags: [widget-v*] } }',
+	);
+	const repository = world.github.create('octo/widget', {
+		...files,
+		'.github/workflows/release.yml': `${workflow}      - run: echo "\${{ github.event.repository.name }}"\n`,
+	});
+	expect((await discoverSetup(bearer(world, await world.cliSession()), repository.name)).blockers).toEqual([]);
+});
+
 test('a tag prefix with a directory is proposed, applied and restored', async () => {
 	const { choices, reopened } = await adopt(plugin('release.yml', 'tools/v*'));
 	expect(choices.streams[0]?.versionSource).toEqual({ kind: 'tags', prefix: 'tools/v' });

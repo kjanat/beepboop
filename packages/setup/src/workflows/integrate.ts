@@ -42,7 +42,7 @@ import { executionIdInput, operationInput, titleInput } from '@/domain/workflow-
 import { workflowPath } from '@/domain/workflow-path.ts';
 import { looseStruct, mutableArray, safeDecode } from '@/kernel/schema/structs.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
-import { re2 } from '@/kernel/text/re2.ts';
+import { findAll, re2 } from '@/kernel/text/re2.ts';
 import { isCratePublishScript, plainCrateNames } from '@/publication/crate-script.ts';
 import { ledgerCommand, usesPublishLedger } from '@/setup/editing/commands.ts';
 import type { SetupWorkflow } from '@/setup/types.ts';
@@ -892,6 +892,17 @@ function migrateRefSteps(
 		|| readsStep([{ ...job, steps: undefined }, steps.filter(other => other !== step)], step.id)
 	);
 }
+/** The parts of an event that are the same when Beepboop dispatches the workflow on the tag. */
+const eventPartsOfADispatch = ['enterprise', 'inputs', 'organization', 'ref', 'repository', 'sender'];
+function changedByDispatch(source: string): string[] {
+	const contexts = new Set<string>();
+	for (const [, name, part = ''] of findAll(source, re2(/github\.event(?:(_name)\b|(?:\.|\[['"])([\w-]+))/g))) {
+		if (name) contexts.add('github.event_name');
+		else if (!eventPartsOfADispatch.includes(part)) contexts.add(`github.event.${part}`);
+	}
+	return [...contexts];
+}
+
 /** Let Beepboop start the workflow. `run-name` ties the run to its execution. */
 function dispatchedByBeepboop(
 	document: Document.Parsed,
@@ -1000,8 +1011,8 @@ function integrate(
 			|| event === 'push' && push.tags !== undefined && push.branches === undefined
 		);
 		if (!releases) fail('its triggers also start it for other work; move the release jobs to their own workflow first');
-		for (const context of ['github.event_name', 'github.event.release']) {
-			if (original.includes(context)) fail(`it reads ${context}, which changes when Beepboop starts the workflow`);
+		for (const context of changedByDispatch(original)) {
+			fail(`it reads ${context}, which changes when Beepboop starts the workflow`);
 		}
 		const trigger = object(root.on);
 		dispatchedByBeepboop(document, { workflow_dispatch: trigger.workflow_dispatch }, fail);

@@ -45,6 +45,7 @@ export interface ExecutionQueryFilter {
 	readonly stream?: string | undefined;
 	readonly operation?: string | undefined;
 	readonly version?: string | undefined;
+	readonly runId?: number | undefined;
 	readonly states?: readonly ExecutionState[] | undefined;
 	readonly limit?: number | undefined;
 }
@@ -208,6 +209,7 @@ export class ExecutionStore {
 				['stream', filter.stream],
 				['operation', filter.operation],
 				['version', filter.version],
+				['runId', filter.runId],
 			] as const
 		) {
 			if (value === undefined) continue;
