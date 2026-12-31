@@ -194,28 +194,42 @@ test('"Run latest workflow" makes a deleted tag again with the edited release wo
 	expect(await publishTag()).toMatchObject({ commit: sha, verified: true });
 });
 
-test('aliases that failed run again after their version tag is made again, also when the repository moved on', async () => {
-	const aliases = { file: 'aliases.yml', needs: ['release'], refs: { phase: 'aliases', aliases: ['major'] } };
-	const { repository, sha, recover, push, publishTag, runsOf, find } = await release(true, { aliases });
-	const failed = defined(runsOf('aliases.yml').at(-1));
-	failed.status = 'completed';
-	failed.conclusion = 'failure';
-	await world.workflowRun(repository, failed, 'failure', 'workflow_dispatch');
-	await world.wait(16_000);
-	await push({ 'README.md': '# widget\n\nMore.\n' });
-	repository.refs.delete('tags/v1.1.0');
-	await recover((await find('aliases')).id, 'retry');
-	await publishTag();
+test.each(['failed at the start', 'failed while it pushed', 'was cancelled'])(
+	'an alias run that %s runs again after its version tag is made again, also when the repository moved on',
+	async ending => {
+		const aliases = { file: 'aliases.yml', needs: ['release'], refs: { phase: 'aliases', aliases: ['major'] } };
+		const { repository, api, sha, recover, push, publishTag, runsOf, find } = await release(true, { aliases });
+		const moveAliases = async () => {
+			const run = defined(runsOf('aliases.yml').at(-1));
+			run.status = 'in_progress';
+			const identity = runIdentity(repository, run, 'aliases.yml');
+			const id = defined(run.inputs.beepboop_execution_id);
+			await begin(world, identity, id, 'main', operationOf('aliases'));
+			await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
+		};
+		const first = defined(runsOf('aliases.yml').at(-1));
+		if (ending === 'failed while it pushed') {
+			world.network.serve('github.com', () => new Response(null, { status: 503 }));
+			await expect(moveAliases()).rejects.toThrow();
+			world.network.serve('github.com', request => world.github.git(request));
+		}
+		if (ending === 'was cancelled') {
+			expect((await api('/api/executions/cancel', { id: (await find('aliases')).id })).status).toBe(200);
+		}
+		first.status = 'completed';
+		first.conclusion = ending === 'was cancelled' ? 'cancelled' : 'failure';
+		await world.workflowRun(repository, first, first.conclusion, 'workflow_dispatch');
+		await world.wait(16_000);
+		await push({ 'README.md': '# widget\n\nMore.\n' });
+		repository.refs.delete('tags/v1.1.0');
+		await recover((await find('aliases')).id, 'retry');
+		await publishTag();
 
-	expect(runsOf('aliases.yml')).toHaveLength(2);
-	const run = defined(runsOf('aliases.yml').at(-1));
-	run.status = 'in_progress';
-	const identity = runIdentity(repository, run, 'aliases.yml');
-	const id = defined(run.inputs.beepboop_execution_id);
-	await begin(world, identity, id, 'main', operationOf('aliases'));
-	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
-	expect(repository.refs.get('tags/v1')).toBe(sha);
-});
+		expect(runsOf('aliases.yml')).toHaveLength(2);
+		await moveAliases();
+		expect(repository.refs.get('tags/v1')).toBe(sha);
+	},
+);
 
 test('npm can be retried after the release workflow was taken out of the configuration', async () => {
 	const { repository, push, recover, npmRelease } = await refusedRelease();

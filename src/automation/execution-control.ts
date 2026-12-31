@@ -260,10 +260,15 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					yield* executions.put(cancelled);
 				}
 			});
+			/** Its version tag gets a new object, so aliases need a new plan. */
+			const freshMember = (stored: Execution, workflow: Execution['workflow']): Execution => ({
+				...readyForFreshRun(stored, workflow),
+				...(stored.workflow?.refs?.phase === 'aliases' ? { refPlan: undefined } : {}),
+			});
 			/** A release that starts over takes its operations along: failed ones run again, and all get its configuration. */
 			const restartedMember = (stored: Execution, member: Execution): Execution => ({
 				...(stored.state === 'failed' && stored.workflow?.mode !== 'observe'
-					? readyForFreshRun(stored, member.workflow)
+					? freshMember(stored, member.workflow)
 					: stored),
 				configuration: member.configuration,
 				configurationSha: member.configurationSha,
@@ -731,6 +736,11 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					undefined,
 					'retry',
 				);
+				// Starting the release over leaves cancelled operations cancelled, except the one that is retried.
+				const retried = yield* executions.get(execution.id);
+				if (retried.state === 'cancelled' && retried.workflow?.mode !== 'observe') {
+					yield* executions.put(freshMember(retried, retried.workflow));
+				}
 				return true;
 			});
 
