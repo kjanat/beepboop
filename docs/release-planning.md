@@ -378,9 +378,16 @@ Set `refs.phase` to `version` on the release workflow:
 { "phase": "version", "prefix": "rshellcheck-v", "kind": "signed" }
 ```
 
-The service publishes the version and companion module tags together. `signed`
-is the default for version tags. Set `kind` to `annotated` or `lightweight` for
-unsigned tags. Distribution releases require signing and immutable Releases. The
+`kind` says what sort of Git tag Beepboop makes:
+
+| `kind`        | Git tag                                                        | Default for  |
+| ------------- | -------------------------------------------------------------- | ------------ |
+| `signed`      | has a message and a signature, and GitHub shows it as verified | version tags |
+| `annotated`   | has a message, but no signature                                |              |
+| `lightweight` | only a name that points at a commit                            | aliases      |
+
+The service publishes the version and companion module tags together.
+Distribution releases require signing and immutable Releases. The
 distribution commit becomes the target for both phases.
 
 For a separate aliases workflow, include the release and any required registry
@@ -433,9 +440,17 @@ selector at the current alias target and any newer stable releases. It refuses
 to move an alias outside its series or roll a series back. Prereleases leave
 aliases untouched.
 
-Use `"aliases": ["major", "minor"]` for lightweight aliases such as `v3` and
-`v3.0`. Set `kind` on the alias policy to change
-the default. Individual entries can override the prefix and kind, for example
-`{ "series": "major", "prefix": "cli/v", "kind": "signed" }`. The supported
-kinds are `lightweight`, `annotated` and `signed`. Each signed alias has its
-own signature over its name and target.
+With these aliases, releasing 3.0.0 moves the lightweight tags `v3` and `v3.0`:
+
+```json
+{ "phase": "aliases", "aliases": ["major", "minor"] }
+```
+
+To sign only `cli/v3`, write that alias out:
+
+```json
+{
+  "phase": "aliases",
+  "aliases": [{ "series": "major", "prefix": "cli/v", "kind": "signed" }, "minor"]
+}
+```

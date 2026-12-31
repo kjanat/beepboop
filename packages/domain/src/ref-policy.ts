@@ -40,7 +40,7 @@ const fields = {
 	prefix: tagPrefixSchema.pipe(Schema.withDecodingDefault(Effect.succeed('v'))),
 	aliases: mutableArray(refAlias).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 	kind: kind.pipe(
-		Schema.annotateEncoded({ description: 'Default: signed version tags, lightweight aliases.' }),
+		Schema.annotateEncoded({ description: 'Sort of Git tag. Default: signed version tags, lightweight aliases.' }),
 	),
 	promotionJob: Schema.optional(textSchema),
 	immutable: Schema.optional(Schema.Boolean),

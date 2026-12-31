@@ -1555,7 +1555,7 @@
 								"annotated",
 								"signed"
 							],
-							"description": "Default: signed version tags, lightweight aliases."
+							"description": "Sort of Git tag. Default: signed version tags, lightweight aliases."
 						},
 						"promotionJob": {
 							"type": "string",
