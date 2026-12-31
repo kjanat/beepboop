@@ -300,7 +300,7 @@ test('a push resumes the other dependent operations when one workflow ref is gon
 			run => [run.operation, run.state],
 		),
 	);
-	expect([states.get('npm'), states.get('build')]).toEqual(['failed', 'running']);
+	expect([states.get('npm'), states.get('build')]).toEqual(['failed', 'ready']);
 	expect(logs.events()).toContainEqual(expect.objectContaining({ event: 'dependent-operation.resume-failed' }));
 });
 
