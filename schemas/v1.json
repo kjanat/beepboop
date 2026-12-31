@@ -1548,22 +1548,30 @@
 								"$ref": "#/$defs/refAlias"
 							}
 						},
-						"annotated": {
-							"type": "boolean"
+						"kind": {
+							"type": "string",
+							"enum": [
+								"lightweight",
+								"annotated",
+								"signed"
+							],
+							"description": "Default: signed version tags, lightweight aliases."
 						},
 						"promotionJob": {
 							"type": "string",
 							"minLength": 1
-						},
-						"signed": {
-							"type": "boolean",
-							"description": "Sign version tags. Default: true."
 						},
 						"immutable": {
 							"type": "boolean"
 						},
 						"distribution": {
 							"not": {}
+						},
+						"signed": {
+							"type": "boolean"
+						},
+						"annotated": {
+							"type": "boolean"
 						}
 					},
 					"required": [
@@ -1580,11 +1588,12 @@
 							"phase",
 							"prefix",
 							"aliases",
-							"annotated",
+							"kind",
 							"promotionJob",
-							"signed",
 							"immutable",
-							"distribution"
+							"distribution",
+							"signed",
+							"annotated"
 						]
 					}
 				},
@@ -1607,20 +1616,14 @@
 								"$ref": "#/$defs/refAlias"
 							}
 						},
-						"annotated": {
-							"type": "boolean",
+						"kind": {
+							"type": "string",
 							"enum": [
-								true
+								"signed"
 							]
 						},
 						"promotionJob": {
 							"not": {}
-						},
-						"signed": {
-							"type": "boolean",
-							"enum": [
-								true
-							]
 						},
 						"immutable": {
 							"type": "boolean",
@@ -1663,11 +1666,22 @@
 									"ancestry"
 								]
 							}
+						},
+						"signed": {
+							"type": "boolean",
+							"enum": [
+								true
+							]
+						},
+						"annotated": {
+							"type": "boolean",
+							"enum": [
+								true
+							]
 						}
 					},
 					"required": [
 						"phase",
-						"signed",
 						"immutable",
 						"distribution"
 					],
@@ -1682,11 +1696,12 @@
 							"phase",
 							"prefix",
 							"aliases",
-							"annotated",
+							"kind",
 							"promotionJob",
-							"signed",
 							"immutable",
-							"distribution"
+							"distribution",
+							"signed",
+							"annotated"
 						]
 					}
 				}

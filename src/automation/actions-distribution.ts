@@ -192,10 +192,10 @@ export const prepareActions = Effect.fn('prepareActions')(function*(
 	const sign = yield* distributionCommitSigner(gateway, repository, token, signer);
 	const oid = yield* sign(root.sha, previous ? [sha, previous] : [sha], `Publish Actions from ${sha}`);
 	const version = nextVersion(latest?.name, level);
-	const versions = yield* planRefs({ phase: 'version', prefix: 'v', signed: true, aliases: [] }, version, oid, tags);
+	const versions = yield* planRefs({ phase: 'version', prefix: 'v', aliases: [] }, version, oid, tags);
 	// The version and its aliases land in the same push, so evaluate series membership with the pending version.
 	const aliases = yield* planRefs(
-		{ phase: 'aliases', prefix: 'v', signed: false, aliases: ['major', 'minor'] },
+		{ phase: 'aliases', prefix: 'v', aliases: ['major', 'minor'] },
 		version,
 		oid,
 		[...tags, { name: `v${version}`, oid, commit: oid }],

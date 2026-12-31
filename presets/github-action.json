@@ -10,8 +10,7 @@
 				"workflow": {
 					"file": "release.yml",
 					"refs": {
-						"phase": "version",
-						"signed": true
+						"phase": "version"
 					}
 				}
 			},

@@ -95,7 +95,7 @@ export async function packedRelease(
 		phase: 'version',
 		prefix: 'v',
 		aliases: [],
-		signed: signing !== undefined,
+		kind: signing ? 'signed' : 'annotated',
 	};
 	if (signing) world.env.SIGNER = signing.signer;
 	if (packageTags) configuration.streams.main.packageTags = ['pkg:npm/widget'];
@@ -114,7 +114,7 @@ export async function packedRelease(
 					workflow: {
 						...configuration.streams.main.release.workflow,
 						publications: [],
-						refs: { phase: 'version', prefix: 'go/v', aliases: [], signed: false },
+						refs: { phase: 'version', prefix: 'go/v', aliases: [], kind: 'annotated' },
 					},
 				},
 			};

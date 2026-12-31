@@ -18,6 +18,7 @@ import { domainError, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
+import { tagKind } from '@/domain/ref-policy.ts';
 import type { RefChange, RefPlan, RefState } from '@/domain/refs.ts';
 import { plannedTagOid, tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
@@ -95,6 +96,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 		tagSnapshot?: string,
 	) => Effect.Effect<RedispatchTags, DomainError>;
 	readonly versionTagged: (execution: Execution) => Effect.Effect<boolean, DomainError>;
+	readonly versionTagLost: (execution: Execution) => Effect.Effect<boolean, DomainError>;
 	readonly tagProblem: (execution: Execution, registries?: boolean) => Effect.Effect<string | undefined, DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -731,7 +733,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						distribution = plan.distribution;
 						target = distribution.commit;
 					} else if (policy.distribution) {
-						if (policy.phase !== 'version' || !policy.signed) {
+						if (policy.phase !== 'version' || tagKind(policy) !== 'signed') {
 							return yield* precondition('Distribution publication requires signed version refs');
 						}
 						const signer = yield* signers.current;
@@ -941,6 +943,31 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const kept = yield* reclaimableTags(execution, pending, registries, tagFor(policy, version.data));
 					const lost = pending.find(tag => !kept.some(entry => entry.name === tag.name));
 					return lost && `${conflictMessage(lost)}, and that release published packages`;
+				}),
+				versionTagLost: Effect.fnUntraced(function*(execution: Execution) {
+					const { gateway, store } = automation;
+					const version = execution.version;
+					const tag = execution.refPlan?.changes[0]?.name;
+					if (!version || !tag || execution.workflow?.refs?.phase !== 'version') return false;
+					const releases = (yield* executions.all).filter(other =>
+						other.stream === execution.stream && other.version === version
+					);
+					if (
+						releases.some(other =>
+							other.publications.some(publication =>
+								publication.outcome === 'succeeded' && !publication.id.startsWith('refs:')
+							)
+						)
+					) return false;
+					const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
+					if (yield* readGitRef(gateway, execution.repository, 'tags', tag, token)) return false;
+					const published = yield* readReleaseByTag(gateway, execution.repository, tag, token);
+					if (published && !published.draft) return false;
+					const record = yield* store.repositories.get(execution.repositoryId);
+					const stream = record?.configuration?.streams[execution.stream];
+					if (!record || !stream) return false;
+					const packages = publishablePackages(record.inventory.packages, stream.packages);
+					return yield* registriesUnpublished(execution, version, packages, releases);
 				}),
 				reclaimable: Effect.fnUntraced(function*(
 					repositoryId: number,

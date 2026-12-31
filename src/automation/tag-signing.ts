@@ -11,7 +11,7 @@ import { TagSigner } from '@/github/signing.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
-const signerMissing = 'Signed tags require the signing service. Set refs.signed to false to publish unsigned tags.';
+const signerMissing = 'Signed tags require the signing service. Set refs.kind to annotated to publish unsigned tags.';
 
 const signingKey = Effect.fnUntraced(function*(signer: Signer) {
 	const identity = yield* signer.identity;

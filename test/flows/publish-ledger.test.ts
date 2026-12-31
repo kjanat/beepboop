@@ -152,7 +152,7 @@ function stream(name: string, packages: string[], layout: Layout, tagged: boolea
 			workflow: {
 				file: `publish-${name}.yml`,
 				publications: tagged ? [...packages, 'github-release:octo/lint'] : packages,
-				...(tagged ? { refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } } : {}),
+				...(tagged ? { refs: { phase: 'version', prefix: 'v', aliases: [], kind: 'annotated' } } : {}),
 			},
 		},
 	};

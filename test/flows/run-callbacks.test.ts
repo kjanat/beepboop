@@ -289,7 +289,7 @@ jobs:
 	const approved = 'b'.repeat(40);
 	await storage.put(`execution:${release.id}`, {
 		...managed,
-		workflow: { ...defined(managed.workflow), refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } },
+		workflow: { ...defined(managed.workflow), refs: { phase: 'version', prefix: 'v', aliases: [], kind: 'annotated' } },
 		confirmedTagOid: approved,
 		refPlan: {
 			executionId: release.id,

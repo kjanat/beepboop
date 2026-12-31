@@ -3,14 +3,16 @@ import { Effect, Exit, Schema } from 'effect';
 import type { Package } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { registry } from '@/domain/package-publication.ts';
+import { refPolicy } from '@/domain/ref-policy.ts';
 import type { RefPolicy } from '@/domain/refs.ts';
 import { semVer } from '@/domain/version.ts';
 import { fileSource, tagSource } from '@/domain/version-tags.ts';
+import { decodeSync } from '@/kernel/schema/structs.ts';
 import { planRefs, streamModuleTagPrefixes, versionTagged } from '@/release/domain/refs.ts';
 import { refsRequest } from '@/release/domain/refs-request.ts';
 
 const commit = 'a'.repeat(40), other = 'b'.repeat(40), oid = 'c'.repeat(40);
-const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], signed: false };
+const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], kind: 'annotated' };
 const goModule: Package = {
 	manager: 'go',
 	name: 'github.com/octo/shellcheck/go',
@@ -58,22 +60,18 @@ test('a version ref plan keeps a module tag that already names the release commi
 	expect(changes[1]).toEqual({ name: 'go/v1.1.0', expected: oid, commit, annotated: true, signed: false });
 });
 
-test.each<{ setting: string; policy: Pick<RefPolicy, 'signed'> & { annotated?: false }; signed: boolean }>([
-	{ setting: 'no signing setting', policy: { signed: undefined }, signed: true },
-	{ setting: 'signing turned on', policy: { signed: true }, signed: true },
-	{ setting: 'signing turned off', policy: { signed: false }, signed: false },
-	{ setting: 'lightweight tags', policy: { signed: undefined, annotated: false }, signed: false },
-])('with $setting, new version and module tags have signed: $signed', async ({ policy: setting, signed }) => {
-	const changes = await Effect.runPromise(planRefs({ ...policy, ...setting }, '1.1.0', commit, [], ['go/v']));
-	expect(changes.map(change => change.signed)).toEqual([signed, signed]);
-});
-
-test('an unsigned version tag that already names the release commit is accepted unless signing is required', async () => {
-	const existing = [{ name: 'rshellcheck-v1.1.0', oid, commit }];
-	const signed = async (setting: boolean | undefined) =>
-		(await Effect.runPromise(planRefs({ ...policy, signed: setting }, '1.1.0', commit, existing)))[0]?.signed;
-	expect(await signed(undefined)).toBe(false);
-	expect(await signed(true)).toBe(true);
+test.each([
+	{ setting: {}, annotated: true, signed: true },
+	{ setting: { kind: 'signed' }, annotated: true, signed: true },
+	{ setting: { kind: 'annotated' }, annotated: true, signed: false },
+	{ setting: { kind: 'lightweight' }, annotated: false, signed: false },
+	{ setting: { signed: true }, annotated: true, signed: true },
+	{ setting: { signed: false }, annotated: true, signed: false },
+	{ setting: { annotated: false }, annotated: false, signed: false },
+])('refs with $setting create version tags with annotated: $annotated, signed: $signed', async expected => {
+	const written = decodeSync(refPolicy, { phase: 'version', ...expected.setting });
+	const [tag] = await Effect.runPromise(planRefs(written, '1.1.0', commit, []));
+	expect(tag).toMatchObject({ annotated: expected.annotated, signed: expected.signed });
 });
 
 test('a version ref plan refuses a module tag on another commit', async () => {

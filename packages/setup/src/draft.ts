@@ -692,7 +692,6 @@ function drafted(
 					binding.refs = {
 						phase: 'version',
 						prefix: selectedReleaseWorkflow?.tagPrefix ?? 'v',
-						signed: true,
 						immutable: true,
 						...(selection.actionRelease.kind === 'distribution'
 							? { distribution: { files: selection.actionRelease.files, ancestry: 'ours' } }

@@ -9,6 +9,7 @@ import { TagSigning } from '@/automation/tag-signing.ts';
 import { gitFileModes } from '@/domain/git-file-modes.ts';
 import { forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { matchesRef, tagRefPrefix } from '@/domain/ref-pattern.ts';
+import { createsLightweightVersionTags } from '@/domain/ref-policy.ts';
 import { plannedTagOid } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
@@ -204,7 +205,7 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 		!versionPlan || versionPlan.repository !== repository || versionPlan.executionId !== release.id
 		|| versionPlan.version !== release.version || !primary || primary.commit !== sha
 		|| versionPolicy?.phase !== 'version' || versionPolicy.prefix + release.version !== tag
-		|| primary.annotated !== (versionPolicy.annotated !== false)
+		|| primary.annotated === createsLightweightVersionTags(versionPolicy)
 		|| Boolean(versionPlan.distribution) !== Boolean(versionPolicy.distribution)
 	) {
 		return yield* precondition('Missing approved version tag object');
@@ -219,7 +220,7 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 		if (problem) return yield* precondition(problem);
 	}
 	if (primary.annotated) {
-		yield* gateway.verifyTag(repository, repositoryId, oid, tag, sha, primary.signed || versionPolicy.signed === true);
+		yield* gateway.verifyTag(repository, repositoryId, oid, tag, sha, primary.signed);
 	}
 	const key = `aliases:${release.id}:${operation}`;
 	let frozen = yield* storage.get(Keys.promotion, key);

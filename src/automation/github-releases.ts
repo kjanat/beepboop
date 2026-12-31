@@ -8,6 +8,7 @@ import { stoppedStates } from '@/domain/execution-state-groups.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
+import { createsLightweightVersionTags, tagKind } from '@/domain/ref-policy.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { releaseNotes } from '@/github/release-notes.ts';
 import {
@@ -188,7 +189,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					if (!approved || approved.name !== tag || approved.commit !== commit || approved.oid !== versionTag.oid) {
 						return input;
 					}
-				} else if (policy?.annotated !== false && versionTag.oid === commit) return input;
+				} else if (!createsLightweightVersionTags(policy) && versionTag.oid === commit) return input;
 				const read = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
 				const release = yield* readReleaseByTag(gateway, execution.repository, tag, read);
 				if (!release || release.tag_name !== tag || release.draft !== false || release.prerelease !== prerelease) {
@@ -302,7 +303,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 					) {
 						return yield* precondition('Release tag changed before GitHub publication');
 					}
-					if (object.type !== 'tag' && workflow.refs?.annotated !== false) {
+					if (object.type !== 'tag' && !createsLightweightVersionTags(workflow.refs)) {
 						return yield* precondition('Release tag must be annotated');
 					}
 					if (workflow.refs?.phase === 'version' && object.type === 'tag') {
@@ -312,7 +313,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 							object.sha,
 							tag,
 							commit,
-							workflow.refs.signed === true,
+							tagKind(workflow.refs) === 'signed',
 						);
 					}
 					const pinned = yield* gateway.peelTag(execution.repository, object, read);

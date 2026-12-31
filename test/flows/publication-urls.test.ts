@@ -32,7 +32,7 @@ const crateUrl = 'https://crates.io/crates/git-remote-refs/0.1.1';
 const release = 'github-release:kjanat/git-remote-refs';
 const go = 'pkg:golang/github.com/kjanat/git-remote-refs/go';
 const goUrl = 'https://pkg.go.dev/github.com/kjanat/git-remote-refs/go@v0.1.1';
-const policy = { phase: 'version', prefix: 'v', aliases: [], signed: true } as const;
+const policy = { phase: 'version', prefix: 'v', aliases: [] } as const;
 const runWithoutConfiguredStreamPackages: Target = (() => {
 	const configuration = structuredClone(run.configuration);
 	for (const stream of Object.values(configuration.streams)) delete stream.packages;

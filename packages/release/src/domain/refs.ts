@@ -6,6 +6,7 @@ import { matchesPackage, packageId } from '@/domain/package-identity.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 import type { AliasMetadata } from '@/domain/ref-policy.ts';
+import { tagKind } from '@/domain/ref-policy.ts';
 import type { ModuleTag, RefChange, RefPolicy, RefState } from '@/domain/refs.ts';
 import { aliasSeries, compareVersions, isPrerelease } from '@/domain/semver.ts';
 import type { SemVer } from '@/domain/version.ts';
@@ -184,6 +185,7 @@ export function planRefs(
 		if (conflict) return yield* precondition(conflictMessage(conflict));
 		const tag = tagFor(policy, normalized);
 		const full = refs.find(ref => ref.name === tag);
+		const kind = tagKind(policy);
 		if (policy.phase === 'version') {
 			return versionTags(policy, normalized, modulePrefixes).map(name => {
 				const existing = refs.find(ref => ref.name === name);
@@ -191,8 +193,8 @@ export function planRefs(
 					name,
 					expected: existing?.oid ?? null,
 					commit,
-					annotated: policy.annotated !== false,
-					signed: policy.signed ?? (policy.annotated !== false && existing?.commit !== commit),
+					annotated: kind !== 'lightweight',
+					signed: kind === 'signed',
 					...(existing && existing.commit !== commit ? { replaces: true } : {}),
 				};
 			});
@@ -212,14 +214,14 @@ export function planRefs(
 			}
 			if (targets.some(target => target.change.name === name)) return yield* precondition(`Duplicate alias ${name}`);
 			const old = refs.find(ref => ref.name === name);
-			const kind = alias.kind ?? (policy.signed ? 'signed' : policy.annotated ? 'annotated' : 'lightweight');
-			const annotated = kind !== 'lightweight';
+			const aliasKind = alias.kind ?? kind;
+			const annotated = aliasKind !== 'lightweight';
 			const change = {
 				name,
 				expected: old?.oid ?? null,
 				commit,
 				annotated,
-				signed: kind === 'signed',
+				signed: aliasKind === 'signed',
 				...(old && (annotated || old.oid !== commit) ? { replaces: true } : {}),
 			};
 			targets.push({ alias, series, previous: old?.commit, change });

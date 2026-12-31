@@ -9,6 +9,7 @@ import {
 	streamValueFields,
 } from '@/domain/configuration/schema.ts';
 import { stringsSchema as strings, textSchema } from '@/domain/parsing/schema-result.ts';
+import { refPolicy } from '@/domain/ref-policy.ts';
 import { storedReleaseStarts } from '@/domain/release-start.ts';
 import {
 	defaultPublishWhen,
@@ -26,7 +27,11 @@ import { streamNameSchema } from '@/domain/stream-name.ts';
 import { workflowSetup } from '@/domain/workflow-setup.ts';
 import { encodeSync, mapped, mutableRecord, mutableStruct } from '@/kernel/schema/structs.ts';
 
-export const storedBinding = mutableStruct({ ...bindingValue.fields, setup: Schema.optional(workflowSetup) });
+export const storedBinding = mutableStruct({
+	...bindingValue.fields,
+	refs: Schema.optional(refPolicy),
+	setup: Schema.optional(workflowSetup),
+});
 const storedDistTags = mutableStruct({ stable: textSchema, prerelease: textSchema });
 const storedStreamInput = mutableStruct({
 	...Struct.omit(streamValueFields, ['versionScope', 'prepare', 'release', 'workflows', 'mustPublish', 'distTags']),

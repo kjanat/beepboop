@@ -4,6 +4,7 @@ import {
 	previousReleaseStageName,
 	renamedObservedReleaseWorkflow,
 } from '@/domain/configuration/legacy-names.ts';
+import { legacyTagKind } from '@/domain/ref-policy.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import {
 	existingTriggersOfLegacyTriggers,
@@ -73,10 +74,23 @@ function renamed(value: Record<string, unknown>, renames: readonly Rename[], win
 	);
 }
 
+const legacyTagKeys = ['signed', 'annotated'];
+
+function refsWithTagKind(value: unknown): unknown {
+	if (!isRecord(value) || !legacyTagKeys.some(key => Object.hasOwn(value, key))) return value;
+	const { signed, annotated, ...refs } = value;
+	if (signed === true && annotated === false) return value;
+	const kind = refs.kind ?? legacyTagKind({ phase: refs.phase, signed, annotated });
+	return kind === undefined ? refs : { ...refs, kind };
+}
+
 function binding(value: unknown, names: Names): unknown {
-	return isRecord(value) && isRecord(value.setup)
-		? { ...value, setup: renamed(value.setup, names.setup, names.winner) }
-		: value;
+	if (!isRecord(value)) return value;
+	return {
+		...value,
+		...(isRecord(value.setup) ? { setup: renamed(value.setup, names.setup, names.winner) } : {}),
+		...('refs' in value && names.winner === 'to' ? { refs: refsWithTagKind(value.refs) } : {}),
+	};
 }
 
 const removedPrepareKeys = ['version'];
@@ -353,9 +367,16 @@ function removedKeysAt(value: unknown, removed: readonly string[], path: string)
 }
 
 function bindingDeprecations(value: unknown, path: string, replacementPath: string = path): DeprecatedKey[] {
-	return isRecord(value)
-		? renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`, `${replacementPath}.setup`)
-		: [];
+	if (!isRecord(value)) return [];
+	return [
+		...renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`, `${replacementPath}.setup`),
+		...renamedKeysAt(
+			value.refs,
+			legacyTagKeys.map(from => ({ from, to: 'kind', values: unchanged })),
+			`${path}.refs`,
+			`${replacementPath}.refs`,
+		),
+	];
 }
 
 function roleDeprecations(

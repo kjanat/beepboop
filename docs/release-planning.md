@@ -374,9 +374,7 @@ itself translate arbitrary existing workflow inputs or preparation outputs.
 
 Set `refs.phase` to `version` on the release workflow. The service publishes
 the version and companion module tags together. Beepboop signs
-the version tags it creates. Set `signed: false` for unsigned annotated tags or
-`annotated: false` for lightweight tags. With `signed: true`, a version tag that
-already exists must be signed too. Distribution releases require signing and immutable
+them. Set `kind` to `annotated` or `lightweight` for unsigned tags. Distribution releases require signing and immutable
 Releases. The distribution commit becomes the target for both phases.
 
 For a separate aliases workflow, include the release and any required registry
@@ -430,7 +428,7 @@ to move an alias outside its series or roll a series back. Prereleases leave
 aliases untouched.
 
 Use `"aliases": ["major", "minor"]` for lightweight aliases such as `v3` and
-`v3.0`. Set `signed: true` or `annotated: true` on the alias policy to change
+`v3.0`. Set `kind` on the alias policy to change
 the default. Individual entries can override the prefix and kind, for example
 `{ "series": "major", "prefix": "cli/v", "kind": "signed" }`. The supported
 kinds are `lightweight`, `annotated` and `signed`. Each signed alias has its

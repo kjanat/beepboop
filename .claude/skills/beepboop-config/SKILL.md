@@ -180,7 +180,7 @@ trusted publishing on crates.io for the workflow file.
           "file": "publish-crates.yml",
           "ref": "master",
           "publications": ["pkg:cargo/example"],
-          "refs": { "phase": "version", "prefix": "v", "signed": true }
+          "refs": { "phase": "version", "prefix": "v" }
         }
       }
     }
@@ -237,9 +237,10 @@ Workflow binding fields:
 - `each: "package"` dispatches one run per required package. Such a binding
   cannot declare `outputs`, `artifactInputs` or `refs`.
 - `refs` creates tags. `phase` is `version` or `aliases`, `prefix` defaults to
-  `v`, and `aliases` takes `major` and `minor`. Beepboop signs each new
-  annotated tag itself. With `signed: true`, the ref step fails unless GitHub
-  reports the tag as verified. A `refs` binding must be `release` or depend
+  `v`, and `aliases` takes `major` and `minor`. `kind` is
+  `signed`, `annotated` or `lightweight`. Version tags default to `signed`,
+  aliases to `lightweight`. Beepboop signs the tags itself, and the ref step
+  fails unless GitHub reports them as verified. A `refs` binding must be `release` or depend
   on `release` through `needs`.
 - `schedule` is a five-field UTC cron.
 - `platform`, `outputs` and `artifactInputs` describe platform builds. See

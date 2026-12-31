@@ -17,7 +17,6 @@ const policy: RefPolicy = {
 	promotionJob: 'Promote all stable registry aliases',
 	prefix: 'rshellcheck-v',
 	aliases: [alias, 'major', { series: 'minor', prefix: 'cli/v', kind: 'annotated' }],
-	signed: false,
 };
 const refs = [version, { name: 'rshellcheck-v2.9.9', commit: previous, oid: previous }, old];
 
@@ -237,7 +236,7 @@ test('prereleases skip metadata lookups and lightweight companion tags follow th
 	expect(
 		await Effect.runPromise(planRefs(policy, prerelease, commit, [{ ...version, name: policy.prefix + prerelease }])),
 	).toEqual([]);
-	const lightweight = { ...policy, phase: 'version', annotated: false, promotionJob: undefined } as const;
+	const lightweight = { ...policy, phase: 'version', kind: 'lightweight', promotionJob: undefined } as const;
 	const changes = await Effect.runPromise(planRefs(lightweight, '3.0.0', commit, [], ['go/v']));
 	expect(changes.map(change => [change.name, change.annotated, change.signed])).toEqual([
 		['rshellcheck-v3.0.0', false, false],

@@ -140,7 +140,7 @@ test('manual publication workflows inherit their configured ref prefix and recei
 	const files = { ...source.files, ...Object.fromEntries(first.edits.map(edit => [edit.path, edit.after])) };
 	const config = JSON.parse(defined(files['.github/beepboop.json']));
 	delete config.streams.main.release.workflow.setup;
-	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'tool-v', signed: true };
+	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'tool-v' };
 	delete config.streams.main.workflows;
 	files['.github/beepboop.json'] = JSON.stringify(config);
 	delete files['.github/workflows/action-aliases.yml'];
@@ -289,7 +289,6 @@ runs:
 		expect(config.streams.main.release.workflow.refs).toEqual({
 			phase: 'version',
 			prefix: 'v',
-			signed: true,
 			immutable: true,
 		});
 		expect(config.streams.main.versionSource).toEqual({ kind: 'tags', prefix: 'v' });
@@ -354,7 +353,7 @@ runs:
 	expect(stream.workflows.aliases.refs.aliases).toEqual(['major', 'minor']);
 });
 
-test.each([{ signed: true }, { annotated: true }])(
+test.each([{ kind: 'signed' }, { kind: 'annotated' }])(
 	'setup preserves the alias policy %j and checks unchanged alias workflow pins',
 	async policy => {
 		const source = snapshot({ 'action.yml': 'runs: {using: composite, steps: []}' });
@@ -523,7 +522,6 @@ runs:
 	const config = JSON.parse(defined(plan.edits.find(edit => edit.path === '.github/beepboop.json')).after);
 	expect(config.streams.main.release.workflow.refs).toMatchObject({
 		immutable: true,
-		signed: true,
 		distribution: { files, ancestry: 'ours' },
 	});
 	const content = defined(plan.edits.find(edit => edit.path === '.github/workflows/release.yml')).after;

@@ -68,7 +68,7 @@ async function fixture(
 					release: {
 						workflow: {
 							file: 'publish.yml',
-							refs: { phase: 'version', prefix, ...(annotated ? { signed: true } : { annotated: false }) },
+							refs: { phase: 'version', prefix, kind: annotated ? 'signed' : 'lightweight' },
 						},
 					},
 					workflows: {
