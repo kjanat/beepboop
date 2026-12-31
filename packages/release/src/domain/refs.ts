@@ -195,7 +195,7 @@ export function planRefs(
 					commit,
 					annotated: kind !== 'lightweight',
 					signed: kind === 'signed',
-					...(existing && existing.commit !== commit ? { replaces: true } : {}),
+					...(existing && (existing.commit !== commit || reclaimed(existing, reclaims)) ? { replaces: true } : {}),
 				};
 			});
 		}

@@ -1,9 +1,9 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import type { Run } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
-import { prepareRelease, releaseExecutions } from '@root/test/support/releases.ts';
+import { executions, prepareRelease } from '@root/test/support/releases.ts';
 import { dispatchedPublishWorkflow, npmManifest, passChecks } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
@@ -35,8 +35,8 @@ const configuration = (kind: 'annotated' | 'signed') =>
 		},
 	});
 
-/** Releases 1.1.0 from its merged version PR with an unsigned tag, then deletes that tag and turns signing on. */
-async function releaseWithDeletedTag() {
+/** Releases 1.1.0 from its merged version PR with an unsigned tag, lets npm refuse that tag, then turns signing on. */
+async function refusedRelease() {
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
 		'README.md': '# widget\n',
@@ -61,8 +61,14 @@ async function releaseWithDeletedTag() {
 		await world.wait(16_000);
 		return prepared;
 	};
+	const recover = async (id: string, recovery: string) => {
+		const reply = await api('/api/executions/recover', { id, recovery });
+		await world.wait(16_000);
+		return reply;
+	};
+	const releaseRuns = () => repository.runs.filter(run => run.path === '.github/workflows/publish.yml');
 	const publishTag = async () => {
-		const run: Run = defined(repository.runs.at(-1));
+		const run: Run = defined(releaseRuns().at(-1));
 		run.status = 'in_progress';
 		const identity = runIdentity(repository, run, 'publish.yml');
 		const id = defined(run.inputs.beepboop_execution_id);
@@ -76,32 +82,56 @@ async function releaseWithDeletedTag() {
 	};
 	await start();
 	expect(await publishTag()).toMatchObject({ commit: sha, verified: false });
-	repository.refs.delete('tags/v1.1.0');
-	passChecks(
-		repository,
-		world.github.push(repository, { '.github/beepboop.json': configuration('signed') }, 'Sign tags').sha,
-	);
+	const npm: Run = {
+		...defined(repository.runs.at(-1)),
+		id: 9001,
+		path: '.github/workflows/npm.yml',
+		event: 'push',
+		headSha: sha,
+		headBranch: 'v1.1.0',
+		conclusion: 'failure',
+		inputs: {},
+	};
+	repository.runs.push(npm);
+	await world.workflowRun(repository, npm, 'failure', 'push');
+	await world.wait(60_000);
+	const signing = world.github.push(repository, { '.github/beepboop.json': configuration('signed') }, 'Sign tags');
+	passChecks(repository, signing.sha);
 	await world.push(repository);
 	await world.wait(16_000);
-	const [release] = await releaseExecutions(api);
-	return { repository, api, sha, start, publishTag, release: defined(release) };
+	const find = (operation: string) => async () =>
+		defined((await executions(api)).find(execution => execution.operation === operation));
+	const release = await find('release')();
+	const npmRelease = await find('npm')();
+	expect(npmRelease.state).toBe('failed');
+	return { repository, api, sha, start, recover, publishTag, releaseRuns, release, npmRelease };
 }
 
-test.each([{ after: 'its tag was deleted', cancelled: false }, { after: 'it was also cancelled', cancelled: true }])(
-	'starting a version again after $after creates the tag with the current settings',
-	async ({ cancelled }) => {
-		const { repository, api, sha, start, publishTag, release } = await releaseWithDeletedTag();
+const situations = [
+	{ tag: 'deleted', cancelled: false },
+	{ tag: 'deleted', cancelled: true },
+	{ tag: 'unsigned', cancelled: false },
+	{ tag: 'unsigned', cancelled: true },
+];
+
+describe.each(situations)('after npm refused the tag (tag: $tag, cancelled: $cancelled)', ({ tag, cancelled }) => {
+	test.each(['start', 'retry', 'redispatch'])('%s publishes a signed tag', async action => {
+		const { repository, api, sha, start, recover, publishTag, releaseRuns, release, npmRelease } =
+			await refusedRelease();
+		if (tag === 'deleted') repository.refs.delete('tags/v1.1.0');
 		if (cancelled) {
 			expect((await api('/api/executions/cancel', { id: release.id, scope: 'release' })).status).toBe(200);
 		}
-		expect((await start()).body).toMatchObject({ id: release.id });
-		expect(repository.runs).toHaveLength(2);
+		const reply = action === 'start' ? await start() : await recover(npmRelease.id, action);
+		expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
+		expect(releaseRuns()).toHaveLength(2);
 		expect(await publishTag()).toMatchObject({ commit: sha, verified: true });
-	},
-);
+	});
+});
 
 test('starting a cancelled version again stays refused once its package is public', async () => {
-	const { repository, api, start, release } = await releaseWithDeletedTag();
+	const { repository, api, start, releaseRuns, release } = await refusedRelease();
+	repository.refs.delete('tags/v1.1.0');
 	await api('/api/executions/cancel', { id: release.id, scope: 'release' });
 	world.npm.publish('widget', '1.1.0');
 	const refused = await start();
@@ -109,5 +139,14 @@ test('starting a cancelled version again stays refused once its package is publi
 		422,
 		'This release was cancelled. Retry it to resume.',
 	]);
-	expect(repository.runs).toHaveLength(1);
+	expect(releaseRuns()).toHaveLength(1);
+});
+
+test('a retry leaves an unsigned tag alone once its package is public', async () => {
+	const { repository, recover, releaseRuns, npmRelease } = await refusedRelease();
+	const tag = repository.refs.get('tags/v1.1.0');
+	world.npm.publish('widget', '1.1.0');
+	await recover(npmRelease.id, 'retry');
+	expect(repository.refs.get('tags/v1.1.0')).toBe(defined(tag));
+	expect(releaseRuns()).toHaveLength(1);
 });

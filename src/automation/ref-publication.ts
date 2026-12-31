@@ -19,7 +19,7 @@ import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
 import { tagKind } from '@/domain/ref-policy.ts';
-import type { RefChange, RefPlan, RefState } from '@/domain/refs.ts';
+import type { RefChange, RefPlan, RefPolicy, RefState } from '@/domain/refs.ts';
 import { plannedTagOid, tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -96,7 +96,12 @@ export class RefPublication extends Context.Service<RefPublication, {
 		tagSnapshot?: string,
 	) => Effect.Effect<RedispatchTags, DomainError>;
 	readonly versionTagged: (execution: Execution) => Effect.Effect<boolean, DomainError>;
-	readonly versionTagLost: (execution: Execution) => Effect.Effect<boolean, DomainError>;
+	/** The tags that a new run has to replace, or undefined when every tag of the release is in place. */
+	readonly tagsToRestore: (
+		execution: Execution,
+		policy: RefPolicy | undefined,
+		reason: 'start' | 'retry',
+	) => Effect.Effect<RefState[] | undefined, DomainError>;
 	readonly tagProblem: (execution: Execution, registries?: boolean) => Effect.Effect<string | undefined, DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -944,30 +949,50 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const lost = pending.find(tag => !kept.some(entry => entry.name === tag.name));
 					return lost && `${conflictMessage(lost)}, and that release published packages`;
 				}),
-				versionTagLost: Effect.fnUntraced(function*(execution: Execution) {
+				tagsToRestore: Effect.fnUntraced(function*(
+					execution: Execution,
+					policy: RefPolicy | undefined,
+					reason: 'start' | 'retry',
+				) {
 					const { gateway, store } = automation;
 					const version = execution.version;
-					const tag = execution.refPlan?.changes[0]?.name;
-					if (!version || !tag || execution.workflow?.refs?.phase !== 'version') return false;
+					const plan = execution.refPlan;
+					const tag = plan?.changes[0]?.name;
+					if (!version || !plan || !tag || execution.workflow?.refs?.phase !== 'version') return undefined;
 					const releases = (yield* executions.all).filter(other =>
 						other.stream === execution.stream && other.version === version
 					);
-					if (
-						releases.some(other =>
+					if (releases.some(other => other.state !== 'succeeded' && !retiredStates.includes(other.state))) {
+						return undefined;
+					}
+					const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
+					const missing = plan.changes.some(change => !refs.some(ref => ref.name === change.name));
+					const unsigned = policy?.kind === 'signed' && !plan.distribution
+							&& releases.some(other => retiredStates.includes(other.state))
+						? refs.filter(ref =>
+							plan.changes.some(change => !change.signed && change.name === ref.name && change.commit === ref.commit)
+						)
+						: [];
+					if (!missing && !unsigned.length) return undefined;
+					const record = yield* store.repositories.get(execution.repositoryId);
+					const stream = record?.configuration?.streams[execution.stream];
+					if (!record || !stream) return undefined;
+					const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
+					const published = yield* readReleaseByTag(gateway, execution.repository, tag, token);
+					const unpublished = !(published && !published.draft)
+						&& !releases.some(other =>
 							other.publications.some(publication =>
 								publication.outcome === 'succeeded' && !publication.id.startsWith('refs:')
 							)
 						)
-					) return false;
-					const token = yield* gateway.token(execution.repository, execution.repositoryId, { contents: 'read' });
-					if (yield* readGitRef(gateway, execution.repository, 'tags', tag, token)) return false;
-					const published = yield* readReleaseByTag(gateway, execution.repository, tag, token);
-					if (published && !published.draft) return false;
-					const record = yield* store.repositories.get(execution.repositoryId);
-					const stream = record?.configuration?.streams[execution.stream];
-					if (!record || !stream) return false;
-					const packages = publishablePackages(record.inventory.packages, stream.packages);
-					return yield* registriesUnpublished(execution, version, packages, releases);
+						&& (yield* registriesUnpublished(
+							execution,
+							version,
+							publishablePackages(record.inventory.packages, stream.packages),
+							releases,
+						));
+					if (unpublished) return unsigned;
+					return reason === 'retry' && missing ? [] : undefined;
 				}),
 				reclaimable: Effect.fnUntraced(function*(
 					repositoryId: number,

@@ -24,14 +24,10 @@ import { releasePaths } from '@/release/domain/version.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
 export class WorkflowRefMissing extends DomainError {
-	constructor(message: string) {
-		const missing = precondition(message);
+	constructor(ref: string) {
+		const missing = precondition(`Workflow ref ${ref} no longer exists`);
 		super({ problem: missing.problem, message: missing.message });
 	}
-}
-
-export function missingTagMessage(tag: string, version: string | undefined): string {
-	return `Tag ${tag} no longer exists. Release ${version ?? 'it'} again.`;
 }
 
 function releaseGroupPackages(execution: Execution, all: readonly Execution[]): readonly string[] | undefined {
@@ -252,12 +248,10 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						const target = yield* gateway.peelTag(execution.repository, found.object, token);
 						return { ref, sha: target.sha, tag: candidate === 'tags' } satisfies RefHead;
 					}
-					return yield* new WorkflowRefMissing(
-						namespace === 'tags' ? missingTagMessage(ref, execution.version) : `Workflow ref ${ref} no longer exists`,
-					);
+					return yield* new WorkflowRefMissing(ref);
 				}
 				const commit = yield* readCommitAtRef(gateway, execution.repository, ref, token);
-				if (commit === undefined) return yield* new WorkflowRefMissing(`Workflow ref ${ref} no longer exists`);
+				if (commit === undefined) return yield* new WorkflowRefMissing(ref);
 				return { ref, sha: commit.sha, tag: false } satisfies RefHead;
 			});
 			const recoveryTagProblem = Effect.fnUntraced(function*(execution: Execution, token: string) {

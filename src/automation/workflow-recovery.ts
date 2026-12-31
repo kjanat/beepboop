@@ -1,6 +1,5 @@
 import { Effect, Result } from 'effect';
 import { visit } from 'yaml';
-import { missingTagMessage } from '@/automation/release-commits.ts';
 import { object } from '@/discovery/domain/managers/manifest-editing.ts';
 import { checksOutSource } from '@/domain/parsing/workflow-expression.ts';
 import { githubActionsYaml, githubActionsYamlDocument } from '@/domain/parsing/yaml.ts';
@@ -48,9 +47,8 @@ export const observedRecoveryTarget = Effect.fnUntraced(function*(
 		|| !matchesRef(originalRef, `refs/tags/${tag}`)
 	) return yield* precondition('The original run does not match this release tag and commit');
 	const tagRef = yield* readGitRef(gateway, execution.repository, 'tags', tag, token);
-	if (!tagRef) return yield* precondition(missingTagMessage(tag, execution.version));
-	const target = yield* gateway.peelTag(execution.repository, tagRef.object, token);
-	if (target.type !== 'commit' || target.sha !== execution.sourceSha) {
+	const target = tagRef && (yield* gateway.peelTag(execution.repository, tagRef.object, token));
+	if (target?.type !== 'commit' || target.sha !== execution.sourceSha) {
 		return yield* precondition(`Tag ${tag} no longer points at the original commit`);
 	}
 	const ref = yield* readGitRef(gateway, execution.repository, 'heads', branch, token);
