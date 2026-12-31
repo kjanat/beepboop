@@ -29,7 +29,7 @@ export const conflictKinds = [
 ] as const;
 export const identityIssuers = ['github-actions', 'openauth'] as const;
 export type IdentityIssuer = (typeof identityIssuers)[number];
-export const services = ['github', 'registry', 'd1', 'r2', ...identityIssuers] as const;
+export const services = ['github', 'registry', 'd1', 'r2', 'rpc', ...identityIssuers] as const;
 
 export const issue = mutableStruct({
 	path: mutableArray(Schema.Union([Schema.String, Schema.Finite])),
