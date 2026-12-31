@@ -270,6 +270,9 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				...(stored.state === 'failed' && stored.workflow?.mode !== 'observe'
 					? freshMember(stored, member.workflow)
 					: stored),
+				...(stored.state !== 'succeeded' && stored.workflow?.mode !== 'observe'
+					? { workflow: member.workflow, dependencies: member.dependencies }
+					: {}),
 				configuration: member.configuration,
 				configurationSha: member.configurationSha,
 				...(member.presetShas ? { presetShas: member.presetShas } : {}),

@@ -45,6 +45,7 @@ async function release(signed: boolean, workflows?: object, beforeTag?: (reposit
 		'.github/beepboop.json': configuration(signed, workflows),
 		'.github/workflows/publish.yml': dispatchedPublishWorkflow('Publish', 'main', 'release', ''),
 		'.github/workflows/aliases.yml': dispatchedPublishWorkflow('Aliases', 'main', 'aliases', ''),
+		'.github/workflows/checks.yml': dispatchedPublishWorkflow('Checks', 'main', 'checks', ''),
 		'.github/workflows/npm.yml': "on: { push: { tags: ['v*'] } }\njobs: {}\n",
 	});
 	world.npm.publish('widget', '1.0.0');
@@ -211,6 +212,37 @@ test('"Run latest workflow" on a later stage makes the tag again and then runs i
 	expect((await find('docs')).state).toBe('dispatching');
 	expect(runsOf('aliases.yml')).toHaveLength(2);
 });
+
+test.each(['failure', 'cancelled'])(
+	'a stage that ended in %s waits for a stage added to its needs when its tag is made again',
+	async conclusion => {
+		const docs = { file: 'aliases.yml', needs: ['release'], publications: [] };
+		const { repository, api, recover, push, publishTag, runsOf, find } = await release(true, { docs });
+		const run = defined(runsOf('aliases.yml').at(-1));
+		if (conclusion === 'cancelled') await api('/api/executions/cancel', { id: (await find('docs')).id });
+		run.status = 'completed';
+		run.conclusion = conclusion;
+		await world.workflowRun(repository, run, conclusion, 'workflow_dispatch');
+		await world.wait(16_000);
+		await push({
+			'.github/beepboop.json': configuration(true, {
+				checks: { file: 'checks.yml', needs: ['release'], publications: [] },
+				docs: { ...docs, needs: ['release', 'checks'] },
+			}),
+		});
+		repository.refs.delete('tags/v1.1.0');
+		await recover((await find('docs')).id, 'retry');
+		await publishTag();
+		expect([runsOf('checks.yml').length, runsOf('aliases.yml').length]).toEqual([1, 1]);
+
+		const checks = defined(runsOf('checks.yml')[0]);
+		checks.status = 'completed';
+		checks.conclusion = 'success';
+		await world.workflowRun(repository, checks, 'success', 'workflow_dispatch');
+		await world.wait(60_000);
+		expect(runsOf('aliases.yml')).toHaveLength(2);
+	},
+);
 
 test('a retry leaves an unsigned tag alone once its package is public', async () => {
 	const { repository, recover, releaseRuns, npmRelease } = await refusedRelease();
