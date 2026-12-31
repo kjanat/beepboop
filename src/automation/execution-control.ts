@@ -647,6 +647,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				if (stored && restore) {
 					execution = {
 						...execution,
+						sourceSha: stored.sourceSha,
+						changelogCorrection: stored.changelogCorrection,
 						...(restore.tagMoves.length ? { tagMoves: restore.tagMoves } : {}),
 						...(restore.refPlan ? { refPlan: restore.refPlan, moduleTags: stored.moduleTags } : {}),
 						supersededRuns: [...(stored.supersededRuns ?? []), ...(stored.runId === undefined ? [] : [stored.runId])],

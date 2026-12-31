@@ -2,12 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { operationOf } from '@root/test/support/execution-ids.ts';
-import type { Run } from '@root/test/support/github.ts';
+import type { Repository, Run } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { executions, prepareRelease } from '@root/test/support/releases.ts';
 import { dispatchedPublishWorkflow, npmManifest, passChecks } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
+import { decodeExecutionV1 } from '@/release/adapters/codecs/execution-v1.ts';
 
 let world: World;
 eachWorld(created => {
@@ -36,7 +37,7 @@ const configuration = (signed: boolean | undefined, workflows: object = {}) =>
 	});
 
 /** Releases 1.1.0 from its merged version PR. */
-async function release(signed: boolean, workflows?: object) {
+async function release(signed: boolean, workflows?: object, beforeTag?: (repository: Repository) => Promise<string>) {
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
 		'README.md': '# widget\n',
@@ -90,7 +91,8 @@ async function release(signed: boolean, workflows?: object) {
 		await world.wait(16_000);
 	};
 	await start();
-	expect(await publishTag()).toMatchObject({ commit: sha, verified: signed });
+	const commit = await beforeTag?.(repository) ?? sha;
+	expect(await publishTag()).toMatchObject({ commit, verified: signed });
 	return { repository, api, sha, start, recover, publishTag, runsOf, releaseRuns, find, push };
 }
 
@@ -228,6 +230,36 @@ test.each(['failed at the start', 'failed while it pushed', 'was cancelled'])(
 		expect(runsOf('aliases.yml')).toHaveLength(2);
 		await moveAliases();
 		expect(repository.refs.get('tags/v1')).toBe(sha);
+	},
+);
+
+test.each(['start', 'retry'])(
+	'%s makes the deleted tag again for a release from a changelog correction whose PR is still open',
+	async action => {
+		let corrected = '';
+		const { repository, start, recover, publishTag, find } = await release(true, {}, async repository => {
+			const base = world.github.head(repository);
+			const pullRequestBranch = 'release/main/changelog';
+			repository.refs.set(`heads/${pullRequestBranch}`, base);
+			corrected = world.github.push(repository, { 'CHANGELOG.md': '# 1.1.0\n' }, 'Correct it', pullRequestBranch).sha;
+			passChecks(repository, corrected);
+			const { storage } = world.coordinators.instance(String(repository.id));
+			const stored = (await world.coordinator(repository).exportJournal())
+				.filter(entry => entry.key.startsWith('execution:'))
+				.map(entry => decodeExecutionV1(entry.value));
+			const execution = defined(stored.find(entry => entry.operation === 'release'));
+			await storage.put(`execution:${execution.id}`, {
+				...execution,
+				sourceSha: corrected,
+				runHeadSha: base,
+				changelogCorrection: { base, head: corrected, pullRequestBranch },
+			});
+			return corrected;
+		});
+		repository.refs.delete('tags/v1.1.0');
+		const reply = action === 'start' ? await start() : await recover((await find('release')).id, action);
+		expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
+		expect(await publishTag()).toMatchObject({ commit: corrected, verified: true });
 	},
 );
 
