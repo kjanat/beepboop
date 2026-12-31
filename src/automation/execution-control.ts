@@ -550,6 +550,20 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				return yield* executions.get(anchor.id);
 			});
 
+			const liftCancellation = Effect.fnUntraced(function*(execution: Execution) {
+				const scope = releaseScope(execution);
+				const cancelled = (yield* executions.all).find(entry =>
+					entry.releaseCancelledBy !== undefined && releaseScope(entry) === scope
+				);
+				if (!cancelled || (yield* executions.releaseStopped(execution, scope))) {
+					return yield* precondition(releaseCancelled);
+				}
+				if (cancelled.stopProgress?.phase === 'unconfirmed') {
+					return yield* precondition(stopNotice(cancelled.stopProgress));
+				}
+				yield* executions.put(cancelled).pipe(Effect.provideService(ResumingExecution, cancelled.id));
+			});
+
 			const stalledDependentOperations = Effect.fnUntraced(function*(stream: StreamName) {
 				const all = yield* executions.all;
 				const releases = all.filter(run =>
@@ -708,7 +722,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					yield* gateway.ensureIssue(repository, repositoryId, issue);
 					yield* subscriptionIssues.markOpened(id);
 				}),
-				enqueue: Effect.fnUntraced(function*(execution: Execution, inferredFromRef?: string) {
+				enqueue: Effect.fnUntraced(function*(requested: Execution, inferredFromRef?: string) {
+					let execution = requested;
 					if (Boolean(execution.workflow) === (execution.preparation?._tag === 'Managed')) {
 						return yield* precondition('Execution needs exactly one runner');
 					}
@@ -718,11 +733,26 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					) {
 						execution.manifestTargets = yield* resolveTargets(execution);
 					}
-					if (yield* executions.releaseStopped(execution)) return yield* precondition(releaseCancelled);
+					const stored = yield* executions.stored(execution.id);
+					const startsRelease = execution.operation === releaseOperation && execution.started !== undefined
+						&& execution.approvedBy === startApprover && !execution.releaseSet;
+					const tagLost = startsRelease && stored?.state === 'succeeded' && (yield* refs.versionTagLost(stored));
+					if (yield* executions.releaseStopped(execution)) {
+						const restarts = startsRelease
+							&& (!stored || tagLost || restartedRelease(stored, execution).kind !== 'unchanged');
+						if (!restarts) return yield* precondition(releaseCancelled);
+						yield* liftCancellation(execution);
+					}
+					if (tagLost) {
+						execution = {
+							...execution,
+							supersededRuns: [...(stored.supersededRuns ?? []), ...(stored.runId === undefined ? [] : [stored.runId])],
+						};
+					}
 					const registration = inferredFromRef === undefined
 						? undefined
 						: yield* workflowRegistration(execution, inferredFromRef);
-					const prior = yield* executions.stored(execution.id);
+					const prior = tagLost ? undefined : yield* executions.stored(execution.id);
 					if (prior && execution.started?.ownerMerge && !acceptsOwnerMerge(prior, execution.started)) return prior;
 					if (prior?.operation === prepareOperation && prior.versionPrMerge !== execution.versionPrMerge) {
 						return yield* precondition(
