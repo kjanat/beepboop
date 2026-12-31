@@ -721,7 +721,11 @@ export const routes = {
 		path: '/api/workflow/promote-refs',
 		auth: 'workflow',
 		idempotent: true,
-		request: mutableStruct({ kind: Schema.Literal('actions'), artifact: mutableStruct({ id, digest: text }) }),
+		request: Schema.Union([
+			mutableStruct({ kind: Schema.Literal('actions'), artifact: mutableStruct({ id, digest: text }) }),
+			// Deprecated. Only runs that GitHub started for an older Beepboop can ask for their aliases here.
+			mutableStruct({ kind: Schema.Literal('aliases') }),
+		]),
 		response: Schema.NullOr(refPlanSchema),
 	}),
 	workflowRefsPlan: route({

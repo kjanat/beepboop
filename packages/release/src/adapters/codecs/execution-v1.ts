@@ -286,6 +286,7 @@ const executionFields = {
 	awaited: Schema.optional(mutableArray(packagePublication)),
 	version: Schema.optional(Schema.String),
 	dependencies: mutableArray(executionIdentifier),
+	jobsPassed: Schema.optional(mutableArray(executionIdentifier)),
 	workflow: Schema.optional(mutableStruct({ ...storedBinding.fields, ...{ ref: Schema.String } })),
 	runId: Schema.optional(Schema.Finite),
 	runAttempt: Schema.optional(Schema.Finite),

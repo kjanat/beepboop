@@ -1,6 +1,6 @@
 import { Clock, Context, DateTime, Effect, Layer } from 'effect';
 import { GitHubReleases } from '@/automation/github-releases.ts';
-import { dependenciesPastJobs } from '@/automation/job-gates.ts';
+import { dependenciesWithPassedJobs } from '@/automation/job-gates.ts';
 import { PublicationRecheck } from '@/automation/publication-recheck.ts';
 import { RefPublication } from '@/automation/ref-publication.ts';
 import { ReleaseArchives } from '@/automation/release-archives.ts';
@@ -383,7 +383,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					return;
 				}
 				if (workflow.needsJobs && !dependenciesReady(execution, all)) {
-					execution = { ...execution, dependencies: yield* dependenciesPastJobs(gateway, execution, all, token) };
+					execution = { ...execution, jobsPassed: yield* dependenciesWithPassedJobs(gateway, execution, all, token) };
 				}
 				if (!dependenciesReady(execution, all) || (execution.notBefore ?? 0) > clock.currentTimeMillisUnsafe()) {
 					return;

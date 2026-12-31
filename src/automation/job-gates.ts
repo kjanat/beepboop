@@ -1,7 +1,6 @@
 import { Effect } from 'effect';
 import { runJobs } from '@/automation/run-jobs.ts';
 import { gateState, resolvable, workflowJobs } from '@/discovery/domain/workflow-analysis/job-gate.ts';
-import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { workflowPath } from '@/domain/workflow-path.ts';
 import type { RepositoryGateway } from '@/github/repository-gateway.ts';
 import { readWorkflowRunById } from '@/github/workflow-run-resources.ts';
@@ -24,24 +23,17 @@ const jobsPassed = Effect.fnUntraced(function*(
 	return gateState(jobs, required, yield* runJobs(gateway, needed.repository, run, token)) === 'ready';
 });
 
-/**
- * The dependencies that still count for an execution. When the jobs that it needs of another
- * workflow have succeeded, it depends on what that workflow depended on.
- */
-export const dependenciesPastJobs = Effect.fnUntraced(function*(
+/** The dependencies whose jobs, as far as an execution needs them, have passed. */
+export const dependenciesWithPassedJobs = Effect.fnUntraced(function*(
 	gateway: RepositoryGateway,
 	execution: Execution,
 	all: readonly Execution[],
 	token: string,
-): Effect.fn.Return<Execution['dependencies'], DomainError> {
+) {
 	const needsJobs = execution.workflow?.needsJobs ?? {};
-	const dependencies = new Set<Execution['dependencies'][number]>();
-	for (const id of execution.dependencies) {
+	return yield* Effect.filter(execution.dependencies, id => {
 		const needed = all.find(other => other.id === id);
 		const required = needed && needsJobs[needed.operation];
-		if (needed && required && (yield* jobsPassed(gateway, needed, required, token))) {
-			for (const earlier of needed.dependencies) dependencies.add(earlier);
-		} else dependencies.add(id);
-	}
-	return [...dependencies];
+		return needed && required ? jobsPassed(gateway, needed, required, token) : Effect.succeed(false);
+	});
 });

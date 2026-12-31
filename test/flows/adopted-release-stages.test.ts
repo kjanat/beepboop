@@ -99,6 +99,23 @@ test.each([
 	]);
 });
 
+test('setup accepts a workflow that already starts only by hand and checks that', async () => {
+	const { '.github/workflows/release.yml': workflow = '', ...files }: Record<string, string> = widget(
+		'{ workflow_dispatch: {} }',
+	);
+	const repository = world.github.create('octo/widget', {
+		...files,
+		'.github/workflows/release.yml': `${workflow}  announce:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo published
+`,
+	});
+	const plan = await discoverSetup(bearer(world, await world.cliSession()), repository.name);
+	expect(plan.blockers).toEqual([]);
+});
+
 test('setup accepts a publishing workflow that reads the repository from its event', async () => {
 	const { '.github/workflows/release.yml': workflow = '', ...files }: Record<string, string> = widget(
 		'{ push: { tags: [widget-v*] } }',
