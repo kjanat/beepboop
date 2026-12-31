@@ -6,7 +6,12 @@ import type { Repository } from '@root/test/support/github.ts';
 import { botId, FakeGitHub, filesAt, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { executions } from '@root/test/support/releases.ts';
-import { npmManifest, passChecks, publishWorkflow } from '@root/test/support/repositories.ts';
+import {
+	dispatchedPublishWorkflow,
+	npmManifest,
+	passChecks,
+	publishWorkflow,
+} from '@root/test/support/repositories.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -638,6 +643,36 @@ test('a workflow that runs on the distribution tag publishes the release of the 
 		workflowRef: `${repository.name}/.github/workflows/aliases.yml@refs/tags/v1.2.3`,
 	});
 	expect(published.release).toMatchObject({ tag: 'v1.2.3', commit });
+});
+
+test('the current workflow can publish again for a distribution tag', async () => {
+	const { api, coordinator, releaseExecution, repository, startTagAliases } = await fixture({ tagRelease: true });
+	const { id } = releaseExecution.execution;
+	const { commit } = defined((await coordinator.refs(id, releaseExecution.identity, files)).distribution);
+	await coordinator.publishRelease(id, releaseExecution.identity);
+	await completeRun(repository, releaseExecution.identity.runId, 'success');
+	const failed = await startTagAliases();
+	failed.status = 'in_progress';
+	const tagExecution = executionIdentifier.make(defined(failed.inputs.beepboop_execution_id));
+	const operation = configuredOperationNamed('aliases');
+	await begin(world, runIdentity(repository, failed, 'aliases.yml'), tagExecution, 'main', operation);
+	repository.releases.length = 0;
+	await completeRun(repository, failed.id, 'failure');
+	expect((await coordinator.execution(tagExecution))?.state).toBe('failed');
+
+	world.github.push(repository, {
+		'.github/workflows/aliases.yml': dispatchedPublishWorkflow('Aliases', 'main', 'aliases', '')
+			.replace('inputs:', 'inputs:\n      beepboop_release_tag: { type: string }'),
+	}, 'Fix the workflow');
+	expect(await api('/api/executions/recover', { id: tagExecution, recovery: 'redispatch' })).toMatchObject({
+		status: 200,
+	});
+	await world.wait(16_000);
+	const run = defined(repository.runs.findLast(entry => entry.path === '.github/workflows/aliases.yml'));
+	expect(run.inputs).toMatchObject({ beepboop_release_tag: 'v1.2.3' });
+	run.status = 'in_progress';
+	const started = await begin(world, runIdentity(repository, run, 'aliases.yml'), tagExecution, 'main', operation);
+	expect(JSON.parse(defined(started.outputs.context))).toMatchObject({ sourceSha: commit });
 });
 
 test('deleting the tags of one distribution one after the other brings each back unchanged', async () => {

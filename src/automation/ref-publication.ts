@@ -43,9 +43,9 @@ import {
 	readDistributionFile,
 	readDistributionMode,
 } from '@/release/distribution/validation.ts';
+import { completedDependency, completedReleaseOf } from '@/release/domain/completed-release.ts';
 import { dependenciesReady, mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { sameRelease } from '@/release/domain/identity-keys.ts';
 import type { PackageTagRow, TaggedVersion } from '@/release/domain/package-tags.ts';
 import {
 	checkPackageTagPage,
@@ -145,25 +145,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 				);
 			});
 
-			const completedDependency = (execution: Execution, dependency: Execution) =>
-				dependency.state === 'succeeded' && dependency.stream === execution.stream
-				&& dependency.version === execution.version
-				&& sameRelease(execution, dependency);
-
-			const completedRelease = Effect.fnUntraced(function*(execution: Execution) {
-				if (execution.operation === releaseOperation) return execution;
-				const visited = new Set<string>();
-				const pending = execution.dependencies.map(id => ({ dependent: execution, id }));
-				while (pending.length) {
-					const edge = pending.pop();
-					if (!edge || visited.has(edge.id)) continue;
-					const dependency = yield* executions.get(edge.id);
-					if (!completedDependency(edge.dependent, dependency)) continue;
-					visited.add(edge.id);
-					if (dependency.operation === releaseOperation) return dependency;
-					for (const id of dependency.dependencies) pending.push({ dependent: dependency, id });
-				}
-			});
+			const completedRelease = (execution: Execution) => completedReleaseOf(execution, executions.get);
 
 			const distributionProblem = Effect.fnUntraced(function*(
 				execution: Execution,

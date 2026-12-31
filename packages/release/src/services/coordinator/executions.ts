@@ -1,4 +1,5 @@
 import { Clock, Context, Effect, Layer, Ref } from 'effect';
+import type { ExecutionId } from '@/domain/execution-id.ts';
 import { statesClearingAnUnchangedReason } from '@/domain/execution-state-groups.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { recover } from '@/domain/problems/classify.ts';
@@ -15,9 +16,10 @@ import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import type { ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
 import { releaseCancelled, releaseScope, versionScope } from '@/release/domain/cancellation.ts';
-import { missingOnRegistry } from '@/release/domain/execution/execution.ts';
+import { deriveExecution, missingOnRegistry } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { awaitedPublications } from '@/release/domain/execution-facts.ts';
+import { startedByGitHub } from '@/release/domain/identity-keys.ts';
 import { AlarmPlanner } from '@/release/services/coordinator/alarm-planner.ts';
 import { ReconcileHistory } from '@/release/services/coordinator/reconcile-history.ts';
 import { AuditTrail } from '@/release/services/coordinator/retry-queue.ts';
@@ -91,6 +93,7 @@ export class Executions extends Context.Service<Executions, {
 			const history = yield* ReconcileHistory;
 			const planner = yield* AlarmPlanner;
 			const audit = yield* AuditTrail;
+			const revisions = yield* RepositoryRevisions;
 			const listeners = yield* Ref.make<
 				readonly ((committed: ExecutionCommitted) => Effect.Effect<void, DomainError>)[]
 			>(
@@ -160,6 +163,40 @@ export class Executions extends Context.Service<Executions, {
 				}
 				return writes;
 			});
+			/** An older Beepboop stored the workflows after a run that GitHub started only once that run succeeded. */
+			const workflowsAfter = Effect.fnUntraced(function*(run: Execution) {
+				if (run.state !== 'succeeded' || run.releaseCancelledBy || !startedByGitHub(run)) return [];
+				const all = (yield* read).executions;
+				const known = new Set<string>(
+					all.filter(other =>
+						other.repositoryId === run.repositoryId && other.stream === run.stream && other.version === run.version
+					).map(other => other.operation),
+				);
+				const missing = Object.entries(run.configuration.streams[run.stream]?.workflows ?? {}).filter((
+					[name, binding],
+				) =>
+					binding.needs?.includes(run.operation) && binding.each !== 'package' && !binding.backfill && !known.has(name)
+				);
+				if (!missing.length) return [];
+				const repository = yield* revisions.get(run.repositoryId);
+				if (!repository) return yield* precondition('Repository is no longer enrolled');
+				const finished = new Map<string, ExecutionId>(
+					[run, ...all.filter(other => run.dependencies.includes(other.id))].map(other => [other.operation, other.id]),
+				);
+				return yield* Effect.forEach(missing, ([operation, { needs = [] }]) =>
+					deriveExecution(run, repository, {
+						operation,
+						stream: run.stream,
+						trigger: run.trigger,
+						sourceSha: run.sourceSha,
+						version: run.version,
+					}).pipe(Effect.map(execution =>
+						identifyExecution({
+							...execution,
+							dependencies: execution.dependencies.map((id, index) => finished.get(needs[index] ?? '') ?? id),
+						})
+					)));
+			});
 			const put = Effect.fnUntraced(function*(
 				execution: Execution,
 				writes: readonly Write[] = [],
@@ -176,6 +213,7 @@ export class Executions extends Context.Service<Executions, {
 				} else if (previous?.releaseCancelledBy && !execution.releaseCancelledBy) {
 					return yield* precondition(releaseCancelled);
 				}
+				const following = previous?.state === 'succeeded' ? [] : yield* workflowsAfter(execution);
 				if (
 					previous && previous.state !== execution.state && statesClearingAnUnchangedReason.includes(execution.state)
 					&& execution.reason === previous.reason
@@ -239,6 +277,12 @@ export class Executions extends Context.Service<Executions, {
 					[
 						{ entity: 'execution', id: execution.id, repositoryId: execution.repositoryId, value: execution },
 						...resumed,
+						...following.map((next): Committed => ({
+							entity: 'execution',
+							id: next.id,
+							repositoryId: next.repositoryId,
+							value: next,
+						})),
 					],
 					extra,
 					beforeWrite,

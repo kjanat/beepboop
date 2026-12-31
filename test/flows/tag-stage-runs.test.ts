@@ -28,8 +28,8 @@ async function finish({ repository, run, coordinator, execution }: TagRun, concl
 }
 
 /** The run on tag v1.2.0 registered and failed. */
-async function failedTagRun() {
-	const started = await tagRun(world);
+async function failedTagRun(workflows?: Record<string, object>) {
+	const started = await tagRun(world, workflows);
 	expect((await started.begin()).status).toBe(200);
 	const failed = await finish(started, 'failure');
 	expect(failed.state).toBe('failed');
@@ -125,6 +125,33 @@ test('a retry continues a run that GitHub started for an older Beepboop', async 
 	Object.assign(run, { status: 'in_progress', conclusion: null });
 	expect((await begin(2)).status).toBe(200);
 	world.npm.publish('widget', '1.2.0');
+	expect(await finish(started, 'success', 2)).toMatchObject({ runAttempt: 2, state: 'succeeded' });
+});
+
+test('the next workflow starts after a run that GitHub started for an older Beepboop', async () => {
+	const failedRun = await failedTagRun({
+		docs: { file: 'docs.yml', needs: ['npm', 'release'], publications: [] },
+	});
+	const { begin, executions, recover, repository, run, started } = failedRun;
+	const docsRuns = () => repository.runs.filter(entry => entry.path === '.github/workflows/docs.yml');
+	await storedByOlderBeepboop(failedRun);
+	const docs = defined((await executions()).find(({ operation }) => operation === 'docs'));
+	await world.coordinators.instance(String(repository.id)).storage.delete(Keys.execution.prefix + docs.id);
+	expect((await recover()).status).toBe(200);
+	Object.assign(run, { status: 'in_progress', conclusion: null });
+	expect((await begin(2)).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	expect((await finish(started, 'success', 2)).state).toBe('succeeded');
+	await world.wait(30_000);
+	expect(docsRuns()).toHaveLength(1);
+});
+
+test('failed jobs that someone runs again on GitHub continue a tag workflow without publications', async () => {
+	const { begin, run, started } = await failedTagRun({
+		npm: { file: 'npm.yml', ref: 'refs/tags/v*', needs: ['release'], publications: [] },
+	});
+	Object.assign(run, { status: 'in_progress', conclusion: null, attempt: 2 });
+	expect((await begin(2)).status).toBe(200);
 	expect(await finish(started, 'success', 2)).toMatchObject({ runAttempt: 2, state: 'succeeded' });
 });
 

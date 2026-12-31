@@ -17,6 +17,7 @@ import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { re2 } from '@/kernel/text/re2.ts';
+import { completedReleaseOf } from '@/release/domain/completed-release.ts';
 import { unapprovedRelease } from '@/release/domain/execution/execution.ts';
 import type { Execution, Stream } from '@/release/domain/execution/types.ts';
 import { releaseTagTarget, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
@@ -92,6 +93,8 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 		execution: Execution,
 		token: string,
 	) => Effect.Effect<RefHead | undefined, DomainError>;
+	/** The commit that the tag of its release points to. */
+	readonly releaseTagCommit: (execution: Execution) => Effect.Effect<string, DomainError>;
 	readonly recoveryTagProblem: (execution: Execution, token: string) => Effect.Effect<string | undefined, DomainError>;
 	readonly changelogRepair: (execution: Execution, token: string) => Effect.Effect<ChangelogRepair, DomainError>;
 	readonly retryChangelog: (
@@ -260,12 +263,16 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				if (commit === undefined) return yield* new WorkflowRefMissing(ref);
 				return { ref, sha: commit.sha, tag: false } satisfies RefHead;
 			});
+			const releaseTagCommit = (execution: Execution) =>
+				completedReleaseOf(execution, executions.get).pipe(
+					Effect.map(release => release ? releaseTagTarget(release) : execution.runHeadSha ?? execution.sourceSha),
+				);
 			const recoveryTagProblem = Effect.fnUntraced(function*(execution: Execution, token: string) {
 				if (!execution.recoveryTag) return undefined;
 				const ref = yield* readGitRef(gateway, execution.repository, 'tags', execution.recoveryTag, token);
 				if (!ref) return `Release tag ${execution.recoveryTag} no longer exists`;
 				const target = yield* gateway.peelTag(execution.repository, ref.object, token);
-				if (target.type !== 'commit' || target.sha !== execution.sourceSha) {
+				if (target.type !== 'commit' || target.sha !== (yield* releaseTagCommit(execution))) {
 					return `Release tag ${execution.recoveryTag} no longer points at the original commit`;
 				}
 				return undefined;
@@ -514,6 +521,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				}),
 				reconcileChangelog,
 				recoveryTagProblem,
+				releaseTagCommit,
 				contains,
 				head,
 				moved: Effect.fnUntraced(function*(execution, token, options) {
