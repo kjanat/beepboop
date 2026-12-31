@@ -1,8 +1,8 @@
+import { sameStream } from '@/domain/configuration/same-stream.ts';
 import { retiredStates } from '@/domain/execution-state-groups.ts';
 import type { Diagnostic } from '@/domain/problems/diagnostics.ts';
 import type { PublishWhen } from '@/domain/setup-terms.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
-import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { approvedByMerge, approvedByStart } from '@/release/domain/execution/execution.ts';
 import type { Execution, ReleaseStarted, Stream } from '@/release/domain/execution/types.ts';
 
@@ -45,7 +45,7 @@ export function releaseExecutionsThatMayHoldTheVersionCommit(
 ): Execution[] {
 	return releaseExecutions.filter(releaseExecution =>
 		!retiredStates.includes(releaseExecution.state)
-		&& structurallyEqual(releaseExecution.configuration.streams[streamName], stream)
+		&& sameStream(releaseExecution.configuration.streams[streamName], stream)
 	);
 }
 

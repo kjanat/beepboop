@@ -28,6 +28,7 @@ import { routes } from '@/contract/routes.ts';
 import { recoveryActionLabels } from '@/contract/views.ts';
 import { mergeApprover } from '@/domain/execution-approvers.ts';
 import type { RepositoryRecord } from '@/domain/inventory.ts';
+import type { RefPolicy } from '@/domain/ref-policy.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { fileSource } from '@/domain/version-tags.ts';
@@ -691,6 +692,14 @@ describe('1.1.0 was published, then the same version was pushed again', () => {
 				inAnyState(second, 'cancelled'),
 				secondGithubRelease,
 			],
+		},
+		{
+			situation: 'waits for approval, and an older Beepboop stored the first',
+			runs: ({ release, githubRelease, second, secondGithubRelease }) => {
+				const workflow = defined(githubRelease.workflow);
+				const refs = { phase: 'version', prefix: 'v', aliases: [], signed: false } satisfies RefPolicy;
+				return [release, { ...githubRelease, workflow: { ...workflow, refs } }, second, secondGithubRelease];
+			},
 		},
 	];
 

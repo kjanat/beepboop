@@ -5,6 +5,7 @@ import { versionFilePath } from '@/domain/version-file-rules.ts';
 import { versionFieldSchema } from '@/domain/version-files.ts';
 import { tagPrefixSchema } from '@/domain/workflow-setup.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mapped, mutableArray, strictStruct } from '@/kernel/schema/structs.ts';
 
@@ -194,6 +195,17 @@ function defaultKind(phase: RefPolicy['phase']): 'annotated' | 'lightweight' {
  */
 export function signingUnclear(policy: Pick<RefPolicy, 'kind' | 'signed' | 'distribution'>): boolean {
 	return policy.signed === false && policy.kind === undefined && !policy.distribution;
+}
+
+/** Whether two policies are the same. An unclear one also equals a policy that it can stand for. */
+export function sameRefPolicy(left: RefPolicy | undefined, right: RefPolicy | undefined): boolean {
+	if (!left || !right) return left === right;
+	if (!signingUnclear(left) && !signingUnclear(right)) return structurallyEqual(left, right);
+	const comparable = (policy: RefPolicy) =>
+		!policy.signed && !policy.distribution && (policy.kind ?? defaultKind(policy.phase)) === defaultKind(policy.phase)
+			? { ...policy, kind: undefined, signed: undefined }
+			: policy;
+	return structurallyEqual(comparable(left), comparable(right));
 }
 
 export interface TagForm {
