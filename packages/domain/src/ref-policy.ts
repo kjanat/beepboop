@@ -42,8 +42,7 @@ const fields = {
 	promotionJob: Schema.optional(textSchema),
 	signed: Schema.optional(Schema.Boolean).pipe(
 		Schema.annotateEncoded({
-			description:
-				'Version tags are signed unless this is false or annotated is false. With true, a version tag that already exists must be signed too. Aliases are signed only with true.',
+			description: 'Sign version tags. Default: true.',
 		}),
 	),
 	immutable: Schema.optional(Schema.Boolean),

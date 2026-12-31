@@ -701,7 +701,7 @@ test('a retry refuses an observed release whose tag was deleted while a branch h
 	const refused = await retry();
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
-		'Workflow ref widget-v1.2.0 no longer exists',
+		'Tag widget-v1.2.0 no longer exists. Release 1.2.0 again.',
 	]);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(1);
 });
@@ -714,7 +714,7 @@ test('a retry refuses a shorthand tag pattern whose tag was deleted while a bran
 	const refused = await retry();
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
-		'Workflow ref widget-v1.2.0 no longer exists',
+		'Tag widget-v1.2.0 no longer exists. Release 1.2.0 again.',
 	]);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(1);
 });
@@ -1140,7 +1140,7 @@ test('a retry refuses an exact tag ref whose tag was deleted while a branch has 
 	const refused = await retry();
 	expect([refused.status, field(refused.body, 'error')]).toEqual([
 		422,
-		'Workflow ref widget-v1.2.0 no longer exists',
+		'Tag widget-v1.2.0 no longer exists. Release 1.2.0 again.',
 	]);
 	expect(repository.runs.find(run => run.id === 9001)?.attempt).toBe(1);
 });
@@ -1898,7 +1898,7 @@ test('a missing or moved tag cannot offer to edit the workflow', async () => {
 	const preview = await api('/api/executions/recovery-setup/preview', { id: failed.id });
 	expect([preview.status, field(preview.body, 'error')]).toEqual([
 		422,
-		'Tag widget-v1.2.0 no longer points at the original commit',
+		'Tag widget-v1.2.0 no longer exists. Release 1.2.0 again.',
 	]);
 });
 
