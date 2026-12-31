@@ -372,16 +372,22 @@ itself translate arbitrary existing workflow inputs or preparation outputs.
 
 ## Version tags and moving aliases
 
-Set `refs.phase` to `version` on the release workflow. The service publishes
-the version and companion module tags together. Beepboop signs
-them. Set `kind` to `annotated` or `lightweight` for unsigned tags. Distribution releases require signing and immutable
-Releases. The distribution commit becomes the target for both phases.
+Set `refs.phase` to `version` on the release workflow:
+
+```json
+{ "phase": "version", "prefix": "rshellcheck-v", "kind": "signed" }
+```
+
+The service publishes the version and companion module tags together. `signed`
+is the default for version tags. Set `kind` to `annotated` or `lightweight` for
+unsigned tags. Distribution releases require signing and immutable Releases. The
+distribution commit becomes the target for both phases.
 
 For a separate aliases workflow, include the release and any required registry
 operations in its dependencies. Use the same version prefix in both phases.
 For example, the following `refs` policy looks up `rshellcheck-v3.0.0` for
 a release of 3.0.0. If the approved commit has `"version": "0.12.0"` in
-`tools/oracle.json`, the service signs `upstream-0.12.0` at that commit.
+`tools/oracle.json`, the service points `upstream-0.12.0` at that commit.
 
 ```json
 {
@@ -392,7 +398,7 @@ a release of 3.0.0. If the approved commit has `"version": "0.12.0"` in
     {
       "prefix": "upstream-",
       "metadata": { "path": "tools/oracle.json", "format": "json", "key": ["version"] },
-      "kind": "signed"
+      "kind": "lightweight"
     }
   ]
 }
