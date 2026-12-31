@@ -34,7 +34,7 @@ import { dispatchedExecution } from '@/release/domain/execution/dispatched-execu
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { checkArtifactBudget, stageEdits } from '@/release/domain/freeze-edits.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
-import { releaseTagTarget, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { releaseTagTarget, sameRelease } from '@/release/domain/identity-keys.ts';
 
 import {
 	isSubmissionEdit,
@@ -117,7 +117,7 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	const tag = identity.ref.slice(tagRefPrefix.length);
 	const release = (yield* Effect.forEach(execution.dependencies, read)).find(parent =>
 		parent?.operation === releaseOperation && parent.state === 'succeeded' && parent.version === execution.version
-		&& sameReleaseEvent(execution, parent) && releaseTagTarget(parent) === identity.sha
+		&& sameRelease(execution, parent) && releaseTagTarget(parent) === identity.sha
 		&& githubRelease(parent)?.tag === tag
 	);
 	if (!release) return yield* forbidden(mismatch);

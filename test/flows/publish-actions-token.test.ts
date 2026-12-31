@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import type { Repository } from '@root/test/support/github.ts';
+import { botId, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { widget } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
@@ -135,7 +136,7 @@ test('the Actions workflow publishes its own commit after master moved on, from 
 		if (path.endsWith('/attempts/1')) return Response.json({ run_started_at: '2026-11-17T12:00:00Z' });
 		return world.github.handle(request);
 	});
-	const promote = async (receipt = digest, environment = 'tag') =>
+	const promote = async (receipt = digest, environment = 'tag', actorId = ownerId) =>
 		bearer(
 			world,
 			await world.runToken({
@@ -145,6 +146,7 @@ test('the Actions workflow publishes its own commit after master moved on, from 
 				file: 'publish-actions.yml',
 				event: 'push',
 				environment,
+				actorId,
 			}),
 		)('/api/workflow/promote-refs', { kind: 'actions', artifact: { id: 456, digest: receipt } });
 	const other = 'sha256:' + '0'.repeat(64);
@@ -154,6 +156,8 @@ test('the Actions workflow publishes its own commit after master moved on, from 
 	const published = await promote();
 	expect(published.status, JSON.stringify(published.body)).toBe(200);
 	expect((await promote()).body).toEqual(published.body);
+	expect((await promote(digest, 'tag', botId)).status).toBe(200);
+	expect((await promote(digest, 'tag', 77)).status).toBe(403);
 	expect((await promote(other)).status).toBe(422);
 	expect(signatures).toHaveLength(2);
 	expect(downloads).toBe(1);

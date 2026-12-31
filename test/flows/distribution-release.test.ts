@@ -15,6 +15,7 @@ import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { Store } from '@/automation/store.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
+import { executionIdentifier } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { requireReady } from '@/domain/repository.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
@@ -49,6 +50,7 @@ async function fixture(
 		companion?: boolean;
 		longComparison?: boolean;
 		tagAliases?: boolean;
+		tagRelease?: boolean;
 	} = {},
 ) {
 	key = signingKey('Release Maintainer <release@example.com>');
@@ -78,11 +80,10 @@ async function fixture(
 					aliases: {
 						file: 'aliases.yml',
 						needs: ['release'],
-						...(options.tagAliases ? { ref: 'refs/tags/v*' } : {}),
-						refs: {
-							phase: 'aliases',
-							aliases: ['major', 'minor'],
-						},
+						...(options.tagAliases || options.tagRelease ? { ref: 'refs/tags/v*' } : {}),
+						...(options.tagRelease
+							? { publications: ['github-release:octo/widget'] }
+							: { refs: { phase: 'aliases', aliases: ['major', 'minor'] } }),
 					},
 				},
 			},
@@ -615,6 +616,28 @@ test('aliases that run on the distribution tag move to the verified build', asyn
 	expect(repository.refs.get('tags/v1')).toBe(commit);
 	expect(repository.refs.get('tags/v1.2')).toBe(commit);
 	expect((await coordinator.execution(id))?.sourceSha).toBe(source);
+});
+
+test('a workflow that runs on the distribution tag publishes the release of the verified build', async () => {
+	const { coordinator, releaseExecution, repository, startTagAliases } = await fixture({ tagRelease: true });
+	const { id } = releaseExecution.execution;
+	const { commit } = defined((await coordinator.refs(id, releaseExecution.identity, files)).distribution);
+	await coordinator.publishRelease(id, releaseExecution.identity);
+	await completeRun(repository, releaseExecution.identity.runId, 'success');
+	const run = await startTagAliases();
+	run.status = 'in_progress';
+	const identity = runIdentity(repository, run, 'aliases.yml');
+	const tagExecution = executionIdentifier.make(defined(run.inputs.beepboop_execution_id));
+	await begin(world, identity, tagExecution, 'main', configuredOperationNamed('aliases'));
+	const published = await coordinator.publishRelease(tagExecution, {
+		...releaseExecution.identity,
+		runId: run.id,
+		sha: run.headSha,
+		workflowSha: run.headSha,
+		ref: 'refs/tags/v1.2.3',
+		workflowRef: `${repository.name}/.github/workflows/aliases.yml@refs/tags/v1.2.3`,
+	});
+	expect(published.release).toMatchObject({ tag: 'v1.2.3', commit });
 });
 
 test('deleting the tags of one distribution one after the other brings each back unchanged', async () => {
