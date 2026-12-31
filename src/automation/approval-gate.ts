@@ -11,7 +11,7 @@ import { metadataProblems } from '@/discovery/domain/analysis/package-metadata.t
 import type { CheckJob } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import { checkJobs, deploys } from '@/discovery/domain/workflow-analysis/deployment-jobs.ts';
 import type { Actor } from '@/domain/audit.ts';
-import { operations } from '@/domain/configuration/schema.ts';
+import { runners } from '@/domain/configuration/schema.ts';
 import { credentialExpired } from '@/domain/credential-policy.ts';
 import { startApprover } from '@/domain/execution-approvers.ts';
 import {
@@ -144,7 +144,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				const releaseFiles = new Set(
 					Object.values(subject.configuration.streams).flatMap(stream =>
 						[stream.prepare.workflow, stream.release.workflow, ...Object.values(stream.workflows)]
-							.flatMap(binding => binding ? [workflowPath(binding.file)] : [])
+							.flatMap(binding => binding?.file === undefined ? [] : [workflowPath(binding.file)])
 					),
 				);
 				// GitHub assigns the suite. A check's details URL is supplied by its
@@ -308,7 +308,7 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				if (!stream?.credentials.length) return undefined;
 				const record = yield* store.repositories.get(execution.repositoryId);
 				const defaultBranch = record?.defaultBranch ?? execution.workflow?.ref ?? '';
-				const bindings = [...operations(stream)].flatMap(([operation, binding]) => {
+				const bindings = [...runners(stream)].flatMap(([operation, binding]) => {
 					if (binding.mode === 'observe') return [];
 					const ref = binding.ref ?? defaultBranch;
 					return [{

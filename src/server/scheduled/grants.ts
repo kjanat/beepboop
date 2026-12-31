@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { AutomationService } from '@/automation/service.ts';
 import { isRuntimeGrant } from '@/credentials/grant.ts';
 import { beepboopActor } from '@/domain/audit.ts';
-import { operationNamed, operations } from '@/domain/configuration/schema.ts';
+import { operationNamed, runners } from '@/domain/configuration/schema.ts';
 import type { RuntimeGrant } from '@/domain/credential-grants.ts';
 import { registryAliases } from '@/domain/credential-grants.ts';
 import { qualifiedRefName } from '@/domain/git-ref-names.ts';
@@ -20,7 +20,7 @@ function registry(grant: RuntimeGrant) {
 
 function configured(grant: RuntimeGrant, repository: ReadyRepository) {
 	return grant.repository === repository.name && streamEntries(repository.configuration.streams).some(([, stream]) => {
-		const binding = operationNamed(operations(stream), grant.operation);
+		const binding = operationNamed(runners(stream), grant.operation);
 		return stream.credentials.includes(grant.alias) && binding?.file === grant.workflow
 			&& qualifiedRefName(binding.ref ?? repository.defaultBranch) === grant.ref;
 	});
@@ -39,7 +39,7 @@ const grantReview = Effect.fnUntraced(function*(
 	let checked = false;
 	for (const [stream, configuration] of streamEntries(repository.configuration.streams)) {
 		if (grant.bootstrap && stream !== grant.bootstrap.stream) continue;
-		const binding = operationNamed(operations(configuration), grant.operation);
+		const binding = operationNamed(runners(configuration), grant.operation);
 		if (
 			!binding || binding.file !== grant.workflow
 			|| qualifiedRefName(binding.ref ?? repository.defaultBranch) !== grant.ref

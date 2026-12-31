@@ -641,8 +641,9 @@ export class PushReleaseStarts {
 			const workflows = repository.configuration.streams[streamName]?.workflows ?? {};
 			let tagged: Package[] | undefined;
 			for (const [operation, binding] of Object.entries(workflows)) {
+				const { file } = binding;
 				if (
-					binding.mode !== 'observe'
+					binding.mode !== 'observe' || file === undefined
 					|| !matchesRef(binding.ref ?? repository.defaultBranch, `refs/tags/${tag.name}`)
 				) continue;
 				const dependents = Object.values(workflows).filter(next =>
@@ -672,7 +673,7 @@ export class PushReleaseStarts {
 				);
 				const run = runs
 					.filter(run =>
-						run.path === workflowPath(binding.file) && run.head_branch === tag.name
+						run.path === workflowPath(file) && run.head_branch === tag.name
 						&& run.status === 'completed'
 					)
 					.sort((left, right) => right.id - left.id)[0];
@@ -688,7 +689,7 @@ export class PushReleaseStarts {
 					yield* this.ports.observeRun(repository.id, run.id);
 					yield* this.ports.audit(beepboopActor, 'execution.backfill', `${repository.name}:${tag.name}:${run.id}`);
 				}
-				return { run: run.id, file: binding.file, covered };
+				return { run: run.id, file, covered };
 			}
 			return undefined;
 		});

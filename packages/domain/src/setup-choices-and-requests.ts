@@ -95,7 +95,7 @@ const operation = strictStruct(mutableStruct(operationFields).fields).check(
 	Schema.makeFilter(operationDependencyProblem),
 );
 export const actionReleaseWorkflowFile = 'release.yml';
-export const actionAliasesOperation = decodeSync(configuredOperation, 'aliases');
+/** The alias workflow that setup generated before Beepboop moved aliases itself. */
 export function actionAliasesWorkflowFile(stream: StreamName): string {
 	return `${stream === defaultStreamName ? 'action' : stream}-aliases.yml`;
 }

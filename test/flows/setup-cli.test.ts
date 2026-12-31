@@ -132,7 +132,7 @@ runs:
 	});
 	expect([result.exitCode, result.stderr.join('')]).toEqual([0, '']);
 	expect(session.prompts.some(prompt => prompt.message === 'main: adopt action release refs?')).toBe(true);
-	expect(result.stdout.join('')).toContain('action-aliases.yml');
+	expect(result.stdout.join('')).not.toContain('action-aliases.yml');
 	expect(repository.pulls).toHaveLength(0);
 });
 

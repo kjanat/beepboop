@@ -145,6 +145,10 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 						return;
 					}
 				}
+				if (execution.workflow && execution.workflow.file === undefined) {
+					if (cause.kind === 'retry-requested') yield* prepareRetry(execution, sets);
+					return redispatched(execution, publications, cause, { kind: 'new-run' });
+				}
 				const resumesCorrection = run !== null && (yield* commits.retryChangelog(execution, run, token));
 				if (!resumesCorrection) {
 					const moved = yield* commits.moved(execution, token, { observedRef: run?.head_branch ?? undefined });
@@ -214,6 +218,23 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					return status.holder === holder || (capacity && heldByEarlierAttempt(status.holder, run.id, run.run_attempt));
 				});
 			});
+			const moveAliases = Effect.fnUntraced(function*(execution: Execution) {
+				const outcome = yield* Effect.result(refs.moveAliases(execution));
+				const current = yield* executions.get(execution.id);
+				const attempts = current.attempts + 1;
+				if (outcome._tag === 'Success') {
+					return yield* executions.put(
+						inState(withoutReason({ ...current, attempts, notBefore: undefined }), 'succeeded'),
+					);
+				}
+				const reason = decodeError(outcome.failure);
+				if (outcome.failure.problem.code === 'precondition' || attempts > automaticRetries) {
+					return yield* executions.put(inState({ ...current, attempts, reason }, 'failed'));
+				}
+				const notBefore = (yield* Clock.currentTimeMillis) + initialCapacityDelay;
+				yield* executions.put(inState({ ...current, attempts, notBefore, reason }, 'ready'));
+				yield* planner.requestReconcile(notBefore);
+			});
 			const dispatch = Effect.fnUntraced(function*(
 				execution: Execution,
 				all: Execution[],
@@ -223,6 +244,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				const clock = yield* Clock.Clock;
 				const workflow = execution.workflow;
 				if (!workflow) return yield* precondition('Execution has no runner');
+				const { file } = workflow;
 				if (execution.archives && (yield* archives.pending(execution))) return;
 				const token = yield* gateway.token(execution.repository, execution.repositoryId, {
 					contents: 'read',
@@ -328,8 +350,8 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 					}
 					return;
 				}
-				if (statesAwaitingTheDispatchedWorkflowRun.includes(execution.state)) {
-					const data = yield* listWorkflowDispatchRuns(gateway, execution.repository, workflow.file, token);
+				if (file !== undefined && statesAwaitingTheDispatchedWorkflowRun.includes(execution.state)) {
+					const data = yield* listWorkflowDispatchRuns(gateway, execution.repository, file, token);
 					const matches = data.workflow_runs.filter(
 						(run) =>
 							run.display_title === expectedRunTitle(execution)
@@ -361,6 +383,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				if (!dependenciesReady(execution, all) || (execution.notBefore ?? 0) > clock.currentTimeMillisUnsafe()) {
 					return;
 				}
+				if (file === undefined) return yield* moveAliases(execution);
 				if (busy.has(execution.stream)) {
 					const releaseId = execution.releaseSet?.workflowId;
 					// Independent operations within one frozen release may run together.
@@ -393,7 +416,7 @@ export class Dispatcher extends Context.Service<Dispatcher, {
 				yield* executions.put(
 					dispatchingSince({ ...ready, attempts: ready.attempts + 1 }, clock.currentTimeMillisUnsafe()),
 				);
-				const dispatched = yield* Effect.result(dispatchWorkflowRun(gateway, ready.repository, workflow.file, token, {
+				const dispatched = yield* Effect.result(dispatchWorkflowRun(gateway, ready.repository, file, token, {
 					ref: workflow.ref,
 					inputs: {
 						...workflow.inputs,

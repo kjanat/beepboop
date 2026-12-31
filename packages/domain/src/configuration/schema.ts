@@ -109,16 +109,18 @@ const bindingFields = {
 	required: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 	setup: Schema.optional(workflowSetupValue),
 };
-export const bindingValue = mutableStruct(bindingFields);
+export const runnerValue = mutableStruct(bindingFields);
+/** Beepboop itself does an operation without a file. */
+export const bindingValue = mutableStruct({ ...bindingFields, file: Schema.optional(Schema.String) });
 export const streamPrepareFields = {
 	strategy: Schema.optional(Schema.Literals(['managed', 'workflow'])),
-	workflow: Schema.optional(bindingValue),
+	workflow: Schema.optional(runnerValue),
 	versionLands: Schema.optional(versionLandingSchema),
 	versionPrMerge: Schema.optional(versionPrMergeSchema),
 };
 export const streamReleaseFields = {
 	publishWhen: publishWhenSchema,
-	workflow: Schema.optional(bindingValue),
+	workflow: Schema.optional(runnerValue),
 };
 const streamValue = mutableStruct({
 	versionFiles: Schema.optional(mutableArray(versionFileSchema)),
@@ -215,69 +217,91 @@ const cron = refined(
 	utcCronMessage,
 );
 
-function bindingSchema() {
-	const shape = strictStruct({
-		...bindingFields,
-		file: Schema.String.check(matchesPattern(workflowFilePattern, { message: 'Workflow must be a filename' })),
-		ref: Schema.optional(workflowRefSchema),
-		needs: Schema.optional(mutableArray(nonempty)),
-		needsJobs: Schema.optional(
-			mutableRecord(
-				identifier,
-				mutableArray(Schema.String.check(matchesPattern(jobKeyPattern))).check(Schema.isMinLength(1)),
-			),
-		).annotate({
-			description:
-				'Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation',
-		}),
-		schedule: Schema.optional(cron),
-		publications: Schema.optional(packageReferences),
-		releaseAssets: Schema.optional(packageReferences).annotate({
-			description: 'Attach verified archives from direct upstream publications to the GitHub release',
-		}),
-		refs: Schema.optional(refPolicy),
-		setup: Schema.optional(workflowSetup),
+const workflowFile = Schema.String.check(
+	matchesPattern(workflowFilePattern, { message: 'Workflow must be a filename' }),
+);
+const inputFields = {
+	...bindingFields,
+	ref: Schema.optional(workflowRefSchema),
+	needs: Schema.optional(mutableArray(nonempty)),
+	needsJobs: Schema.optional(
+		mutableRecord(
+			identifier,
+			mutableArray(Schema.String.check(matchesPattern(jobKeyPattern))).check(Schema.isMinLength(1)),
+		),
+	).annotate({
+		description:
+			'Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation',
+	}),
+	schedule: Schema.optional(cron),
+	publications: Schema.optional(packageReferences),
+	releaseAssets: Schema.optional(packageReferences).annotate({
+		description: 'Attach verified archives from direct upstream publications to the GitHub release',
+	}),
+	refs: Schema.optional(refPolicy),
+	setup: Schema.optional(workflowSetup),
+};
+
+function checkBinding(binding: Omit<WorkflowBinding, 'file'>, ctx: ValidationContext): void {
+	if (
+		binding.backfill && (binding.mode !== 'dispatch' || binding.refs || binding.each || binding.schedule
+			|| binding.needs?.length || binding.artifactInputs?.length)
+	) {
+		issue(
+			ctx,
+			'reserved-operation',
+			'Backfill requires standalone dispatch without refs, a schedule or dependencies',
+			[
+				'backfill',
+			],
+		);
+	}
+	if (
+		binding.each
+		&& (binding.outputs !== undefined || binding.artifactInputs !== undefined || binding.refs !== undefined)
+	) {
+		issue(ctx, 'each-package-input', 'Per-package workflows cannot declare outputs, artifact inputs or refs', [
+			'each',
+		]);
+	}
+	for (const key of Object.keys(binding.inputs ?? {})) {
+		if (key === executionIdInput || (binding.each && key === 'package')) {
+			issue(ctx, 'reserved-operation', `Input ${key} is set by Beepboop`, ['inputs', key]);
+		}
+	}
+	const ids = (binding.outputs ?? []).map(output => output.id);
+	if (new Set(ids).size !== ids.length) issue(ctx, 'duplicate-identity', 'Duplicate output', ['outputs']);
+}
+
+/** Beepboop moves aliases itself. Everything else that an operation can do needs a workflow. */
+function checkWithoutFile(binding: WorkflowBinding, ctx: ValidationContext): void {
+	const { refs, needs: _needs, required: _required, ref: _ref, ...others } = binding;
+	const unused = Object.values(others).every(value =>
+		value === undefined || (typeof value === 'object' && !Object.keys(value).length)
+	);
+	if (refs?.phase !== 'aliases' || refs.promotionJob !== undefined || !unused) {
+		ctx.addIssue({ message: 'Name a workflow file. Without one, Beepboop only moves aliases', path: ['file'] });
+	}
+}
+
+function withArtifactNeeds<Binding extends Pick<WorkflowBinding, 'needs' | 'artifactInputs'>>(binding: Binding) {
+	const { needs, artifactInputs } = binding;
+	return needs === undefined && !artifactInputs
+		? binding
+		: { ...binding, needs: [...new Set([...(needs ?? []), ...(artifactInputs ?? []).map(input => input.operation)])] };
+}
+
+function operationSchema() {
+	const file = Schema.optional(workflowFile).annotate({
+		description: 'Leave this out to let Beepboop move the aliases in refs itself',
 	});
-	const checked = withValidation(shape, (binding, ctx) => {
-		if (
-			binding.backfill && (binding.mode !== 'dispatch' || binding.refs || binding.each || binding.schedule
-				|| binding.needs?.length || binding.artifactInputs?.length)
-		) {
-			issue(
-				ctx,
-				'reserved-operation',
-				'Backfill requires standalone dispatch without refs, a schedule or dependencies',
-				[
-					'backfill',
-				],
-			);
-		}
-		if (
-			binding.each
-			&& (binding.outputs !== undefined || binding.artifactInputs !== undefined || binding.refs !== undefined)
-		) {
-			issue(ctx, 'each-package-input', 'Per-package workflows cannot declare outputs, artifact inputs or refs', [
-				'each',
-			]);
-		}
-		for (const key of Object.keys(binding.inputs ?? {})) {
-			if (key === executionIdInput || (binding.each && key === 'package')) {
-				issue(ctx, 'reserved-operation', `Input ${key} is set by Beepboop`, ['inputs', key]);
-			}
-		}
-		const ids = (binding.outputs ?? []).map(output => output.id);
-		if (new Set(ids).size !== ids.length) issue(ctx, 'duplicate-identity', 'Duplicate output', ['outputs']);
+	const checked = withValidation(strictStruct({ ...inputFields, file }), (binding, ctx) => {
+		checkBinding(binding, ctx);
+		if (binding.file === undefined) checkWithoutFile(binding, ctx);
 	});
-	return mapped(checked, Schema.toType(bindingValue), binding => ({
-		...binding,
-		...(binding.needs === undefined && !binding.artifactInputs
-			? {}
-			: {
-				needs: [
-					...new Set([...(binding.needs ?? []), ...(binding.artifactInputs ?? []).map(input => input.operation)]),
-				],
-			}),
-	}), value => value);
+	return mapped(checked, Schema.toType(bindingValue), withArtifactNeeds, value => value).pipe(
+		Schema.annotateEncoded({ identifier: 'workflow' }),
+	);
 }
 
 export const defaultDistTags = { stable: 'latest', prerelease: 'next' };
@@ -287,15 +311,33 @@ const distTags = strictStruct({
 });
 const publicationNeeds = mutableRecord(nonempty, mutableArray(nonempty));
 
+/** Checks the written form, so the published JSON schema has the rule too. */
+function needsWorkflowFile<S extends Schema.Codec<unknown, { readonly workflow?: { readonly file?: string } }>>(
+	stage: S,
+) {
+	return Schema.flip(
+		Schema.flip(stage).check(
+			Schema.makeFilter(
+				({ workflow }) =>
+					!workflow || workflow.file !== undefined || { path: ['workflow', 'file'], issue: 'Name a workflow file' },
+				{ toJsonSchema: () => ({ properties: { workflow: { required: ['file'] } } }) },
+			),
+		),
+	);
+}
+function runner(binding: WorkflowBinding | undefined): RunnerBinding | undefined {
+	return binding?.file === undefined ? undefined : { ...binding, file: binding.file };
+}
+
 function streamSchema() {
-	const binding = bindingSchema().pipe(Schema.annotateEncoded({ identifier: 'workflow' }));
-	const optionalBinding = Schema.optional(binding);
-	const workflows = mutableRecord(identifier, binding);
+	const operation = operationSchema();
+	const optionalBinding = Schema.optional(operation);
+	const workflows = mutableRecord(identifier, operation);
 	const releaseInput = strictStruct({
 		publishWhen: Schema.optional(publishWhenSchema).annotate({ description: publishWhenDescription }),
 		approval: Schema.optional(Schema.Literals(legacyApprovalPolicies)).annotate({ deprecated: true }),
 		workflow: optionalBinding,
-	}).pipe(Schema.annotateEncoded({ identifier: 'releaseStage' }));
+	}).pipe(needsWorkflowFile).pipe(Schema.annotateEncoded({ identifier: 'releaseStage' }));
 	const shape = strictStruct({
 		versionScope: Schema.optional(versionScopeSchema).annotate({ description: versionScopeDescription }),
 		versioning: Schema.optional(Schema.Literals(legacyVersionings)).annotate({ deprecated: true }),
@@ -314,7 +356,7 @@ function streamSchema() {
 			versionLands: Schema.optional(versionLandingSchema).annotate({ description: versionLandsDescription }),
 			bump: Schema.optional(legacyVersionLandingSchema).annotate({ deprecated: true }),
 			versionPrMerge: Schema.optional(versionPrMergeSchema).annotate({ description: versionPrMergeDescription }),
-		}).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+		}).pipe(needsWorkflowFile).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
 		release: Schema.optional(releaseInput),
 		promote: Schema.optional(releaseInput).annotate({ deprecated: true }),
 		startFrom: Schema.optional(releaseStarts),
@@ -339,6 +381,7 @@ function streamSchema() {
 	});
 	return mapped(shape, Schema.toType(streamValue), stream => {
 		const release = stream.release ?? stream.promote ?? {};
+		const releaseWorkflow = runner(release.workflow), prepareWorkflow = runner(stream.prepare.workflow);
 		const publicationNeeds = stream.publicationNeeds ?? stream.needs;
 		return {
 			...(stream.versionFiles === undefined ? {} : { versionFiles: stream.versionFiles }),
@@ -351,7 +394,7 @@ function streamSchema() {
 			concurrency: stream.concurrency,
 			prepare: {
 				...(stream.prepare.strategy === undefined ? {} : { strategy: stream.prepare.strategy }),
-				...(stream.prepare.workflow ? { workflow: stream.prepare.workflow } : {}),
+				...(prepareWorkflow ? { workflow: prepareWorkflow } : {}),
 				...(stream.prepare.versionLands
 					? { versionLands: stream.prepare.versionLands }
 					: stream.prepare.bump
@@ -362,7 +405,7 @@ function streamSchema() {
 			release: {
 				publishWhen: release.publishWhen
 					?? (release.approval ? publishWhenOfLegacyApproval[release.approval] : defaultPublishWhen),
-				...(release.workflow ? { workflow: release.workflow } : {}),
+				...(releaseWorkflow ? { workflow: releaseWorkflow } : {}),
 			},
 			...(stream.startFrom ?? stream.start
 				? { startFrom: configurableStartsOnly(stream.startFrom ?? stream.start ?? []) }
@@ -431,7 +474,8 @@ const winget = mapped(
 	value => value,
 );
 
-export type WorkflowBinding = Decoded<ReturnType<typeof bindingSchema>>;
+export type RunnerBinding = Decoded<typeof runnerValue>;
+export type WorkflowBinding = Decoded<typeof bindingValue>;
 export type Stream = Decoded<ReturnType<typeof streamSchema>>;
 export type Subscription = Decoded<ReturnType<typeof subscriptionSchema>>;
 export function operations(stream: Stream): ReadonlyMap<Operation, WorkflowBinding> {
@@ -447,10 +491,20 @@ export function operations(stream: Stream): ReadonlyMap<Operation, WorkflowBindi
 	return result;
 }
 
-export function operationNamed(
-	configured: ReadonlyMap<Operation, WorkflowBinding>,
+/** The operations that run in a workflow of the repository. */
+export function runners(stream: Stream): ReadonlyMap<Operation, RunnerBinding> {
+	const result = new Map<Operation, RunnerBinding>();
+	for (const [operation, binding] of operations(stream)) {
+		const found = runner(binding);
+		if (found) result.set(operation, found);
+	}
+	return result;
+}
+
+export function operationNamed<Binding extends WorkflowBinding>(
+	configured: ReadonlyMap<Operation, Binding>,
 	name: string,
-): WorkflowBinding | undefined {
+): Binding | undefined {
 	const operation = parseOperation(name);
 	return operation === undefined ? undefined : configured.get(operation);
 }

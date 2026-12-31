@@ -60,8 +60,9 @@ configuration file model and the schemas of the API contract.
   - *Do not use* `promote` (deprecated alias), `promotion`, `publish` for the operation
 - **configured operation** An operation that `streams.<s>.workflows` names, such as `aliases`.
   - *Code* `ConfiguredOperation`, `configuredOperation`, `operations(stream)`
-- **workflow binding** The workflow file, ref, inputs, mode and publications that run one operation.
-  - *Code* `WorkflowBinding`, `bindingValue`, `bindingSchema`
+- **workflow binding** The workflow file, ref, inputs, mode and publications that run one operation. Beepboop itself
+  runs an operation that moves aliases and has no file.
+  - *Code* `WorkflowBinding`, `bindingValue`, `operationSchema`, `RunnerBinding` when there is a file
 - **binding mode** `dispatch`: Beepboop starts the workflow. `observe`: the workflow starts itself
   and Beepboop watches it.
   - *Code* `BindingMode`, `bindingModes`, `observeMode`, `dispatchMode`

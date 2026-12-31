@@ -121,6 +121,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 		after: string | undefined,
 		actor: Actor,
 	) => Effect.Effect<PackageTagPage, DomainError>;
+	/** Moves the aliases of an operation that has no workflow. */
+	readonly moveAliases: (execution: Execution) => Effect.Effect<void, DomainError>;
 	readonly tagPackagesLater: (committed: ExecutionCommitted) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/RefPublication') {
 	static readonly layer = Layer.effect(
@@ -586,6 +588,16 @@ export class RefPublication extends Context.Service<RefPublication, {
 				) {
 					return yield* precondition('Ref operation workflow mismatch');
 				}
+				return yield* landRefs(execution, policy, version, request, identity);
+			});
+			const landRefs = Effect.fnUntraced(function*(
+				execution: Execution,
+				policy: RefPolicy,
+				version: string,
+				request: RefsRequest,
+				identity?: RunIdentity,
+			) {
+				const { id } = execution;
 				const release = yield* completedRelease(execution);
 				if (!release) {
 					return yield* precondition('Ref operation requires a completed release');
@@ -600,7 +612,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					if (request._tag === 'ConfirmRefs') return [];
 					if (request._tag === 'PlanRefs') return request.files;
 
-					if (!policy.distribution) return yield* precondition('Unexpected distribution artifact');
+					if (!policy.distribution || !identity) return yield* precondition('Unexpected distribution artifact');
 					return yield* readDistributionArtifact(gateway, {
 						artifact: request.artifact,
 						identity,
@@ -863,6 +875,11 @@ export class RefPublication extends Context.Service<RefPublication, {
 			});
 
 			return RefPublication.of({
+				moveAliases: Effect.fnUntraced(function*(execution: Execution) {
+					const { workflow, version } = execution;
+					if (workflow?.refs?.phase !== 'aliases' || !version) return yield* precondition('No aliases to move');
+					yield* landRefs(execution, workflow.refs, version, { _tag: 'PlanRefs', files: [] });
+				}),
 				refs: publishRefs,
 				distributionProblem,
 				completedRelease,

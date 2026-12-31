@@ -31,7 +31,6 @@ import { prepareOperation, releaseOperation, reservedOperations } from '@/domain
 import { startWorkflowFile } from '@/domain/release-start.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import {
-	actionAliasesOperation,
 	actionAliasesWorkflowFile,
 	choosesVersionLanding,
 	setupChoicesSchema,
@@ -495,7 +494,7 @@ function drafted(
 			const configuredStream = resolved?.streams[selection.name];
 			const savedStream = baseline.saved?.streams.find(stream => stream.name === selection.name);
 			const previous = (binding: WorkflowBinding | undefined, saved: SetupWorkflow | undefined) =>
-				binding?.setup
+				binding?.setup && binding.file !== undefined
 					? { ...binding.setup, file: binding.file }
 					: binding && binding.file === saved?.file
 					? saved
@@ -768,55 +767,30 @@ function drafted(
 				}
 			}
 			if (selection.actionRelease && selection.release) {
-				const file = actionAliasesWorkflowFile(selection.name);
 				const previousAlias = workflows.aliases, aliasRefs = previousAlias?.refs;
-				const ownedAlias = previousAlias?.file === file && aliasRefs?.phase === 'aliases'
-					&& previousAlias.needs?.length === 1 && previousAlias.needs[0] === releaseOperation
+				const generated = actionAliasesWorkflowFile(selection.name);
+				const ownedAlias = (previousAlias?.file === undefined || previousAlias.file === generated)
+					&& aliasRefs?.phase === 'aliases'
+					&& previousAlias?.needs?.length === 1 && previousAlias.needs[0] === releaseOperation
 					&& standardActionAliases(aliasRefs.aliases);
-				if (
-					selectedFiles.has(file) || Object.keys(previousAlias ?? {}).length > 0 && !ownedAlias
-					|| snapshot.paths.includes(workflowPath(file)) && !ownedAlias
-				) {
+				if (Object.keys(previousAlias ?? {}).length > 0 && !ownedAlias) {
 					blockers.push(
-						`${file}: the aliases operation or workflow is already in use; resolve the collision before adopting action releases.`,
+						`${selection.name}: the aliases operation is already in use; resolve the collision before adopting action releases.`,
 					);
 				} else {
-					selectedFiles.add(file);
-					const alias: SetupWorkflow = {
-						file,
-						existingTriggers: 'replace-with-dispatch',
-						commands: '',
-						publicationSteps: {},
-						tagPrefix: selection.release.tagPrefix ?? 'v',
-					};
 					bindings.aliases = {
-						file,
-						ref: snapshot.repository.defaultBranch,
 						needs: [releaseOperation],
-						publications: [],
 						refs: {
 							...(ownedAlias ? aliasRefs : {}),
 							phase: 'aliases',
-							prefix: alias.tagPrefix,
+							prefix: selection.release.tagPrefix ?? 'v',
 							aliases: ['major', 'minor'],
 						},
 					};
 					updated.workflows = bindings;
-					const generated = yield* render(actionRef =>
-						integrateWorkflow(
-							actionRef,
-							snapshot,
-							selection.name,
-							actionAliasesOperation,
-							alias,
-							[],
-							choices.actionsRevision,
-						)
-					);
-					blockers.push(...generated.blockers);
-					notes.push(...generated.notes);
-					const path = workflowPath(file), before = snapshot.files[path] ?? '';
-					if (before !== generated.content) edits.push({ path, before, after: generated.content });
+					if (ownedAlias && snapshot.paths.includes(workflowPath(generated))) {
+						notes.push(`${generated}: Beepboop now moves the aliases itself. Delete this workflow.`);
+					}
 				}
 			}
 			if (selection.versionPrMerge) {
@@ -1000,15 +974,11 @@ function drafted(
 		const usedRefs = new Set(edits.flatMap(edit => isWorkflowPath(edit.path) ? workflowActionRefs(edit.after) : []));
 		const refPrefix = beepboopActionReference('publish-refs', '');
 		const selectedRefs = new Set(usedRefs);
-		for (const { release, actionRelease, name } of choices.streams) {
+		for (const { release } of choices.streams) {
 			if (!release) continue;
-			const files = [release.file];
-			if (actionRelease) files.push(actionAliasesWorkflowFile(name));
-			for (const file of files) {
-				const path = workflowPath(file);
-				if (edits.some(edit => edit.path === path)) continue;
-				for (const ref of workflowActionRefs(snapshot.files[path])) selectedRefs.add(ref);
-			}
+			const path = workflowPath(release.file);
+			if (edits.some(edit => edit.path === path)) continue;
+			for (const ref of workflowActionRefs(snapshot.files[path])) selectedRefs.add(ref);
 		}
 		for (const ref of selectedRefs) {
 			if (!ref.startsWith(refPrefix)) continue;

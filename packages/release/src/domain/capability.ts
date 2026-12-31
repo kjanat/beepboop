@@ -1,4 +1,5 @@
-import { operations } from '@/domain/configuration/schema.ts';
+import type { RunnerBinding } from '@/domain/configuration/schema.ts';
+import { runners } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
 import { prepareOperation } from '@/domain/release-operation.ts';
@@ -8,7 +9,7 @@ import { defaultVersionLanding } from '@/domain/setup-terms.ts';
 import type { StartRefusal } from '@/domain/start-refusal.ts';
 import { newVersionStartRefusal, streamStartRefusal } from '@/domain/start-refusal.ts';
 import { versionsInFiles } from '@/domain/version-tags.ts';
-import type { ReleasePlan, Stream, WorkflowBinding } from '@/release/domain/execution/types.ts';
+import type { ReleasePlan, Stream } from '@/release/domain/execution/types.ts';
 
 export interface ReleaseTrigger {
 	file: string;
@@ -23,12 +24,12 @@ export type ReleaseCapability =
 	| { kind: 'unpublishable' }
 	| { kind: 'releases'; workflow: string; automatic: boolean }
 	| { kind: 'prepares'; through: PreparationRoute; lands: VersionLanding };
-function dispatched(binding: WorkflowBinding | undefined): binding is WorkflowBinding {
+function dispatched(binding: RunnerBinding | undefined): binding is RunnerBinding {
 	return binding !== undefined && binding.mode !== 'observe';
 }
 
 export function releaseCapability(stream: Stream, inventory: Inventory): ReleaseCapability {
-	const bindings = [...operations(stream)];
+	const bindings = [...runners(stream)];
 	const publisher = stream.versionScope === 'per-package'
 		? bindings.find(([name, binding]) => name !== prepareOperation && dispatched(binding))?.[1]
 		: dispatched(stream.release.workflow)

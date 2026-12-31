@@ -184,16 +184,9 @@ trusted publishing on crates.io for the workflow file.
         }
       },
       "workflows": {
-        "move-aliases": {
-          "file": "move-aliases.yml",
-          "ref": "master",
+        "aliases": {
           "needs": ["release"],
-          "refs": {
-            "phase": "aliases",
-            "prefix": "v",
-            "aliases": ["major", "minor"],
-            "kind": "lightweight"
-          }
+          "refs": { "phase": "aliases", "aliases": ["major", "minor"] }
         }
       }
     }
@@ -229,7 +222,8 @@ Stream fields:
   start a release. Only an `action` entry, such as
   `{ "via": "action", "workflow": "start-release.yml" }`, is configurable.
 - `workflows` maps extra operation names to workflow bindings. The names
-  `prepare` and `release` are reserved.
+  `prepare` and `release` are reserved. Moving aliases needs no `file`:
+  Beepboop does it as soon as `needs` is done.
 - `credentials` lists secret aliases that the stream may request.
 - `publicationNeeds` maps a publication to the publications that must finish
   first. Setup derives it from Cargo dependencies, from the order of the

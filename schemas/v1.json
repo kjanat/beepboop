@@ -475,6 +475,15 @@
 								{
 									"type": "object",
 									"additionalProperties": {}
+								},
+								{
+									"properties": {
+										"workflow": {
+											"required": [
+												"file"
+											]
+										}
+									}
 								}
 							],
 							"propertyNames": {
@@ -1962,6 +1971,7 @@
 				},
 				"file": {
 					"type": "string",
+					"description": "Leave this out to let Beepboop move the aliases in refs itself",
 					"pattern": "^[\\w-][\\w.-]*\\.ya?ml$"
 				},
 				"ref": {
@@ -2246,9 +2256,6 @@
 					}
 				}
 			},
-			"required": [
-				"file"
-			],
 			"allOf": [
 				{
 					"type": "object",
@@ -2314,6 +2321,15 @@
 				{
 					"type": "object",
 					"additionalProperties": {}
+				},
+				{
+					"properties": {
+						"workflow": {
+							"required": [
+								"file"
+							]
+						}
+					}
 				}
 			],
 			"propertyNames": {

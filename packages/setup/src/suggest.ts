@@ -79,7 +79,7 @@ export function suggested(
 		const packages = current?.packages?.map(key) ?? [];
 		const covered = current?.packages ? packages : inventory.packages.filter(publishable).map(packageId);
 		const observe = Object.entries(current?.workflows ?? {}).flatMap(([binding, workflow]) => {
-			if (workflow.mode !== observeMode) return [];
+			if (workflow.mode !== observeMode || workflow.file === undefined) return [];
 			const needs = workflow.needs ?? [];
 			return [{
 				name: binding,
@@ -133,7 +133,7 @@ export function suggested(
 		};
 		const operations = Object.entries(current?.workflows ?? {}).flatMap(([operation, binding]) => {
 			const configuredName = safeDecode(configuredOperation, operation);
-			if (!configuredName.success || binding.mode === observeMode) return [];
+			if (!configuredName.success || binding.mode === observeMode || binding.file === undefined) return [];
 			const before = previous?.operations?.find(entry => entry.name === operation);
 			const input = generator(binding, before);
 			const needs = [...(binding.needs ?? [])];

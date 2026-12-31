@@ -149,7 +149,7 @@ runs:
 	expect(commands.required).toBe(false);
 	await act(form, 'preview');
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
-	expect(form.querySelector('.setup-result')?.textContent).toContain('action-aliases.yml');
+	expect(form.querySelector('.setup-result')?.textContent).not.toContain('action-aliases.yml');
 });
 
 test('distribution commands stay editable and are read from an existing reporting job', async () => {

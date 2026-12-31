@@ -51,8 +51,9 @@ destinations required for completion with `mustPublish` in the stream.
 Call [`actions/publish-refs`](../packages/actions/actions/publish-refs/README.md)
 after `begin` to publish the version tags. Beepboop verifies the OIDC request,
 creates the configured tag objects and updates all refs in a single transaction.
-A distribution can supply built files or an artifact ID and digest. Request
-moving aliases in a separate operation after its required publications succeed.
+A distribution can supply built files or an artifact ID and digest. Beepboop
+[moves aliases itself](release-planning.md#version-tags-and-moving-aliases)
+once the publications they need succeed.
 Remove any `actions/token` step used only to push refs, along with its token
 and Git identity inputs. Keep credentials needed by other steps.
 
