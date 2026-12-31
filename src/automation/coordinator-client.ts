@@ -28,6 +28,7 @@ import type { RefPlan, RefState } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import type { InboxEvent } from '@/github/webhooks.ts';
+import { retryTransient } from '@/kernel/http/retry.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import {
@@ -387,7 +388,16 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 		): Effect.Effect<void, DomainError> => call(Schema.Undefined, repositoryId, rpc);
 		return Layer.succeed(CoordinatorClient, {
 			execution: (repositoryId, id) =>
-				call(Schema.UndefinedOr(executionSchema), repositoryId, rpc => rpc.execution(id)),
+				call(Schema.UndefinedOr(executionSchema), repositoryId, rpc => rpc.execution(id)).pipe(
+					// A disconnected stub cannot be reused. Repeat only this read, acquiring a fresh stub each time.
+					retryTransient<DomainError>({
+						attempts: 3,
+						delay: 250,
+						while: ({ cause }) =>
+							cause instanceof Error && !('overloaded' in cause && cause.overloaded === true)
+							&& (('retryable' in cause && cause.retryable === true) || cause.message === 'Network connection lost.'),
+					}),
+				),
 			enqueue: (repositoryId, execution, inferredFromRef) =>
 				call(executionSchema, repositoryId, rpc => rpc.enqueue(execution, inferredFromRef)),
 			register: (repositoryId, id, identity, deadline) =>
