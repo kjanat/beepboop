@@ -1026,17 +1026,14 @@ export class RefPublication extends Context.Service<RefPublication, {
 						));
 					if (!unpublished && !(reason === 'retry' && missing)) return undefined;
 					if (!plan.distribution) return { tagMoves: unpublished ? unsigned : [] };
-					const changes = yield* Effect.forEach(
-						plan.changes,
-						change =>
-							Effect.map(
-								plannedTagOid(change, change === plan.changes[0] ? execution.confirmedTagOid : undefined),
-								oid =>
-									oid !== undefined && refs.some(ref => ref.name === change.name && ref.oid === oid)
-										? { ...change, expected: oid }
-										: change,
-							),
-					);
+					const changes = yield* Effect.forEach(plan.changes, change => {
+						const ref = refs.find(ref => ref.name === change.name);
+						if (!ref) return Effect.succeed({ ...change, expected: null });
+						return Effect.map(
+							plannedTagOid(change, change === plan.changes[0] ? execution.confirmedTagOid : undefined),
+							oid => ref.oid === oid ? { ...change, expected: oid } : change,
+						);
+					});
 					return { tagMoves: [], refPlan: { ...plan, changes, distribution: { ...plan.distribution, landed: true } } };
 				}),
 				reclaimable: Effect.fnUntraced(function*(

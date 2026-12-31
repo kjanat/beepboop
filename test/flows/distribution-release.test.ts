@@ -635,31 +635,31 @@ test.each(['push', 'workflow_dispatch'])(
 	},
 );
 
-test('a deleted companion tag is made again on the same distribution commit', async () => {
+test('deleting the tags of one distribution one after the other brings each back unchanged', async () => {
 	const { coordinator, releaseExecution, repository, api } = await fixture({ companion: true });
 	const { execution, identity } = releaseExecution;
 	const plan = await coordinator.refs(execution.id, identity, files);
 	await coordinator.publishRelease(execution.id, identity);
 	await completeRun(repository, identity.runId, 'success');
-	const companion = defined(repository.refs.get('tags/go/v1.2.3'));
 	for (const { id } of await executions(api)) {
 		if (id !== execution.id) await api('/api/executions/cancel', { id });
 	}
-	repository.refs.delete('tags/go/v1.2.3');
-	const reply = await api('/api/executions/recover', { id: execution.id, recovery: 'retry' });
-	expect(reply).toMatchObject({ status: 200 });
-	await world.wait(16_000);
-	const run = defined(repository.runs.findLast(entry => entry.path === '.github/workflows/publish.yml'));
-	run.status = 'in_progress';
-	await begin(world, runIdentity(repository, run, 'publish.yml'), execution.id, 'main', 'release');
-	const restored = await coordinator.refs(execution.id, {
-		...identity,
-		runId: run.id,
-		sha: run.headSha,
-		workflowSha: run.headSha,
-	}, files);
-	expect(restored.distribution).toMatchObject(defined(plan.distribution));
-	expect(repository.refs.get('tags/go/v1.2.3')).toBe(companion);
+	for (const tag of ['tags/go/v1.2.3', 'tags/v1.2.3']) {
+		const oid = defined(repository.refs.get(tag));
+		repository.refs.delete(tag);
+		const reply = await api('/api/executions/recover', { id: execution.id, recovery: 'retry' });
+		expect(reply).toMatchObject({ status: 200 });
+		await world.wait(16_000);
+		const run = defined(repository.runs.findLast(entry => entry.path === '.github/workflows/publish.yml'));
+		run.status = 'in_progress';
+		await begin(world, runIdentity(repository, run, 'publish.yml'), execution.id, 'main', 'release');
+		const again = { ...identity, runId: run.id, sha: run.headSha, workflowSha: run.headSha };
+		const restored = await coordinator.refs(execution.id, again, files);
+		expect(restored.distribution).toMatchObject(defined(plan.distribution));
+		expect(repository.refs.get(tag)).toBe(oid);
+		await coordinator.publishRelease(execution.id, again);
+		await completeRun(repository, run.id, 'success');
+	}
 });
 
 test('retrying a workflow that ran on a deleted distribution tag makes that tag again', async () => {
