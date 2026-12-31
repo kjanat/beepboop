@@ -18,7 +18,7 @@ import { configurationWarningCodes } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import { tagRefPrefix } from '@/domain/ref-pattern.ts';
+import { matchesRef, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import type { RefPlan } from '@/domain/refs.ts';
 import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
@@ -100,20 +100,12 @@ export function boundExecution(context: EnrolledContext, id: ExecutionId): Effec
 	});
 }
 
-/** Someone can run a workflow again that GitHub started for an older Beepboop. Those runs have no execution ID. */
-const startedByGitHubAs = Effect.fnUntraced(function*({ identity, service }: EnrolledContext, operation?: string) {
-	const [execution, other] = (yield* service.store.filteredExecutions({
-		repository: identity.repository,
-		runId: identity.runId,
-		operation,
-	})).filter(startedByGitHub);
-	if (!execution || other) {
-		return yield* precondition(
-			`Beepboop starts this workflow. Pass \`inputs.${executionIdInput}\` to actions/begin as execution-id.`,
-		);
-	}
-	return execution.id;
-});
+/** Someone can run a workflow again that GitHub started for an older Beepboop. Such a run has no execution ID. */
+function executionsWithoutId(service: AutomationService, { repository, runId }: RunIdentity, operation?: string) {
+	return service.store.filteredExecutions({ repository, runId, operation }).pipe(
+		Effect.map(executions => executions.filter(startedByGitHub)),
+	);
+}
 
 const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	service: AutomationService,
@@ -122,12 +114,16 @@ const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 ) {
 	const mismatch = 'Tagged release publication requires a registered run for the approved release';
 	const read = (executionId: ExecutionId) => service.coordinators.execution(identity.repositoryId, executionId);
-	const execution = id && (yield* read(id));
+	const [stored, other] = id
+		? [{ id }]
+		: (yield* executionsWithoutId(service, identity)).filter(publishesGithubRelease);
+	const execution = stored && !other ? yield* read(stored.id) : undefined;
 	if (
 		execution?.state !== 'running' || execution.repository !== identity.repository
 		|| execution.runId !== identity.runId || execution.runAttempt !== identity.runAttempt
 		|| execution.workflowSha !== identity.workflowSha || !publishesGithubRelease(execution)
-		|| execution.workflow?.ref !== identity.ref
+		|| (identity.event === 'push' && !startedByGitHub(execution))
+		|| !execution.workflow || !matchesRef(execution.workflow.ref, identity.ref)
 		|| workflowRef(identity.repository, execution.workflow.file, identity.ref) !== identity.workflowRef
 	) return yield* forbidden(mismatch);
 	const tag = identity.ref.slice(tagRefPrefix.length);
@@ -229,7 +225,15 @@ export const workflowEndpoints = {
 		Effect.gen(function*() {
 			const timing = yield* RegistrationTiming;
 			const deadline = context.startedAt + timing.workMs;
-			const id = 'executionId' in input ? input.executionId : yield* startedByGitHubAs(context, input.operation);
+			const [execution, other] = 'executionId' in input
+				? [{ id: input.executionId }]
+				: yield* executionsWithoutId(context.service, context.identity, input.operation);
+			if (!execution || other) {
+				return yield* precondition(
+					`Beepboop starts this workflow. Pass \`inputs.${executionIdInput}\` to actions/begin as execution-id.`,
+				);
+			}
+			const { id } = execution;
 			yield* owned(context, id);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			const registered = yield* beforeRegistrationDeadline(

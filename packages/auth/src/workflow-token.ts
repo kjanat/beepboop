@@ -112,7 +112,7 @@ export function issueWorkflowToken(
 			if (!identity.ref.startsWith(tagRefPrefix)) return yield* forbidden('Tagged release publication requires a tag');
 			if (identity.actorId !== ownerId) {
 				if (
-					identity.event !== 'workflow_dispatch' || identity.actorId !== (yield* issuer.botIdentity).id
+					!publishEvents.has(identity.event) || identity.actorId !== (yield* issuer.botIdentity).id
 					|| identity.reusableWorkflowSha !== null || identity.workflowSha !== identity.sha
 					|| !checkTaggedRelease
 				) {
