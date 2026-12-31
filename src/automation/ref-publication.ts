@@ -43,7 +43,7 @@ import {
 	readDistributionFile,
 	readDistributionMode,
 } from '@/release/distribution/validation.ts';
-import { mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
+import { dependenciesReady, mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { managedReleaseForObservedTag, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import type { PackageTagRow, TaggedVersion } from '@/release/domain/package-tags.ts';
@@ -988,9 +988,11 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const releases = (yield* executions.all).filter(other =>
 						other.stream === execution.stream && other.version === version
 					);
-					if (releases.some(other => other.state !== 'succeeded' && !retiredStates.includes(other.state))) {
-						return undefined;
-					}
+					const working = releases.some(other =>
+						other.state !== 'succeeded' && !retiredStates.includes(other.state)
+						&& !(other.state === 'ready' && !dependenciesReady(other, releases))
+					);
+					if (working) return undefined;
 					const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
 					const missing = plan.changes.some(change => !refs.some(ref => ref.name === change.name));
 					const signs = policy !== undefined

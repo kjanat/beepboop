@@ -176,6 +176,24 @@ test('starting a cancelled version again stays refused once its package is publi
 	expect(releaseRuns()).toHaveLength(1);
 });
 
+test.each(['start', 'retry'])('%s makes a deleted tag again while aliases wait for a failed stage', async action => {
+	const { repository, sha, start, recover, publishTag, runsOf, releaseRuns, find } = await release(true, {
+		docs: { file: 'aliases.yml', needs: ['release'], publications: [] },
+		aliases: { needs: ['docs'], refs: { phase: 'aliases', aliases: ['major'] } },
+	});
+	const docs = defined(runsOf('aliases.yml').at(-1));
+	docs.status = 'completed';
+	docs.conclusion = 'failure';
+	await world.workflowRun(repository, docs, 'failure', 'workflow_dispatch');
+	await world.wait(16_000);
+	expect((await find('aliases')).state).toBe('ready');
+	repository.refs.delete('tags/v1.1.0');
+	const reply = action === 'start' ? await start() : await recover((await find('docs')).id, action);
+	expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
+	expect(releaseRuns()).toHaveLength(2);
+	expect(await publishTag()).toMatchObject({ commit: sha, verified: true });
+});
+
 test('a retry leaves an unsigned tag alone once its package is public', async () => {
 	const { repository, recover, releaseRuns, npmRelease } = await refusedRelease();
 	const tag = repository.refs.get('tags/v1.1.0');
