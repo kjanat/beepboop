@@ -194,6 +194,24 @@ test.each(['start', 'retry'])('%s makes a deleted tag again while aliases wait f
 	expect(await publishTag()).toMatchObject({ commit: sha, verified: true });
 });
 
+test('"Run latest workflow" on a later stage makes the tag again and then runs its edited workflow', async () => {
+	const { repository, sha, recover, push, publishTag, runsOf, find } = await release(true, {
+		docs: { file: 'aliases.yml', needs: ['release'], publications: [] },
+	});
+	const docs = defined(runsOf('aliases.yml').at(-1));
+	docs.status = 'completed';
+	docs.conclusion = 'failure';
+	await world.workflowRun(repository, docs, 'failure', 'workflow_dispatch');
+	await world.wait(16_000);
+	await push({ '.github/workflows/aliases.yml': dispatchedPublishWorkflow('Docs fixed', 'main', 'docs', '') });
+	repository.refs.delete('tags/v1.1.0');
+	const reply = await recover((await find('docs')).id, 'redispatch');
+	expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
+	expect(await publishTag()).toMatchObject({ commit: sha, verified: true });
+	expect((await find('docs')).state).toBe('dispatching');
+	expect(runsOf('aliases.yml')).toHaveLength(2);
+});
+
 test('a retry leaves an unsigned tag alone once its package is public', async () => {
 	const { repository, recover, releaseRuns, npmRelease } = await refusedRelease();
 	const tag = repository.refs.get('tags/v1.1.0');

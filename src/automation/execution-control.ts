@@ -86,7 +86,7 @@ import type {
 	ResumableDependentOperations,
 } from '@/release/domain/execution/types.ts';
 import { canResumeSuccessfulExecution } from '@/release/domain/execution-facts.ts';
-import { releaseEventId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { managedReleaseForObservedTag, releaseEventId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
 import { landsByCommit } from '@/release/domain/preparation-request.ts';
@@ -713,7 +713,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				const release = (yield* executions.all).find(other =>
 					other.operation === releaseOperation && other.state === 'succeeded' && !other.releaseSet
 					&& other.stream === execution.stream && other.version === execution.version
-					&& other.sourceSha === execution.sourceSha
+					&& (other.sourceSha === execution.sourceSha || managedReleaseForObservedTag(execution, other))
 				);
 				const record = yield* store.repositories.get(execution.repositoryId);
 				const stream = release && record?.configuration?.streams[release.stream];
@@ -740,8 +740,11 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				);
 				// Starting the release over leaves cancelled operations cancelled, except the one that is retried.
 				const retried = yield* executions.get(execution.id);
-				if (retried.state === 'cancelled' && retried.workflow?.mode !== 'observe') {
-					yield* executions.put(freshMember(retried, retried.workflow));
+				if (retried.id !== release.id && retried.workflow?.mode !== 'observe') {
+					yield* executions.put({
+						...(retried.state === 'cancelled' ? freshMember(retried, retried.workflow) : retried),
+						...(action === 'redispatch' ? { currentWorkflow: true } : {}),
+					});
 				}
 				return true;
 			});

@@ -662,6 +662,44 @@ test('a deleted companion tag is made again on the same distribution commit', as
 	expect(repository.refs.get('tags/go/v1.2.3')).toBe(companion);
 });
 
+test('retrying a workflow that ran on a deleted distribution tag makes that tag again', async () => {
+	const { coordinator, releaseExecution, repository, api, source } = await fixture({ observeAliases: true });
+	const { execution, identity } = releaseExecution;
+	const plan = await coordinator.refs(execution.id, identity, files);
+	await coordinator.publishRelease(execution.id, identity);
+	await completeRun(repository, identity.runId, 'success');
+	const commit = defined(plan.distribution).commit;
+	repository.runs.push({
+		...defined(repository.runs.find(entry => entry.id === identity.runId)),
+		id: 9001,
+		path: '.github/workflows/aliases.yml',
+		event: 'push',
+		headSha: commit,
+		headBranch: 'v1.2.3',
+		inputs: {},
+	});
+	const observed = defined(repository.runs.at(-1));
+	observed.conclusion = 'failure';
+	await world.workflowRun(repository, observed, 'failure', 'push');
+	await world.wait(16_000);
+	const failed = defined((await executions(api)).find(entry => entry.operation === 'aliases'));
+	expect([failed.state, failed.sourceSha === commit, commit === source]).toEqual(['failed', true, false]);
+	for (const { id } of await executions(api)) {
+		if (id !== execution.id && id !== failed.id) await api('/api/executions/cancel', { id });
+	}
+
+	repository.refs.delete('tags/v1.2.3');
+	expect(await api('/api/executions/recover', { id: failed.id, recovery: 'retry' })).toMatchObject({ status: 200 });
+	await world.wait(16_000);
+	const run = defined(repository.runs.findLast(entry => entry.path === '.github/workflows/publish.yml'));
+	expect(run.id).not.toBe(identity.runId);
+	run.status = 'in_progress';
+	await begin(world, runIdentity(repository, run, 'publish.yml'), execution.id, 'main', 'release');
+	const again = { ...identity, runId: run.id, sha: run.headSha, workflowSha: run.headSha };
+	expect((await coordinator.refs(execution.id, again, files)).distribution?.commit).toBe(commit);
+	expect(repository.refs.has('tags/v1.2.3')).toBe(true);
+});
+
 test('aliases inherit the completed release distribution without changing source identity', async () => {
 	const { coordinator, releaseExecution, repository, source, create } = await fixture();
 	const plan = await coordinator.refs(releaseExecution.execution.id, releaseExecution.identity, files);
