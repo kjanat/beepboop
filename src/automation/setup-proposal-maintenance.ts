@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Effect, Result, Schema } from 'effect';
+import { repositoryConfiguration } from '@/automation/repository-configuration.ts';
 import {
 	autoMergeSetup,
 	generatedFiles,
@@ -19,14 +20,13 @@ import { beepboopActor } from '@/domain/audit.ts';
 import { canonicalConfiguration, outdatedConfiguration } from '@/domain/configuration/canonical.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
-import { resolveConfiguration } from '@/domain/configuration/presets.ts';
 import type { Edit, Inventory, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
 import { formatJson, json } from '@/domain/parsing/json.ts';
 import { decode } from '@/domain/parsing/schema-result.ts';
-import { fromJson, fromPromise, fromSync, toDomainError } from '@/domain/problems/classify.ts';
+import { fromJson, fromPromise, fromSync } from '@/domain/problems/classify.ts';
 import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
@@ -60,14 +60,6 @@ import {
 export function sameEdits(left: Edit[], right: Edit[]): boolean {
 	const sorted = (edits: Edit[]) => [...edits].sort((a, b) => a.path.localeCompare(b.path));
 	return isDeepStrictEqual(sorted(left), sorted(right));
-}
-function repositoryConfiguration(
-	gateway: RepositoryGateway,
-	raw: unknown,
-): Effect.Effect<ResolvedConfiguration, DomainError> {
-	return resolveConfiguration(raw, file => gateway.publicJsonFile(file)).pipe(
-		Effect.mapError(error => error instanceof Schema.SchemaError ? toDomainError(error) : error),
-	);
 }
 export function workflowAccess(
 	gateway: RepositoryGateway,

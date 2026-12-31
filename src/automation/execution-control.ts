@@ -20,6 +20,7 @@ import { startApprover } from '@/domain/execution-approvers.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import { retiredStates, statesAfterApproval, statesWaitingForDispatch } from '@/domain/execution-state-groups.ts';
 import { matches, sha } from '@/domain/parsing/schema-result.ts';
+import { decodeError } from '@/domain/problems/decoding.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
@@ -52,6 +53,7 @@ import {
 	releaseScope,
 	releaseSetPreparationId,
 	versionScope,
+	withoutStop,
 } from '@/release/domain/cancellation.ts';
 import type { ApprovalMode } from '@/release/domain/execution/approval-mode.ts';
 import {
@@ -256,6 +258,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				releaseExecution: Execution,
 				existing: boolean,
 				restarts = false,
+				stopped?: Execution,
 			) {
 				if (
 					releaseExecution.operation !== releaseOperation || releaseExecution.releaseSet
@@ -266,7 +269,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				const stream = releaseExecution.configuration.streams[releaseExecution.stream];
 				if (!stream) return yield* precondition('Unknown release stream');
 				const operations = yield* Effect.fromResult(downstreamOperations(stream));
-				if (!operations.length) return false;
+				if (!operations.length && !restarts && !stopped) return false;
 				const repository = yield* revisions.get(releaseExecution.repositoryId);
 				if (!repository) return yield* precondition('Release repository unavailable');
 				const source = yield* revisions.inventoryAt(releaseExecution);
@@ -277,7 +280,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					defaultBranch: repository.defaultBranch,
 					inventory: { ...source, workflows: configuration.workflows },
 				};
-				const entries: Committed[] = [];
+				const saved: Execution[] = [];
 				const incoming = new Map<string, string>([[releaseExecution.operation, releaseExecution.id]]);
 				for (const operation of operations) {
 					const member = yield* deriveExecution(releaseExecution, revision, {
@@ -290,34 +293,45 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					const stored = yield* executions.stored(member.id);
 					if (!stored || restarts) {
 						incoming.set(operation, member.id);
-						entries.push({
-							entity: 'execution',
-							id: member.id,
-							repositoryId: member.repositoryId,
-							value: identifyExecution(stored ? restartedMember(stored, member) : member),
-						});
+						saved.push(identifyExecution(stored ? restartedMember(stored, member) : member));
 					}
+				}
+				if (restarts) {
+					saved.push(
+						...(yield* executions.all)
+							.filter(other =>
+								other.state === 'ready' && !incoming.has(other.operation) && !other.releaseSet
+								&& other.stream === releaseExecution.stream && other.version === releaseExecution.version
+								&& other.sourceSha === releaseExecution.sourceSha
+							)
+							.map(removed =>
+								inState({ ...removed, reason: 'The configuration no longer has this operation' }, 'cancelled')
+							),
+					);
 				}
 				if (!existing) {
-					for (const cancelled of yield* supersededExecutions(releaseExecution, incoming)) {
-						entries.push({
-							entity: 'execution',
-							id: cancelled.id,
-							repositoryId: cancelled.repositoryId,
-							value: cancelled,
-						});
-					}
-					entries.unshift({
-						entity: 'execution',
-						id: releaseExecution.id,
-						repositoryId: releaseExecution.repositoryId,
-						value: identifyExecution(releaseExecution),
-					});
+					saved.push(...yield* supersededExecutions(releaseExecution, incoming));
+					saved.unshift(identifyExecution(releaseExecution));
 				}
-				const [first, ...rest] = entries;
-				if (first) {
-					yield* executions.commit([first, ...rest], [yield* planner.reconcileWrite(yield* Clock.currentTimeMillis)]);
+				const committed = (value: Execution): Committed => ({
+					entity: 'execution',
+					id: value.id,
+					repositoryId: value.repositoryId,
+					value,
+				});
+				const writes = [yield* planner.reconcileWrite(yield* Clock.currentTimeMillis)];
+				if (stopped) {
+					// The stop ends in the same write that stores the new plan.
+					const resumed = saved.map(withoutStop);
+					const member = resumed.find(({ id }) => id === stopped.id) ?? stopped;
+					yield* executions.put(member, writes, undefined, resumed.filter(entry => entry !== member).map(committed))
+						.pipe(
+							Effect.provideService(ResumingExecution, stopped.id),
+						);
+					return true;
 				}
+				const [first, ...rest] = saved.map(committed);
+				if (first) yield* executions.commit([first, ...rest], writes);
 				return true;
 			});
 
@@ -543,7 +557,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				return yield* executions.get(anchor.id);
 			});
 
-			const liftCancellation = Effect.fnUntraced(function*(execution: Execution) {
+			const stoppedMember = Effect.fnUntraced(function*(execution: Execution) {
 				const scope = releaseScope(execution);
 				const cancelled = (yield* executions.all).find(entry =>
 					entry.releaseCancelledBy !== undefined && releaseScope(entry) === scope
@@ -554,7 +568,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				if (cancelled.stopProgress?.phase === 'unconfirmed') {
 					return yield* precondition(stopNotice(cancelled.stopProgress));
 				}
-				yield* executions.put(cancelled).pipe(Effect.provideService(ResumingExecution, cancelled.id));
+				return cancelled;
 			});
 
 			const stalledDependentOperations = Effect.fnUntraced(function*(stream: StreamName) {
@@ -577,6 +591,34 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				return { all, latest, stalled, duplicates };
 			});
 
+			/** The tags of a cancelled release are in place, so only the operations that had started run again. */
+			const resumeOperations = Effect.fnUntraced(function*(stopped: Execution, release: Execution) {
+				const operations = (yield* executions.all).filter(other =>
+					other.operation !== releaseOperation && other.stream === release.stream && other.version === release.version
+					&& retiredStates.includes(other.state) && other.releaseCancelledBy && other.runId !== undefined
+				);
+				if (!operations.length) {
+					yield* executions.put(stopped).pipe(Effect.provideService(ResumingExecution, stopped.id));
+				}
+				let refused: DomainError | undefined;
+				for (const { id } of operations) {
+					const run = yield* executions.get(id);
+					const attempt = yield* Effect.result(
+						dispatcher.redispatch(run, reopened(run.publications), { kind: 'retry-requested' }).pipe(
+							Effect.provideService(ResumingExecution, id),
+						),
+					);
+					if (attempt._tag === 'Success') continue;
+					refused ??= attempt.failure;
+					yield* executions.put({
+						...(yield* executions.get(id)),
+						reason: `Could not start again: ${decodeError(attempt.failure)}`,
+					});
+				}
+				if (refused) return yield* Effect.fail(refused);
+				return yield* executions.get(release.id);
+			});
+
 			const enqueue = Effect.fnUntraced(function*(
 				requested: Execution,
 				reason: 'start' | 'retry' = 'start',
@@ -591,30 +633,23 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				const restore = startsRelease && stored?.state === 'succeeded'
 					? yield* refs.tagsToRestore(stored, execution.workflow?.refs, reason)
 					: undefined;
+				let stopped: Execution | undefined;
 				if (yield* executions.releaseStopped(execution)) {
 					const restarts = startsRelease
 						&& (!stored || restore || restartedRelease(stored, execution).kind !== 'unchanged');
 					const resumes = !restarts && startsRelease && stored?.state === 'succeeded' && (yield* refs.tagged(stored));
 					if (!restarts && !resumes) return yield* precondition(releaseCancelled);
-					const stopped = resumes
-						? (yield* executions.all).filter(other =>
-							other.operation !== releaseOperation && other.stream === execution.stream
-							&& other.version === execution.version && retiredStates.includes(other.state) && other.releaseCancelledBy
-							&& other.runId !== undefined
-						)
-						: [];
-					yield* liftCancellation(execution);
-					for (const { id } of stopped) {
-						const run = yield* executions.get(id);
-						yield* dispatcher.redispatch(run, reopened(run.publications), { kind: 'retry-requested' });
-					}
+					stopped = yield* stoppedMember(execution);
+					if (resumes) return yield* resumeOperations(stopped, stored);
 				}
 				if (stored && restore) {
 					execution = {
 						...execution,
 						sourceSha: stored.sourceSha,
 						changelogCorrection: stored.changelogCorrection,
-						...(restore.tagMoves.length ? { tagMoves: restore.tagMoves } : {}),
+						...(restore.tagMoves.length
+							? { tagMoves: restore.tagMoves, earlierDestinations: restore.destinations }
+							: {}),
 						...(restore.refPlan ? { refPlan: restore.refPlan, moduleTags: stored.moduleTags } : {}),
 						supersededRuns: [...(stored.supersededRuns ?? []), ...(stored.runId === undefined ? [] : [stored.runId])],
 					};
@@ -642,7 +677,10 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					return started;
 				}
 				if (prior?.operation === releaseOperation && execution.approvedBy === startApprover) {
-					return yield* restartRelease(prior, execution);
+					// Saving the restarted release ends the stop.
+					return yield* restartRelease(prior, execution).pipe(
+						Effect.provideService(ResumingExecution, stopped && prior.id),
+					);
 				}
 				if (prior?.operation === prepareOperation && execution.started && retiredStates.includes(prior.state)) {
 					return yield* restartPreparation(prior, execution.started);
@@ -657,7 +695,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					return upgraded;
 				}
 				if (prior) return prior;
-				if (!(yield* storeReleasePlan(execution, false, restore !== undefined))) {
+				if (!(yield* storeReleasePlan(execution, false, restore !== undefined, stopped))) {
 					yield* supersedePending(execution);
 					yield* executions.put(execution);
 				}
@@ -678,6 +716,14 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				const stream = release && record?.configuration?.streams[release.stream];
 				if (!release || !record || !stream) return false;
 				if (!(yield* refs.tagsToRestore(release, stream.release.workflow?.refs, 'retry'))) return false;
+				if (
+					execution.operation !== releaseOperation
+					&& !(yield* Effect.fromResult(downstreamOperations(stream))).includes(execution.operation)
+				) {
+					return yield* precondition(
+						`The configuration no longer has ${execution.operation}. Retry the release instead.`,
+					);
+				}
 				const request = yield* createExecution(yield* requireReady(record), {
 					stream: release.stream,
 					operation: releaseOperation,

@@ -252,6 +252,7 @@ const executionFields = {
 	confirmedTagOid: Schema.optional(Schema.String),
 	reclaims: Schema.optional(refStatesSchema),
 	tagMoves: Schema.optional(refStatesSchema),
+	earlierDestinations: Schema.optional(strings),
 	discoveredPublicationIds: Schema.optional(mutableArray(Schema.String)),
 	moduleTags: Schema.optional(mutableArray(mutableStruct({ id: Schema.String, prefix: Schema.String }))),
 	packageTags: Schema.optional(

@@ -155,7 +155,6 @@ const written = Schema.flip(Schema.flip(writtenPolicy).check(signable, validOpti
 export const refPolicy = mapped(written, refPolicyValue, currentPolicy, value => value).pipe(
 	Schema.annotateEncoded({ identifier: 'refPolicy' }),
 );
-/** Policies stored before tag kinds have `signed: false` where the repository said nothing about signing. */
 export const storedRefPolicy = Schema.Unknown.pipe(
 	Schema.decodeTo(Schema.Unknown, {
 		decode: SchemaGetter.transform(withoutPromotionJob),
@@ -165,11 +164,7 @@ export const storedRefPolicy = Schema.Unknown.pipe(
 		mapped(
 			written,
 			refPolicyValue,
-			value => {
-				if (value.signed !== false || value.kind !== undefined) return currentPolicy(value);
-				const { signed: _signed, ...policy } = value;
-				return currentPolicy(policy);
-			},
+			value => signingUnclear(value) ? { ...currentPolicy(value), kind: undefined } : currentPolicy(value),
 			value => value,
 		),
 		SchemaTransformation.passthrough({ strict: false }),
@@ -186,6 +181,14 @@ function defaultKind(phase: RefPolicy['phase']): 'annotated' | 'lightweight' {
 	return phase === 'version' ? 'annotated' : 'lightweight';
 }
 
+/**
+ * Policies stored before tag kinds have `signed: false` and no kind, also when the repository said
+ * nothing about signing.
+ */
+export function signingUnclear(policy: Pick<RefPolicy, 'kind' | 'signed' | 'distribution'>): boolean {
+	return policy.signed === false && policy.kind === undefined && !policy.distribution;
+}
+
 export interface TagForm {
 	readonly kind: 'annotated' | 'lightweight';
 	/** Undefined means signed when a signer is available. */
@@ -193,13 +196,13 @@ export interface TagForm {
 }
 /** The tags that a policy makes, or one of its aliases. An alias inherits what it does not set. */
 export function tagForm(
-	policy: Pick<RefPolicy, 'phase' | 'kind' | 'signed'>,
+	policy: Pick<RefPolicy, 'phase' | 'kind' | 'signed' | 'distribution'>,
 	alias: Pick<RefPolicy, 'kind' | 'signed'> = {},
 ): TagForm {
 	const kind = alias.kind ?? (alias.signed ? 'annotated' : undefined)
 		?? policy.kind ?? (policy.signed ? 'annotated' : defaultKind(policy.phase));
 	return kind === 'annotated'
-		? { kind, signed: alias.signed ?? policy.signed }
+		? { kind, signed: alias.signed ?? (signingUnclear(policy) ? undefined : policy.signed) }
 		: { kind, signed: false };
 }
 

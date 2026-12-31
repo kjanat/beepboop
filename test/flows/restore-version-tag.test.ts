@@ -362,3 +362,88 @@ test('a retry names the deleted tag that the changed configuration no longer mak
 	]);
 	expect(releaseRuns()).toHaveLength(1);
 });
+
+test('a retry of an operation that the configuration no longer has is refused by name', async () => {
+	const { repository, push, recover, releaseRuns, find, failNpm } = await release(true);
+	await failNpm();
+	repository.refs.delete('tags/v1.1.0');
+	const document = JSON.parse(configuration(true));
+	delete document.streams.main.workflows.npm;
+	await push({ '.github/beepboop.json': JSON.stringify(document) });
+	const reply = await recover((await find('npm')).id, 'retry');
+	expect([reply.status, field(reply.body, 'error')]).toEqual([
+		422,
+		'The configuration no longer has npm. Retry the release instead.',
+	]);
+	expect(releaseRuns()).toHaveLength(1);
+});
+
+test('starting the release over cancels a waiting operation that the configuration no longer has', async () => {
+	const docs = { file: 'aliases.yml', needs: ['release'], publications: [] };
+	const { repository, push, start, runsOf, find } = await release(true, {
+		docs,
+		aliases: { needs: ['docs'], refs: { phase: 'aliases', aliases: ['major'] } },
+	});
+	const run = defined(runsOf('aliases.yml').at(-1));
+	run.status = 'completed';
+	run.conclusion = 'failure';
+	await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
+	await world.wait(16_000);
+	expect((await find('aliases')).state).toBe('ready');
+	await push({ '.github/beepboop.json': configuration(true, { docs }) });
+	repository.refs.delete('tags/v1.1.0');
+	expect((await start()).status).toBe(200);
+	expect(await find('aliases')).toMatchObject({
+		state: 'cancelled',
+		reason: 'The configuration no longer has this operation',
+	});
+});
+
+test('a cancelled release stays stopped when Beepboop cannot plan it again', async () => {
+	const { repository, api, recover, find, failNpm, releaseRuns, publishTag, sha } = await release(true);
+	await failNpm();
+	repository.refs.delete('tags/v1.1.0');
+	const { id } = await find('npm');
+	await api('/api/executions/cancel', { id, scope: 'release' });
+	world.network.serve('api.github.com', request => {
+		const { pathname } = new URL(request.url);
+		return pathname.includes('/git/trees/') ? Response.json({}, { status: 502 }) : world.github.handle(request);
+	});
+	expect((await recover(id, 'retry')).status).not.toBe(200);
+	expect(releaseRuns()).toHaveLength(1);
+	expect((await find('release')).releaseCancelledBy).toBeDefined();
+	expect((await find('npm')).releaseCancelledBy).toBeDefined();
+
+	world.network.serve('api.github.com', request => world.github.handle(request));
+	const again = await recover(id, 'retry');
+	expect([again.status, field(again.body, 'error')]).toEqual([200, undefined]);
+	expect(await publishTag()).toMatchObject({ commit: sha, verified: true });
+});
+
+test('an operation of a cancelled release that cannot start again says why', async () => {
+	const { repository, api, sha, start, release, npm, find } = await refusedRelease();
+	await api('/api/executions/cancel', { id: release.id, scope: 'release' });
+	world.github.recordTag(repository, 'v1.1.0', 'c'.repeat(40), sha, true);
+	world.network.serve('api.github.com', request =>
+		request.url.endsWith('/rerun-failed-jobs')
+			? Response.json({ message: 'Resource not accessible' }, { status: 403 })
+			: world.github.handle(request));
+	expect((await start()).status).not.toBe(200);
+	expect(npm.attempt).toBe(1);
+	expect((await find('npm')).reason).toMatch(/^Could not start again: /);
+});
+
+test('an unsigned tag stays when a package that the configuration dropped became public after the retry', async () => {
+	const { repository, push, recover, publishTag, npmRelease } = await refusedRelease();
+	const oid = repository.refs.get('tags/v1.1.0');
+	const document = JSON.parse(configuration(undefined));
+	document.streams.main.workflows.npm.publications = [];
+	document.streams.main.packages = [];
+	document.streams.main.mustPublish = [];
+	await push({ '.github/beepboop.json': JSON.stringify(document) });
+	const reply = await recover(npmRelease.id, 'retry');
+	expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
+	world.npm.publish('widget', '1.1.0');
+	await expect(publishTag()).rejects.toThrow('Publication may have already started');
+	expect(repository.refs.get('tags/v1.1.0')).toBe(oid);
+});

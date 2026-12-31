@@ -12,8 +12,7 @@ import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/confi
 import { record } from '@/domain/parsing/schema-result.ts';
 import { refPolicy } from '@/domain/ref-policy.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
-import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
-import { storedBinding } from '@/persistence/codecs/configuration.ts';
+import { decodeSync, looseStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { planIdentity } from '@/release/domain/identity-keys.ts';
 
@@ -22,7 +21,7 @@ eachWorld(created => {
 	world = created;
 });
 
-async function release(refs: Record<string, unknown>, signer: 'available' | 'missing') {
+async function release(refs: Record<string, unknown>, signer: 'available' | 'missing', older = false) {
 	if (signer === 'missing') Reflect.deleteProperty(world.env, 'SIGNER');
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
@@ -60,9 +59,18 @@ async function release(refs: Record<string, unknown>, signer: 'available' | 'mis
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'publish.yml');
 	const id = defined(run.inputs.beepboop_execution_id);
+	if (older) await storeWithOldDefault(String(repository.id), `execution:${id}`);
 	await begin(world, identity, id, 'main', 'release');
 	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
 	return repository.tagObjects.get(defined(repository.refs.get('tags/v1.1.0')));
+}
+
+/** Before tag kinds, Beepboop stored `signed: false` for an unsigned tag and for a policy that did not mention signing. */
+async function storeWithOldDefault(repositoryId: string, key: string) {
+	const { storage } = world.coordinators.instance(repositoryId);
+	const stored = decodeSync(looseStruct({ workflow: looseStruct({ refs: looseStruct({}) }) }), await storage.get(key));
+	const { kind: _kind, ...refs } = stored.workflow.refs;
+	await storage.put(key, { ...stored, workflow: { ...stored.workflow, refs: { ...refs, signed: false } } });
 }
 
 describe('an annotated version tag', () => {
@@ -77,6 +85,13 @@ describe('an annotated version tag', () => {
 		] as const,
 	)('refs $refs, signer $signer: signed $verified', async ({ refs, signer, verified }) => {
 		expect(await release(refs, signer)).toMatchObject({ name: 'v1.1.0', verified });
+	});
+
+	test.each([
+		{ refs: {}, verified: true },
+		{ refs: { signed: false }, verified: false },
+	])('of a release stored by an older Beepboop follows the written $refs', async ({ refs, verified }) => {
+		expect(await release(refs, 'available', true)).toMatchObject({ verified });
 	});
 
 	test('is refused when it must be signed and there is no signer', async () => {
@@ -119,11 +134,6 @@ describe('the written policy', () => {
 			aliases: [],
 			...read,
 		});
-	});
-
-	test('a policy stored with the old default "signed: false" leaves signing open', () => {
-		const stored = { file: 'publish.yml', refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } };
-		expect(decodeSync(storedBinding, stored).refs).toEqual({ phase: 'version', prefix: 'v', aliases: [] });
 	});
 
 	test('an alias with the old kind "signed" is an annotated tag that must be signed', () => {
