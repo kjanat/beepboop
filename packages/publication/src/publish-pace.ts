@@ -1,8 +1,8 @@
 import { Context, Effect, Layer } from 'effect';
 import type { ManagerName } from '@/domain/catalog.ts';
 import { managerCatalog } from '@/domain/catalog.ts';
-import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { fromRpc } from '@/domain/problems/rpc.ts';
 import type { PublishKind } from '@/publication/domain/publish-kinds.ts';
 
 export const publishBudgets: Record<PublishKind, { burst: number; interval: number }> = {
@@ -44,9 +44,9 @@ export class PublishPacing extends Context.Service<PublishPacing, {
 }>()('beepboopbot/publication/PublishPacing') {
 	static layer(budget: (name: string) => PublishBudgetClient): Layer.Layer<PublishPacing> {
 		return Layer.succeed(PublishPacing, {
-			reserve: (manager, kind, id) => fromPromise(() => budget(budgets[manager]).reserve(kind, id)),
+			reserve: (manager, kind, id) => fromRpc('idempotent', () => budget(budgets[manager]).reserve(kind, id)),
 			defer: (manager, until) =>
-				paced(manager) ? fromPromise(() => budget(budgets[manager]).defer(until)) : Effect.void,
+				paced(manager) ? fromRpc('idempotent', () => budget(budgets[manager]).defer(until)) : Effect.void,
 		});
 	}
 }

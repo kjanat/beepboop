@@ -1,6 +1,6 @@
 import { Context, Effect, Layer, Option } from 'effect';
-import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import { fromRpc } from '@/domain/problems/rpc.ts';
 import type { SigningIdentity, TagSignerBinding } from '@/domain/refs.ts';
 
 export interface Signer {
@@ -10,8 +10,8 @@ export interface Signer {
 
 export function bindingSigner(binding: TagSignerBinding): Signer {
 	return {
-		identity: fromPromise(() => binding.identity()),
-		sign: (data, caller) => fromPromise(() => binding.sign(data, caller)),
+		identity: fromRpc('idempotent', () => binding.identity()),
+		sign: (data, caller) => fromRpc('once', () => binding.sign(data, caller)),
 	};
 }
 

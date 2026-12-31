@@ -13,8 +13,10 @@ import type { ExecutionState } from '@/domain/execution-states.ts';
 import { executionStates } from '@/domain/execution-states.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
-import { fromPromise, fromSync } from '@/domain/problems/classify.ts';
+import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
+import type { RpcMode } from '@/domain/problems/rpc.ts';
+import { fromRpc } from '@/domain/problems/rpc.ts';
 import type {
 	ClaimStep,
 	LedgerPackage,
@@ -28,7 +30,6 @@ import type { RefPlan, RefState } from '@/domain/refs.ts';
 import type { CheckChoice } from '@/domain/release-gates.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
 import type { InboxEvent } from '@/github/webhooks.ts';
-import { retryTransient } from '@/kernel/http/retry.ts';
 import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
 import {
@@ -374,129 +375,137 @@ export class CoordinatorClient extends Context.Service<CoordinatorClient, {
 	) => Effect.Effect<void, DomainError>;
 }>()('beepboop/automation/CoordinatorClient') {
 	static layer(coordinator: (repositoryId: number) => CoordinatorRpc): Layer.Layer<CoordinatorClient> {
-		const call = <S extends Schema.ConstraintDecoder<unknown>>(
-			schema: S,
-			repositoryId: number,
-			rpc: (stub: CoordinatorRpc, signal: AbortSignal) => Promise<unknown>,
-		): Effect.Effect<S['Type'], DomainError> =>
-			fromPromise(signal => rpc(coordinator(repositoryId), signal)).pipe(
-				Effect.filterOrElse(Schema.is(schema), value => fromSync(() => decodeSync(schema, value))),
-			);
-		const send = (
+		const invoke =
+			(mode: RpcMode) =>
+			<S extends Schema.ConstraintDecoder<unknown>>(
+				schema: S,
+				repositoryId: number,
+				rpc: (stub: CoordinatorRpc, signal: AbortSignal) => Promise<unknown>,
+			): Effect.Effect<S['Type'], DomainError> =>
+				fromRpc(mode, signal => rpc(coordinator(repositoryId), signal)).pipe(
+					Effect.filterOrElse(Schema.is(schema), value => fromSync(() => decodeSync(schema, value))),
+				);
+		const idempotent = invoke('idempotent');
+		const once = invoke('once');
+		const sendOnce = (
 			repositoryId: number,
 			rpc: (stub: CoordinatorRpc) => Promise<unknown>,
-		): Effect.Effect<void, DomainError> => call(Schema.Undefined, repositoryId, rpc);
+		): Effect.Effect<void, DomainError> => once(Schema.Undefined, repositoryId, rpc);
 		return Layer.succeed(CoordinatorClient, {
 			execution: (repositoryId, id) =>
-				call(Schema.UndefinedOr(executionSchema), repositoryId, rpc => rpc.execution(id)).pipe(
-					// A disconnected stub cannot be reused. Repeat only this read, acquiring a fresh stub each time.
-					retryTransient<DomainError>({
-						attempts: 3,
-						delay: 250,
-						while: ({ cause }) =>
-							cause instanceof Error && !('overloaded' in cause && cause.overloaded === true)
-							&& (('retryable' in cause && cause.retryable === true) || cause.message === 'Network connection lost.'),
-					}),
-				),
+				idempotent(Schema.UndefinedOr(executionSchema), repositoryId, rpc => rpc.execution(id)),
+			// Observations reuse the run's execution. Other enqueues can restart a release.
 			enqueue: (repositoryId, execution, inferredFromRef) =>
-				call(executionSchema, repositoryId, rpc => rpc.enqueue(execution, inferredFromRef)),
+				(execution.trigger.kind === 'observed' ? idempotent : once)(
+					executionSchema,
+					repositoryId,
+					rpc => rpc.enqueue(execution, inferredFromRef),
+				),
 			register: (repositoryId, id, identity, deadline) =>
-				call(executionSchema, repositoryId, (rpc, signal) => rpc.register(id, identity, deadline, signal)),
+				idempotent(executionSchema, repositoryId, (rpc, signal) => rpc.register(id, identity, deadline, signal)),
 			reserveUploads: (repositoryId, id, identity, uploads) =>
-				send(repositoryId, rpc => rpc.reserveUploads(id, identity, uploads)),
+				idempotent(Schema.Undefined, repositoryId, rpc => rpc.reserveUploads(id, identity, uploads)),
 			prepared: (repositoryId, id, identity, edits) =>
-				call(preparationResultSchema, repositoryId, rpc => rpc.prepared(id, identity, edits)),
+				idempotent(preparationResultSchema, repositoryId, rpc => rpc.prepared(id, identity, edits)),
 			report: (repositoryId, id, identity, publications, artifacts) =>
-				call(executionSchema, repositoryId, rpc => rpc.report(id, identity, publications, artifacts)),
+				idempotent(executionSchema, repositoryId, rpc => rpc.report(id, identity, publications, artifacts)),
 			promote: (identity, artifact) =>
-				call(Schema.NullOr(refPlanSchema), identity.repositoryId, rpc => rpc.promote(identity, artifact)),
+				idempotent(Schema.NullOr(refPlanSchema), identity.repositoryId, rpc => rpc.promote(identity, artifact)),
 			refs: (repositoryId, id, identity, suppliedFiles, artifact) =>
-				call(refPlanSchema, repositoryId, rpc => rpc.refs(id, identity, suppliedFiles, artifact)),
+				idempotent(refPlanSchema, repositoryId, rpc => rpc.refs(id, identity, suppliedFiles, artifact)),
 			confirmRefs: (repositoryId, id, identity, versionTag) =>
-				call(refPlanSchema, repositoryId, rpc => rpc.confirmRefs(id, identity, versionTag)),
+				idempotent(refPlanSchema, repositoryId, rpc => rpc.confirmRefs(id, identity, versionTag)),
 			publishRelease: (repositoryId, id, identity) =>
-				call(executionSchema, repositoryId, rpc => rpc.publishRelease(id, identity)),
-			releasePublished: (repositoryId, tag) => send(repositoryId, rpc => rpc.releasePublished(tag)),
+				idempotent(executionSchema, repositoryId, rpc => rpc.publishRelease(id, identity)),
+			releasePublished: (repositoryId, tag) => sendOnce(repositoryId, rpc => rpc.releasePublished(tag)),
 			packagePublished: (repositoryId, manager, name, version) =>
-				send(repositoryId, rpc => rpc.packagePublished(manager, name, version)),
-			publishNext: (repositoryId, id, identity) => call(nextStep, repositoryId, rpc => rpc.publishNext(id, identity)),
+				sendOnce(repositoryId, rpc => rpc.packagePublished(manager, name, version)),
+			publishNext: (repositoryId, id, identity) =>
+				idempotent(nextStep, repositoryId, rpc => rpc.publishNext(id, identity)),
 			claimedPackage: (repositoryId, id, identity, purl) =>
-				call(ledgerPackage, repositoryId, rpc => rpc.claimedPackage(id, identity, purl)),
+				idempotent(ledgerPackage, repositoryId, rpc => rpc.claimedPackage(id, identity, purl)),
 			publishClaim: (repositoryId, id, identity, purl, digest) =>
-				call(claimStep, repositoryId, rpc => rpc.publishClaim(id, identity, purl, digest)),
+				idempotent(claimStep, repositoryId, rpc => rpc.publishClaim(id, identity, purl, digest)),
 			publishReport: (repositoryId, id, identity, report) =>
-				call(reportStep, repositoryId, rpc => rpc.publishReport(id, identity, report)),
+				idempotent(reportStep, repositoryId, rpc => rpc.publishReport(id, identity, report)),
 			approve: (repositoryId, id, commitSha, actor, mode) =>
-				call(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, mode)),
-			binaryProgress: (repositoryId, id) => call(binaryProgress, repositoryId, rpc => rpc.binaryProgress(id)),
-			executionProgress: (repositoryId, id) => call(executionProgress, repositoryId, rpc => rpc.executionProgress(id)),
+				once(executionSchema, repositoryId, rpc => rpc.approve(id, commitSha, actor, mode)),
+			binaryProgress: (repositoryId, id) => idempotent(binaryProgress, repositoryId, rpc => rpc.binaryProgress(id)),
+			executionProgress: (repositoryId, id) =>
+				idempotent(executionProgress, repositoryId, rpc => rpc.executionProgress(id)),
 			approvalReadiness: (repositoryId, id) =>
-				call(approvalReadinessSchema, repositoryId, rpc => rpc.approvalReadiness(id)),
-			gates: (repositoryId, stream) => call(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),
+				idempotent(approvalReadinessSchema, repositoryId, rpc => rpc.approvalReadiness(id)),
+			gates: (repositoryId, stream) => idempotent(streamGates, repositoryId, rpc => rpc.gates(repositoryId, stream)),
 			resolveChecks: (repositoryId, id, choice, actor) =>
-				call(executionSchema, repositoryId, rpc => rpc.resolveChecks(id, choice, actor)),
+				once(executionSchema, repositoryId, rpc => rpc.resolveChecks(id, choice, actor)),
 			recover: (repositoryId, id, action, actor, tagSnapshot) =>
-				call(executionSchema, repositoryId, rpc => rpc.recover(id, action, actor, tagSnapshot)),
+				once(executionSchema, repositoryId, rpc => rpc.recover(id, action, actor, tagSnapshot)),
 			cancel: (repositoryId, id, actor, scope) =>
-				call(executionSchema, repositoryId, rpc => rpc.cancel(id, actor, scope)),
-			wake: repositoryId => send(repositoryId, rpc => rpc.wake()),
-			receive: (repositoryId, delivery, event) => send(repositoryId, rpc => rpc.receive(delivery, repositoryId, event)),
-			observeRun: (repositoryId, runId) => send(repositoryId, rpc => rpc.observeRun(repositoryId, runId)),
-			trackRun: (repositoryId, runId) => send(repositoryId, rpc => rpc.trackRun(repositoryId, runId)),
+				once(executionSchema, repositoryId, rpc => rpc.cancel(id, actor, scope)),
+			wake: repositoryId => sendOnce(repositoryId, rpc => rpc.wake()),
+			receive: (repositoryId, delivery, event) =>
+				idempotent(Schema.Undefined, repositoryId, rpc => rpc.receive(delivery, repositoryId, event)),
+			observeRun: (repositoryId, runId) => sendOnce(repositoryId, rpc => rpc.observeRun(repositoryId, runId)),
+			trackRun: (repositoryId, runId) => sendOnce(repositoryId, rpc => rpc.trackRun(repositoryId, runId)),
 			setupEdited: (repositoryId, edit, changed) =>
-				call(Schema.Boolean, repositoryId, rpc => rpc.setupEdited(edit, changed)),
+				once(Schema.Boolean, repositoryId, rpc => rpc.setupEdited(edit, changed)),
 			openSubscriptionIssue: (repositoryId, repository, id, issue) =>
-				send(repositoryId, rpc => rpc.openSubscriptionIssue(repository, repositoryId, id, issue)),
+				sendOnce(repositoryId, rpc => rpc.openSubscriptionIssue(repository, repositoryId, id, issue)),
 			releaseStopped: (repositoryId, stream, version, head) =>
-				call(Schema.Boolean, repositoryId, rpc => rpc.releaseStopped(repositoryId, stream, version, head)),
+				idempotent(Schema.Boolean, repositoryId, rpc => rpc.releaseStopped(repositoryId, stream, version, head)),
 			preparationVersions: (repositoryId, stream) =>
-				call(strings, repositoryId, rpc => rpc.preparationVersions(stream)),
+				idempotent(strings, repositoryId, rpc => rpc.preparationVersions(stream)),
 			preparationResults: (repositoryId, stream, version) =>
-				call(mutableArray(preparationOutcomeSchema), repositoryId, rpc => rpc.preparationResults(stream, version)),
+				idempotent(
+					mutableArray(preparationOutcomeSchema),
+					repositoryId,
+					rpc => rpc.preparationResults(stream, version),
+				),
 			releaseExecutions: (repositoryId, stream, version) =>
-				call(executions, repositoryId, rpc => rpc.releaseExecutions(stream, version)),
+				idempotent(executions, repositoryId, rpc => rpc.releaseExecutions(stream, version)),
 			dependentPublications: (repositoryId, stream, version) =>
-				call(dependentPublicationsSchema, repositoryId, rpc => rpc.dependentPublications(stream, version)),
+				idempotent(dependentPublicationsSchema, repositoryId, rpc => rpc.dependentPublications(stream, version)),
 			resumableDependentOperations: (repositoryId, stream) =>
-				call(resumableDependentOperationsSchema, repositoryId, rpc => rpc.resumableDependentOperations(stream)),
+				idempotent(resumableDependentOperationsSchema, repositoryId, rpc => rpc.resumableDependentOperations(stream)),
 			resumeDependentOperations: (repositoryId, stream, ids, duplicateIds) =>
-				call(
+				once(
 					executions,
 					repositoryId,
 					rpc => rpc.resumeDependentOperations(repositoryId, stream, ids, duplicateIds),
 				),
 			reclaimable: (repositoryId, stream, version, primary, conflicts, restartId) =>
-				call(
+				idempotent(
 					refStatesSchema,
 					repositoryId,
 					rpc => rpc.reclaimable(repositoryId, stream, version, primary, conflicts, restartId),
 				),
 			packageTags: (repositoryId, stream, apply, after, actor) =>
-				call(
+				(apply ? once : idempotent)(
 					packageTagPage,
 					repositoryId,
 					rpc => rpc.packageTags(repositoryId, stream, apply, after, actor),
 				),
-			reindex: repositoryId => call(Schema.Finite, repositoryId, rpc => rpc.reindex(repositoryId)),
+			reindex: repositoryId => once(Schema.Finite, repositoryId, rpc => rpc.reindex(repositoryId)),
 			releaseEvents: repositoryId =>
-				call(mutableArray(automationEventSchema), repositoryId, rpc => rpc.releaseEvents()),
+				idempotent(mutableArray(automationEventSchema), repositoryId, rpc => rpc.releaseEvents()),
 			beginReleaseEventDelivery: (repositoryId, id) =>
-				call(Schema.UndefinedOr(automationEventSchema), repositoryId, rpc => rpc.beginReleaseEventDelivery(id)),
-			acknowledgeReleaseEvent: (repositoryId, id) => send(repositoryId, rpc => rpc.acknowledgeReleaseEvent(id)),
+				once(Schema.UndefinedOr(automationEventSchema), repositoryId, rpc => rpc.beginReleaseEventDelivery(id)),
+			acknowledgeReleaseEvent: (repositoryId, id) =>
+				idempotent(Schema.Undefined, repositoryId, rpc => rpc.acknowledgeReleaseEvent(id)),
 			startReleaseSet: (repositoryId, preparationId, target) =>
-				call(executions, repositoryId, rpc => rpc.startReleaseSet(preparationId, target)),
+				idempotent(executions, repositoryId, rpc => rpc.startReleaseSet(preparationId, target)),
 			releaseOperations: (repositoryId, preparationId, workflowId) =>
-				call(releaseSetMembersSchema, repositoryId, rpc => rpc.releaseOperations(preparationId, workflowId)),
+				idempotent(releaseSetMembersSchema, repositoryId, rpc => rpc.releaseOperations(preparationId, workflowId)),
 			reservePublishSlot: (repositoryId, preparationId, workflowId, id) =>
-				call(Schema.Finite, repositoryId, rpc => rpc.reservePublishSlot(preparationId, workflowId, id)),
+				idempotent(Schema.Finite, repositoryId, rpc => rpc.reservePublishSlot(preparationId, workflowId, id)),
 			operationDelay: (repositoryId, preparationId, workflowId, id) =>
-				call(Schema.Finite, repositoryId, rpc => rpc.operationDelay(preparationId, workflowId, id)),
+				idempotent(Schema.Finite, repositoryId, rpc => rpc.operationDelay(preparationId, workflowId, id)),
 			advanceReleaseOperation: (repositoryId, preparationId, workflowId, id) =>
-				call(executionState, repositoryId, rpc => rpc.advanceReleaseOperation(preparationId, workflowId, id)),
+				once(executionState, repositoryId, rpc => rpc.advanceReleaseOperation(preparationId, workflowId, id)),
 			releaseWorkflowInterrupted: (repositoryId, preparationId, workflowId) =>
-				send(repositoryId, rpc => rpc.releaseWorkflowInterrupted(preparationId, workflowId)),
+				sendOnce(repositoryId, rpc => rpc.releaseWorkflowInterrupted(preparationId, workflowId)),
 			completeReleaseWorkflow: (repositoryId, preparationId, workflowId) =>
-				send(repositoryId, rpc => rpc.completeReleaseWorkflow(preparationId, workflowId)),
+				sendOnce(repositoryId, rpc => rpc.completeReleaseWorkflow(preparationId, workflowId)),
 		});
 	}
 }
