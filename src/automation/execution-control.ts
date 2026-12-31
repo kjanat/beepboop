@@ -260,7 +260,20 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					yield* executions.put(cancelled);
 				}
 			});
-			const storeReleasePlan = Effect.fnUntraced(function*(releaseExecution: Execution, existing: boolean) {
+			/** A release that starts over takes its operations along: failed ones run again, and all get its configuration. */
+			const restartedMember = (stored: Execution, member: Execution): Execution => ({
+				...(stored.state === 'failed' && stored.workflow?.mode !== 'observe'
+					? readyForFreshRun(stored, member.workflow)
+					: stored),
+				configuration: member.configuration,
+				configurationSha: member.configurationSha,
+				...(member.presetShas ? { presetShas: member.presetShas } : {}),
+			});
+			const storeReleasePlan = Effect.fnUntraced(function*(
+				releaseExecution: Execution,
+				existing: boolean,
+				restarts = false,
+			) {
 				if (
 					releaseExecution.operation !== releaseOperation || releaseExecution.releaseSet
 					|| releaseExecution.trigger.kind !== 'release'
@@ -291,13 +304,14 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						sourceSha: releaseExecution.sourceSha,
 						version: releaseExecution.version,
 					});
-					if (!(yield* executions.stored(member.id))) {
+					const stored = yield* executions.stored(member.id);
+					if (!stored || restarts) {
 						incoming.set(operation, member.id);
 						entries.push({
 							entity: 'execution',
 							id: member.id,
 							repositoryId: member.repositoryId,
-							value: identifyExecution(member),
+							value: identifyExecution(stored ? restartedMember(stored, member) : member),
 						});
 					}
 				}
@@ -616,7 +630,8 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				if (stored && restore) {
 					execution = {
 						...execution,
-						...(restore.length ? { tagMoves: restore } : {}),
+						...(restore.tagMoves.length ? { tagMoves: restore.tagMoves } : {}),
+						...(restore.refPlan ? { refPlan: restore.refPlan, moduleTags: stored.moduleTags } : {}),
 						supersededRuns: [...(stored.supersededRuns ?? []), ...(stored.runId === undefined ? [] : [stored.runId])],
 					};
 				}
@@ -664,13 +679,17 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 					if (registration) yield* storage.writeAll([registration]);
 					return prior;
 				}
-				if (!(yield* storeReleasePlan(execution, false))) {
+				if (!(yield* storeReleasePlan(execution, false, restore !== undefined))) {
 					yield* supersedePending(execution);
 					yield* executions.put(execution, registration ? [registration] : []);
 				}
 				return execution;
 			});
-			const restoreTags = Effect.fnUntraced(function*(execution: Execution, actor: Actor) {
+			const restoreTags = Effect.fnUntraced(function*(
+				execution: Execution,
+				action: 'retry' | 'redispatch',
+				actor: Actor,
+			) {
 				if (execution.operation !== releaseOperation && !retiredStates.includes(execution.state)) return false;
 				const release = (yield* executions.all).find(other =>
 					other.operation === releaseOperation && other.state === 'succeeded' && !other.releaseSet
@@ -694,6 +713,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 						approvedBy: startApprover,
 						initiatedBy: actor,
 						started: { via: release.started?.via ?? 'dashboard', actor },
+						...(action === 'redispatch' ? { currentWorkflow: true } : {}),
 					},
 					undefined,
 					'retry',
@@ -942,7 +962,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 								`Release ${takeover.id} takes over the version tag of ${execution.version}; retry that release instead`,
 							);
 						}
-						if ((action === 'retry' || action === 'redispatch') && (yield* restoreTags(execution, actor))) {
+						if ((action === 'retry' || action === 'redispatch') && (yield* restoreTags(execution, action, actor))) {
 							yield* store.audit(actor, `execution.${action}`, id);
 							return yield* executions.get(id);
 						}

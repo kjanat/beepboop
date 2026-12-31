@@ -30,6 +30,8 @@ const distributionEvidenceSchema = mutableStruct({
 	ancestryCommit: Schema.String,
 	branch: Schema.String,
 	expected: Schema.NullOr(Schema.String),
+	/** The branch already has the ancestry commit, and only tags are made again. */
+	landed: Schema.optional(Schema.Boolean),
 });
 export type DistributionEvidence = Decoded<typeof distributionEvidenceSchema>;
 

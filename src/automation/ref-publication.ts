@@ -97,11 +97,12 @@ export class RefPublication extends Context.Service<RefPublication, {
 	) => Effect.Effect<RedispatchTags, DomainError>;
 	readonly versionTagged: (execution: Execution) => Effect.Effect<boolean, DomainError>;
 	/** The tags that a new run has to replace, or undefined when every tag of the release is in place. */
+	/** The tags to replace, and the plan of a distribution, whose tags come back on the same commit. */
 	readonly tagsToRestore: (
 		execution: Execution,
 		policy: RefPolicy | undefined,
 		reason: 'start' | 'retry',
-	) => Effect.Effect<RefState[] | undefined, DomainError>;
+	) => Effect.Effect<{ tagMoves: RefState[]; refPlan?: RefPlan } | undefined, DomainError>;
 	readonly tagProblem: (execution: Execution, registries?: boolean) => Effect.Effect<string | undefined, DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -935,7 +936,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 					const conflict = tagConflict(
 						policy,
 						version.data,
-						execution.sourceSha,
+						releaseCommit(execution),
 						refs,
 						yield* modulePrefixes(execution),
 						execution.reclaims ?? [],
@@ -993,8 +994,20 @@ export class RefPublication extends Context.Service<RefPublication, {
 							publishablePackages(record.inventory.packages, stream.packages),
 							releases,
 						));
-					if (unpublished) return unsigned;
-					return reason === 'retry' && missing ? [] : undefined;
+					if (!unpublished && !(reason === 'retry' && missing)) return undefined;
+					if (!plan.distribution) return { tagMoves: unpublished ? unsigned : [] };
+					const changes = yield* Effect.forEach(
+						plan.changes,
+						change =>
+							Effect.map(
+								plannedTagOid(change, execution.confirmedTagOid),
+								oid =>
+									oid !== undefined && refs.some(ref => ref.name === change.name && ref.oid === oid)
+										? { ...change, expected: oid }
+										: change,
+							),
+					);
+					return { tagMoves: [], refPlan: { ...plan, changes, distribution: { ...plan.distribution, landed: true } } };
 				}),
 				reclaimable: Effect.fnUntraced(function*(
 					repositoryId: number,

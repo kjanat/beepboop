@@ -6,7 +6,12 @@ import { prepareRelease } from '@root/test/support/releases.ts';
 import { dispatchedPublishWorkflow, npmManifest, passChecks } from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
+import { Result } from 'effect';
+import { readableConfiguration } from '@/domain/configuration/names.ts';
+import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
+import { record } from '@/domain/parsing/schema-result.ts';
 import { refPolicy } from '@/domain/ref-policy.ts';
+import { defaultStreamName } from '@/domain/stream-name.ts';
 import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
 import { storedBinding } from '@/persistence/codecs/configuration.ts';
 
@@ -79,6 +84,22 @@ describe('an annotated version tag', () => {
 
 test('a lightweight version tag has no tag object', async () => {
 	expect(await release({ kind: 'lightweight' }, 'available')).toBeUndefined();
+});
+
+test('a repository that sets the old `annotated: true` still signs when its preset says so', () => {
+	const layer = (refs: object) =>
+		readableConfiguration({ streams: { main: { release: { workflow: { file: 'publish.yml', refs } } } } });
+	const merged = Result.getOrThrow(
+		mergeConfiguration(
+			Result.getOrThrow(record(layer({ phase: 'version', signed: true }))),
+			Result.getOrThrow(record(layer({ annotated: true }))),
+		),
+	);
+	const configuration = Result.getOrThrow(parseRepositoryConfiguration(merged));
+	expect(configuration.streams[defaultStreamName]?.release.workflow?.refs).toMatchObject({
+		kind: 'annotated',
+		signed: true,
+	});
 });
 
 describe('the written policy', () => {

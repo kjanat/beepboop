@@ -1,9 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
+import { begin, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { inAnyState } from '@root/test/support/executions.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { botId, FakeGitHub, filesAt, ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
+import { executions } from '@root/test/support/releases.ts';
 import { npmManifest, passChecks, publishWorkflow, runWorkflow } from '@root/test/support/repositories.ts';
 import type { SigningKey } from '@root/test/support/signing.ts';
 import { fakeSigner, signingKey } from '@root/test/support/signing.ts';
@@ -205,7 +207,7 @@ async function fixture(
 		return { execution, identity };
 	};
 	const releaseExecution = await create('release');
-	return { repository, source, coordinator, signer, releaseExecution, create, settings };
+	return { repository, source, api, coordinator, signer, releaseExecution, create, settings };
 }
 
 function recordRelease(repository: Repository, target: string, authorId: number) {
@@ -632,6 +634,33 @@ test.each(['push', 'workflow_dispatch'])(
 		expect((await coordinator.execution(id))?.sourceSha).toBe(source);
 	},
 );
+
+test('a deleted companion tag is made again on the same distribution commit', async () => {
+	const { coordinator, releaseExecution, repository, api } = await fixture({ companion: true });
+	const { execution, identity } = releaseExecution;
+	const plan = await coordinator.refs(execution.id, identity, files);
+	await coordinator.publishRelease(execution.id, identity);
+	await completeRun(repository, identity.runId, 'success');
+	const companion = defined(repository.refs.get('tags/go/v1.2.3'));
+	for (const { id } of await executions(api)) {
+		if (id !== execution.id) await api('/api/executions/cancel', { id });
+	}
+	repository.refs.delete('tags/go/v1.2.3');
+	const reply = await api('/api/executions/recover', { id: execution.id, recovery: 'retry' });
+	expect(reply).toMatchObject({ status: 200 });
+	await world.wait(16_000);
+	const run = defined(repository.runs.findLast(entry => entry.path === '.github/workflows/publish.yml'));
+	run.status = 'in_progress';
+	await begin(world, runIdentity(repository, run, 'publish.yml'), execution.id, 'main', 'release');
+	const restored = await coordinator.refs(execution.id, {
+		...identity,
+		runId: run.id,
+		sha: run.headSha,
+		workflowSha: run.headSha,
+	}, files);
+	expect(restored.distribution).toMatchObject(defined(plan.distribution));
+	expect(repository.refs.get('tags/go/v1.2.3')).toBe(companion);
+});
 
 test('aliases inherit the completed release distribution without changing source identity', async () => {
 	const { coordinator, releaseExecution, repository, source, create } = await fixture();

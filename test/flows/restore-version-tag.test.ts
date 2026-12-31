@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
+import { operationOf } from '@root/test/support/execution-ids.ts';
 import type { Run } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
 import { executions, prepareRelease } from '@root/test/support/releases.ts';
@@ -13,7 +14,14 @@ eachWorld(created => {
 	world = created;
 });
 
-const configuration = (signed: boolean) =>
+const observedNpm = {
+	file: 'npm.yml',
+	mode: 'observe',
+	ref: 'refs/tags/v*',
+	needs: ['release'],
+	publications: ['pkg:npm/widget'],
+};
+const configuration = (signed: boolean | undefined, workflows: object = {}) =>
 	JSON.stringify({
 		managers: ['npm', 'workflow'],
 		streams: {
@@ -22,27 +30,20 @@ const configuration = (signed: boolean) =>
 				mustPublish: ['pkg:npm/widget'],
 				prepare: { strategy: 'managed' },
 				release: { workflow: { file: 'publish.yml', publications: [], refs: { phase: 'version', signed } } },
-				workflows: {
-					npm: {
-						file: 'npm.yml',
-						mode: 'observe',
-						ref: 'refs/tags/v*',
-						needs: ['release'],
-						publications: ['pkg:npm/widget'],
-					},
-				},
+				workflows: { npm: observedNpm, ...workflows },
 			},
 		},
 	});
 
-/** Releases 1.1.0 from its merged version PR with an unsigned tag, lets npm refuse that tag, then turns signing on. */
-async function refusedRelease() {
+/** Releases 1.1.0 from its merged version PR. */
+async function release(signed: boolean, workflows?: object) {
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
 		'README.md': '# widget\n',
 		LICENSE: 'MIT License\n',
-		'.github/beepboop.json': configuration(false),
+		'.github/beepboop.json': configuration(signed, workflows),
 		'.github/workflows/publish.yml': dispatchedPublishWorkflow('Publish', 'main', 'release', ''),
+		'.github/workflows/aliases.yml': dispatchedPublishWorkflow('Aliases', 'main', 'aliases', ''),
 		'.github/workflows/npm.yml': "on: { push: { tags: ['v*'] } }\njobs: {}\n",
 	});
 	world.npm.publish('widget', '1.0.0');
@@ -66,7 +67,8 @@ async function refusedRelease() {
 		await world.wait(16_000);
 		return reply;
 	};
-	const releaseRuns = () => repository.runs.filter(run => run.path === '.github/workflows/publish.yml');
+	const runsOf = (file: string) => repository.runs.filter(run => run.path === `.github/workflows/${file}`);
+	const releaseRuns = () => runsOf('publish.yml');
 	const publishTag = async () => {
 		const run: Run = defined(releaseRuns().at(-1));
 		run.status = 'in_progress';
@@ -80,8 +82,22 @@ async function refusedRelease() {
 		await world.wait(16_000);
 		return repository.tagObjects.get(defined(repository.refs.get('tags/v1.1.0')));
 	};
+	const find = async (operation: string) =>
+		defined((await executions(api)).find(execution => execution.operation === operation));
+	const push = async (files: Record<string, string>) => {
+		passChecks(repository, world.github.push(repository, files, 'Change files').sha);
+		await world.push(repository);
+		await world.wait(16_000);
+	};
 	await start();
-	expect(await publishTag()).toMatchObject({ commit: sha, verified: false });
+	expect(await publishTag()).toMatchObject({ commit: sha, verified: signed });
+	return { repository, api, sha, start, recover, publishTag, runsOf, releaseRuns, find, push };
+}
+
+/** Lets npm refuse the unsigned tag of 1.1.0, then removes `signed: false`. */
+async function refusedRelease() {
+	const released = await release(false);
+	const { repository, sha, find, push } = released;
 	const npm: Run = {
 		...defined(repository.runs.at(-1)),
 		id: 9001,
@@ -95,16 +111,10 @@ async function refusedRelease() {
 	repository.runs.push(npm);
 	await world.workflowRun(repository, npm, 'failure', 'push');
 	await world.wait(60_000);
-	const signing = world.github.push(repository, { '.github/beepboop.json': configuration(true) }, 'Sign tags');
-	passChecks(repository, signing.sha);
-	await world.push(repository);
-	await world.wait(16_000);
-	const find = (operation: string) => async () =>
-		defined((await executions(api)).find(execution => execution.operation === operation));
-	const release = await find('release')();
-	const npmRelease = await find('npm')();
+	await push({ '.github/beepboop.json': configuration(undefined) });
+	const npmRelease = await find('npm');
 	expect(npmRelease.state).toBe('failed');
-	return { repository, api, sha, start, recover, publishTag, releaseRuns, release, npmRelease };
+	return { ...released, release: await find('release'), npmRelease };
 }
 
 const situations = [
@@ -149,4 +159,38 @@ test('a retry leaves an unsigned tag alone once its package is public', async ()
 	await recover(npmRelease.id, 'retry');
 	expect(repository.refs.get('tags/v1.1.0')).toBe(defined(tag));
 	expect(releaseRuns()).toHaveLength(1);
+});
+
+test('"Run latest workflow" makes a deleted tag again with the edited release workflow', async () => {
+	const { repository, sha, recover, push, publishTag, releaseRuns, find } = await release(true);
+	const edited = dispatchedPublishWorkflow('Publish', 'main', 'release', '').replace('Publish', 'Publish fixed');
+	await push({ '.github/workflows/publish.yml': edited });
+	repository.refs.delete('tags/v1.1.0');
+	const reply = await recover((await find('release')).id, 'redispatch');
+	expect(field(reply.body, 'error')).toBeUndefined();
+	expect(releaseRuns()).toHaveLength(2);
+	expect(await publishTag()).toMatchObject({ commit: sha, verified: true });
+});
+
+test('aliases that failed run again after their version tag is made again, also when the repository moved on', async () => {
+	const aliases = { file: 'aliases.yml', needs: ['release'], refs: { phase: 'aliases', aliases: ['major'] } };
+	const { repository, sha, recover, push, publishTag, runsOf, find } = await release(true, { aliases });
+	const failed = defined(runsOf('aliases.yml').at(-1));
+	failed.status = 'completed';
+	failed.conclusion = 'failure';
+	await world.workflowRun(repository, failed, 'failure', 'workflow_dispatch');
+	await world.wait(16_000);
+	await push({ 'README.md': '# widget\n\nMore.\n' });
+	repository.refs.delete('tags/v1.1.0');
+	await recover((await find('aliases')).id, 'retry');
+	await publishTag();
+
+	expect(runsOf('aliases.yml')).toHaveLength(2);
+	const run = defined(runsOf('aliases.yml').at(-1));
+	run.status = 'in_progress';
+	const identity = runIdentity(repository, run, 'aliases.yml');
+	const id = defined(run.inputs.beepboop_execution_id);
+	await begin(world, identity, id, 'main', operationOf('aliases'));
+	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
+	expect(repository.refs.get('tags/v1')).toBe(sha);
 });

@@ -181,7 +181,12 @@ export class TagSigning extends Context.Service<TagSigning, {
 								token,
 							);
 							const current = head?.object.sha ?? null;
-							if (current === ancestry.oid) landed.push(ancestry.ref);
+							if (distribution?.landed) {
+								if (
+									head?.object.type !== 'commit'
+									|| !(yield* containsAncestry(gateway, repository, token, ancestry.oid, head.object.sha))
+								) return yield* precondition(`${ancestry.ref} no longer contains the distribution of this release`);
+							} else if (current === ancestry.oid) landed.push(ancestry.ref);
 							else if (current === ancestry.expected) updates.push(ancestry);
 							else if (
 								distribution && !updates.length && head?.object.type === 'commit'
