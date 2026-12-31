@@ -1,0 +1,74 @@
+name: Publish release refs
+description: |-
+  Publish and verify the version tags or moving aliases approved for the
+  release execution registered by the begin step in the same job.
+  Grant the job id-token: write. Beepboop authenticates the
+  request with GitHub OIDC and updates the refs together on the server.
+inputs:
+  token:
+    description: |-
+      Deprecated repository token string. Older versions used this token to push
+      refs from the runner. Beepboop now ignores it and uses its GitHub App on
+      the server. Remove with.token, the Git identity environment variables and
+      any token step used only for publishing refs.
+
+      Example after migration for a source release, following begin:
+        - uses: kjanat/beepboop/actions/publish-refs@v1
+    required: false
+    deprecationMessage: Remove the token input and any dedicated Git identity or token step.
+  files:
+    description: |-
+      Generated distribution files in the checkout of the approved source.
+      List every configured path relative to the repository root. Omit this
+      input for source releases, aliases and artifact uploads.
+
+      JSON string containing an array of paths. Defaults to [].
+      Example on the action step:
+        with:
+          files: '["dist/index.js"]'
+    default: "[]"
+  artifact-id:
+    description: |-
+      ${{ 'GitHub Actions artifact containing repository-relative distribution paths and root beepboop-distribution.json manifest
+
+      Artifact ID string. Use the ID and digest from the same upload step
+      in this workflow run. Omit files when supplying an artifact.
+      Example on the action step:
+        with:
+          artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+      ' }}
+  artifact-digest:
+    description: |-
+      ${{ 'SHA-256 digest returned by actions/upload-artifact
+
+      SHA-256 digest string. Beepboop verifies the downloaded archive
+      against this digest before creating the distribution commit.
+      Example on the action step:
+        with:
+          artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
+      ' }}
+  service:
+    description: |-
+      Beepboop service origin. Empty uses https://beepboop.kjanat.dev
+
+      HTTPS origin.
+      Example on the action step:
+        with:
+          service: https://beepboop.kjanat.dev
+runs:
+  using: composite
+  steps:
+    - name: Setup Bun
+      if: env.BEEPBOOP_BUN_READY != 'true'
+      uses: $/actions/deps/bun
+    - name: Publish and verify refs
+      shell: bash
+      env:
+        SERVICE_ORIGIN: "${{ inputs.service }}"
+        DISTRIBUTION_PATHS: "${{ inputs.files }}"
+        DISTRIBUTION_ARTIFACT_ID: "${{ inputs.artifact-id }}"
+        DISTRIBUTION_ARTIFACT_DIGEST: "${{ inputs.artifact-digest }}"
+        SCRIPT: "${{ github.action_path }}/../runtime/client.ts"
+      run: bun "${SCRIPT}" refs-plan
