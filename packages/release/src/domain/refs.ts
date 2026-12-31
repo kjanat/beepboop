@@ -192,7 +192,7 @@ export function planRefs(
 					expected: existing?.oid ?? null,
 					commit,
 					annotated: policy.annotated !== false,
-					signed: policy.signed,
+					signed: policy.signed ?? (policy.annotated !== false && existing?.commit !== commit),
 					...(existing && existing.commit !== commit ? { replaces: true } : {}),
 				};
 			});

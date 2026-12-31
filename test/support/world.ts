@@ -9,6 +9,7 @@ import { TestPreparationBucket } from '@root/test/support/preparation-bucket.ts'
 import { FakeNotificationQueue } from '@root/test/support/queues.ts';
 import { FakeNpm } from '@root/test/support/registries.ts';
 import { FakeNamespace } from '@root/test/support/rpc.ts';
+import { signingService } from '@root/test/support/signing.ts';
 import type { StorageTrace } from '@root/test/support/storage-trace.ts';
 import { startTrace, testFile } from '@root/test/support/storage-trace.ts';
 import { FakeWorkflow } from '@root/test/support/workflows.ts';
@@ -115,6 +116,7 @@ export class World {
 			OPENAUTH_CLIENT_ID: 'beepboop',
 			ADMIN_SUBJECT: adminSubject,
 			NOTIFICATION_QUEUE: this.notificationQueue,
+			SIGNER: signingService,
 		};
 		this.application = Layer.merge(
 			applicationLayerFromUnparsedBindings(this.env, deferBackground, this.network.fetch),

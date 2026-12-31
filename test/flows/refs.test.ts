@@ -58,6 +58,24 @@ test('a version ref plan keeps a module tag that already names the release commi
 	expect(changes[1]).toEqual({ name: 'go/v1.1.0', expected: oid, commit, annotated: true, signed: false });
 });
 
+test.each<{ setting: string; policy: Pick<RefPolicy, 'signed'> & { annotated?: false }; signed: boolean }>([
+	{ setting: 'no signing setting', policy: { signed: undefined }, signed: true },
+	{ setting: 'signing turned on', policy: { signed: true }, signed: true },
+	{ setting: 'signing turned off', policy: { signed: false }, signed: false },
+	{ setting: 'lightweight tags', policy: { signed: undefined, annotated: false }, signed: false },
+])('with $setting, new version and module tags have signed: $signed', async ({ policy: setting, signed }) => {
+	const changes = await Effect.runPromise(planRefs({ ...policy, ...setting }, '1.1.0', commit, [], ['go/v']));
+	expect(changes.map(change => change.signed)).toEqual([signed, signed]);
+});
+
+test('an unsigned version tag that already names the release commit is accepted unless signing is required', async () => {
+	const existing = [{ name: 'rshellcheck-v1.1.0', oid, commit }];
+	const signed = async (setting: boolean | undefined) =>
+		(await Effect.runPromise(planRefs({ ...policy, signed: setting }, '1.1.0', commit, existing)))[0]?.signed;
+	expect(await signed(undefined)).toBe(false);
+	expect(await signed(true)).toBe(true);
+});
+
 test('a version ref plan refuses a module tag on another commit', async () => {
 	const exit = await Effect.runPromiseExit(
 		planRefs(policy, '1.1.0', commit, [{ name: 'go/v1.1.0', oid, commit: other }], ['go/v']),

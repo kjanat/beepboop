@@ -11,6 +11,8 @@ import { TagSigner } from '@/github/signing.ts';
 import type { GitHubRequests } from '@/github/transport.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 
+const signerMissing = 'Signed tags require the signing service. Set refs.signed to false to publish unsigned tags.';
+
 const signingKey = Effect.fnUntraced(function*(signer: Signer) {
 	const identity = yield* signer.identity;
 	const user = re2(/^([^<>\n]+) <([^<>\s]+)>$/).exec(identity.userId);
@@ -87,7 +89,7 @@ export class TagSigning extends Context.Service<TagSigning, {
 						change.annotated && !change.object && (change.expected === null || change.replaces);
 					const signed = plan.changes.some(change => needsObject(change) && change.signed);
 					const signer = signed ? yield* signers.current : Option.none<Signer>();
-					if (signed && Option.isNone(signer)) return yield* precondition('Signed tags require the signing service');
+					if (signed && Option.isNone(signer)) return yield* precondition(signerMissing);
 					const key = Option.isSome(signer) ? yield* signingKey(signer.value) : undefined;
 					const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
 					const changes = yield* Effect.forEach(
@@ -104,7 +106,7 @@ export class TagSigning extends Context.Service<TagSigning, {
 									),
 								};
 							}
-							if (!key || Option.isNone(signer)) return yield* precondition('Signed tags require the signing service');
+							if (!key || Option.isNone(signer)) return yield* precondition(signerMissing);
 							const payload = tagPayload(change, message, key.tagger);
 							const signature = yield* signer.value.sign(payload, `beepboop:${plan.repository}`);
 							return { ...change, object: payload + signature + (signature.endsWith('\n') ? '' : '\n') };

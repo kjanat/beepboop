@@ -793,19 +793,18 @@ test('a redispatch after a build failure uses the fixed workflow to tag the orig
 	const frozen = published?.refPlan?.changes[0];
 	if (!frozen?.object) throw new Error('Expected the frozen annotated version tag');
 	const oid = objectId(frozen.object);
-	// A signer is available, but this source release did not request signing.
 	expect(frozen).toMatchObject({
 		name: 'v1.0.0',
 		expected: null,
 		commit: merged.sha,
 		annotated: true,
-		signed: false,
+		signed: true,
 	});
 	expect(changes).toEqual([frozen]);
 	expect(repository.refs.get('tags/v1.0.0')).toBe(oid);
 	expect(repository.tagObjects.get(oid)).toMatchObject({
 		commit: merged.sha,
-		verified: frozen.signed,
+		verified: true,
 		raw: frozen.object,
 	});
 }, 60_000);

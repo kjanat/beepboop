@@ -79,3 +79,9 @@ export function fakeSigner(
 		},
 	};
 }
+
+/** The key is made on first use, so tests that sign nothing do not wait for it. */
+export const signingService: TagSignerBinding = {
+	identity: () => fakeSigner(signingKey('Beepboop <beepboop@example.com>')).identity(),
+	sign: (data, caller) => fakeSigner(signingKey('Beepboop <beepboop@example.com>')).sign(data, caller),
+};

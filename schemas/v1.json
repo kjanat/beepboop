@@ -1556,7 +1556,8 @@
 							"minLength": 1
 						},
 						"signed": {
-							"type": "boolean"
+							"type": "boolean",
+							"description": "Version tags are signed unless this is false or annotated is false. With true, a version tag that already exists must be signed too. Aliases are signed only with true."
 						},
 						"immutable": {
 							"type": "boolean"

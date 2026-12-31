@@ -219,7 +219,7 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 		if (problem) return yield* precondition(problem);
 	}
 	if (primary.annotated) {
-		yield* gateway.verifyTag(repository, repositoryId, oid, tag, sha, primary.signed || versionPolicy.signed);
+		yield* gateway.verifyTag(repository, repositoryId, oid, tag, sha, primary.signed || versionPolicy.signed === true);
 	}
 	const key = `aliases:${release.id}:${operation}`;
 	let frozen = yield* storage.get(Keys.promotion, key);

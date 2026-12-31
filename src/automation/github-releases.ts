@@ -312,7 +312,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 							object.sha,
 							tag,
 							commit,
-							workflow.refs.signed,
+							workflow.refs.signed === true,
 						);
 					}
 					const pinned = yield* gateway.peelTag(execution.repository, object, read);
