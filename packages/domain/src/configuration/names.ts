@@ -4,7 +4,6 @@ import {
 	previousReleaseStageName,
 	renamedObservedReleaseWorkflow,
 } from '@/domain/configuration/legacy-names.ts';
-import { legacyTagKind } from '@/domain/ref-policy.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import {
 	existingTriggersOfLegacyTriggers,
@@ -74,14 +73,10 @@ function renamed(value: Record<string, unknown>, renames: readonly Rename[], win
 	);
 }
 
-const legacyTagKeys = ['signed', 'annotated'];
-
 function refsWithTagKind(value: unknown): unknown {
-	if (!isRecord(value) || !legacyTagKeys.some(key => Object.hasOwn(value, key))) return value;
-	const { signed, annotated, ...refs } = value;
-	if (signed === true && annotated === false) return value;
-	const kind = refs.kind ?? legacyTagKind({ phase: refs.phase, signed, annotated });
-	return kind === undefined ? refs : { ...refs, kind };
+	if (!isRecord(value) || typeof value.annotated !== 'boolean') return value;
+	const { annotated, ...refs } = value;
+	return { kind: annotated ? 'annotated' : 'lightweight', ...refs };
 }
 
 function binding(value: unknown, names: Names): unknown {
@@ -372,7 +367,7 @@ function bindingDeprecations(value: unknown, path: string, replacementPath: stri
 		...renamedKeysAt(value.setup, toReadable.setup, `${path}.setup`, `${replacementPath}.setup`),
 		...renamedKeysAt(
 			value.refs,
-			legacyTagKeys.map(from => ({ from, to: 'kind', values: unchanged })),
+			[{ from: 'annotated', to: 'kind', values: unchanged }],
 			`${path}.refs`,
 			`${replacementPath}.refs`,
 		),

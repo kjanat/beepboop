@@ -68,7 +68,7 @@ async function fixture(
 					release: {
 						workflow: {
 							file: 'publish.yml',
-							refs: { phase: 'version', prefix, kind: annotated ? 'signed' : 'lightweight' },
+							refs: { phase: 'version', prefix, ...(annotated ? { signed: true } : { kind: 'lightweight' }) },
 						},
 					},
 					workflows: {
@@ -92,7 +92,8 @@ async function fixture(
 								aliases: [{
 									prefix: 'upstream-',
 									metadata: { file: 'tools/oracle.json', key: 'version' },
-									kind: 'signed',
+									kind: 'annotated',
+									signed: true,
 								}],
 							},
 						},

@@ -9,7 +9,7 @@ import {
 	streamValueFields,
 } from '@/domain/configuration/schema.ts';
 import { stringsSchema as strings, textSchema } from '@/domain/parsing/schema-result.ts';
-import { refPolicy } from '@/domain/ref-policy.ts';
+import { storedRefPolicy } from '@/domain/ref-policy.ts';
 import { storedReleaseStarts } from '@/domain/release-start.ts';
 import {
 	defaultPublishWhen,
@@ -29,7 +29,7 @@ import { encodeSync, mapped, mutableRecord, mutableStruct } from '@/kernel/schem
 
 export const storedBinding = mutableStruct({
 	...bindingValue.fields,
-	refs: Schema.optional(refPolicy),
+	refs: Schema.optional(storedRefPolicy),
 	setup: Schema.optional(workflowSetup),
 });
 const storedDistTags = mutableStruct({ stable: textSchema, prerelease: textSchema });

@@ -34,7 +34,7 @@ import { executionTriggerKey, parseExecutionTrigger } from '@/release/domain/exe
 import { planRefs, refsLanded, streamModuleTagPrefixes } from '@/release/domain/refs.ts';
 
 const commit = 'a'.repeat(40);
-const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], kind: 'annotated' };
+const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], signed: false };
 const goModule: Package = {
 	manager: 'go',
 	name: 'github.com/octo/shellcheck/go',

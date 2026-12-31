@@ -250,7 +250,8 @@ export const promoteRefs = Effect.fn('promoteRefs')(function*(identity: RunIdent
 		|| changes.some((change, index) => {
 			const stored = frozen.plan.changes[index];
 			return !stored || stored.name !== change.name || stored.commit !== change.commit
-				|| stored.annotated !== change.annotated || stored.signed !== change.signed;
+				|| stored.annotated !== change.annotated
+				|| (change.signed !== undefined && stored.signed !== change.signed);
 		})
 	) return yield* precondition('Alias plan differs from the approved release');
 	yield* signing.publish(repositoryId, frozen.plan);

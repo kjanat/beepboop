@@ -21,7 +21,7 @@ import { presetRevisionTexts } from '@/domain/preset-revision.ts';
 import { fromPromise } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { refPolicyValue, tagKind } from '@/domain/ref-policy.ts';
+import { refPolicyValue, tagForm } from '@/domain/ref-policy.ts';
 import {
 	observedReleaseWorkflowName,
 	observedReleaseWorkflowWithSuffix,
@@ -101,20 +101,24 @@ function identifiedBinding(binding: unknown, operations: OperationNames, publica
 	};
 }
 
-// Stored identities hash the two booleans from before tag kinds.
+// Stored identities hash the names from before `annotated` became a tag kind.
 function identifiedRefs(refs: unknown): unknown {
 	const policy = safeDecode(refPolicyValue, refs);
 	if (!policy.success) return refs;
-	const kind = tagKind(policy.data);
-	const { phase, prefix, aliases, kind: _kind, promotionJob, ...rest } = policy.data;
+	const { annotated } = tagForm(policy.data);
+	const { phase, prefix, aliases, kind: _kind, signed = false, promotionJob, ...rest } = policy.data;
 	return {
 		phase,
 		prefix,
-		aliases,
-		...(kind === 'lightweight' && phase === 'version' ? { annotated: false } : {}),
-		...(kind === 'annotated' && phase === 'aliases' ? { annotated: true } : {}),
+		aliases: aliases.map(alias => {
+			if (typeof alias === 'string' || alias.kind !== 'annotated' || !alias.signed) return alias;
+			const { signed: _signed, ...rest } = alias;
+			return { ...rest, kind: 'signed' };
+		}),
+		...(!annotated && phase === 'version' ? { annotated: false } : {}),
+		...(annotated && !signed && phase === 'aliases' ? { annotated: true } : {}),
 		...(promotionJob === undefined ? {} : { promotionJob }),
-		signed: kind === 'signed',
+		signed,
 		...rest,
 	};
 }

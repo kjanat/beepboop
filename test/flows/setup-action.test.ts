@@ -353,7 +353,7 @@ runs:
 	expect(stream.workflows.aliases.refs.aliases).toEqual(['major', 'minor']);
 });
 
-test.each([{ kind: 'signed' }, { kind: 'annotated' }])(
+test.each([{ signed: true }, { kind: 'annotated' }])(
 	'setup preserves the alias policy %j and checks unchanged alias workflow pins',
 	async policy => {
 		const source = snapshot({ 'action.yml': 'runs: {using: composite, steps: []}' });

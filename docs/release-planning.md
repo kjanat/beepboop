@@ -375,18 +375,18 @@ itself translate arbitrary existing workflow inputs or preparation outputs.
 Set `refs.phase` to `version` on the release workflow:
 
 ```json
-{ "phase": "version", "prefix": "rshellcheck-v", "kind": "signed" }
+{ "phase": "version", "prefix": "rshellcheck-v", "signed": true }
 ```
 
-Git has two sorts of tags. A lightweight tag is only a name that points at a
-commit. An annotated tag is an object of its own with a message, and only that
-object can carry a signature. `kind` picks one of the three combinations:
+`kind` picks the Git tag. `signed` only exists for annotated tags:
 
-| `kind`        | Tag         | Signature | Default for  |
-| ------------- | ----------- | --------- | ------------ |
-| `signed`      | annotated   | yes       | version tags |
-| `annotated`   | annotated   | no        |              |
-| `lightweight` | lightweight | no        | aliases      |
+| Setting               | Tag                                                   |
+| --------------------- | ----------------------------------------------------- |
+| `kind: "annotated"`   | a tag object with a message, the default for versions |
+| `kind: "lightweight"` | only a name for a commit, the default for aliases     |
+| `signed` left out     | signed whenever the signing service is available      |
+| `signed: true`        | the release stops when the tag cannot be signed       |
+| `signed: false`       | never signed                                          |
 
 The service publishes the version and companion module tags together.
 Distribution releases require signing and immutable Releases. The
@@ -453,6 +453,6 @@ To sign only `cli/v3`, write that alias out:
 ```json
 {
   "phase": "aliases",
-  "aliases": [{ "series": "major", "prefix": "cli/v", "kind": "signed" }, "minor"]
+  "aliases": [{ "series": "major", "prefix": "cli/v", "kind": "annotated" }, "minor"]
 }
 ```

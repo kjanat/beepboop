@@ -1019,8 +1019,7 @@ test('distribution refs require signed immutable version publication in every co
 		const document = { streams: { main: { release: { workflow: { file: 'publish.yml', refs: policy } } } } };
 		expect(Result.isSuccess(parseRepositoryConfiguration(document))).toBe(valid);
 		expect(safeDecode(configurationSchema, document).success).toBe(valid);
-		const { signed: _signed, ...value } = { ...policy, kind: signed ? 'signed' : 'annotated' };
-		expect(safeDecode(refPolicyValue, { ...value, prefix: 'v', aliases: [] }).success).toBe(valid);
+		expect(safeDecode(refPolicyValue, { ...policy, prefix: 'v', aliases: [] }).success).toBe(valid);
 		expect(published.validate(document).valid).toBe(valid);
 	}
 	const repeated = {

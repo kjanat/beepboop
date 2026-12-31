@@ -18,8 +18,8 @@ import { domainError, precondition } from '@/domain/problems/domain-error.ts';
 import { logFailure, logRecovered } from '@/domain/problems/failure-log.ts';
 import type { RecoveryAction } from '@/domain/recovery-actions.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
-import { tagKind } from '@/domain/ref-policy.ts';
-import type { RefChange, RefPlan, RefPolicy, RefState } from '@/domain/refs.ts';
+import { tagForm } from '@/domain/ref-policy.ts';
+import type { PlannedRef, RefPlan, RefPolicy, RefState } from '@/domain/refs.ts';
 import { plannedTagOid, tagObjectId } from '@/domain/refs.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import type { StreamName } from '@/domain/stream-name.ts';
@@ -514,7 +514,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 			const confirmLanded = Effect.fnUntraced(function*(
 				execution: Execution,
 				plan: RefPlan,
-				required: readonly RefChange[],
+				required: readonly PlannedRef[],
 				refs: RefState[],
 				versionTag: RefState | undefined,
 				receipt: RefState | undefined,
@@ -738,7 +738,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						distribution = plan.distribution;
 						target = distribution.commit;
 					} else if (policy.distribution) {
-						if (policy.phase !== 'version' || tagKind(policy) !== 'signed') {
+						if (policy.phase !== 'version' || tagForm(policy).signed === false) {
 							return yield* precondition('Distribution publication requires signed version refs');
 						}
 						const signer = yield* signers.current;
@@ -967,7 +967,9 @@ export class RefPublication extends Context.Service<RefPublication, {
 					}
 					const refs = yield* gateway.tagRefs(execution.repository, execution.repositoryId);
 					const missing = plan.changes.some(change => !refs.some(ref => ref.name === change.name));
-					const unsigned = policy?.kind === 'signed' && !plan.distribution
+					const signs = policy !== undefined
+						&& (tagForm(policy).signed ?? Option.isSome(yield* signers.current));
+					const unsigned = signs && !plan.distribution
 							&& releases.some(other => retiredStates.includes(other.state))
 						? refs.filter(ref =>
 							plan.changes.some(change => !change.signed && change.name === ref.name && change.commit === ref.commit)

@@ -13,7 +13,7 @@ eachWorld(created => {
 	world = created;
 });
 
-const configuration = (kind: 'annotated' | 'signed') =>
+const configuration = (signed: boolean) =>
 	JSON.stringify({
 		managers: ['npm', 'workflow'],
 		streams: {
@@ -21,7 +21,7 @@ const configuration = (kind: 'annotated' | 'signed') =>
 				packages: ['pkg:npm/widget'],
 				mustPublish: ['pkg:npm/widget'],
 				prepare: { strategy: 'managed' },
-				release: { workflow: { file: 'publish.yml', publications: [], refs: { phase: 'version', kind } } },
+				release: { workflow: { file: 'publish.yml', publications: [], refs: { phase: 'version', signed } } },
 				workflows: {
 					npm: {
 						file: 'npm.yml',
@@ -41,7 +41,7 @@ async function refusedRelease() {
 		'package.json': npmManifest('widget', '1.0.0'),
 		'README.md': '# widget\n',
 		LICENSE: 'MIT License\n',
-		'.github/beepboop.json': configuration('annotated'),
+		'.github/beepboop.json': configuration(false),
 		'.github/workflows/publish.yml': dispatchedPublishWorkflow('Publish', 'main', 'release', ''),
 		'.github/workflows/npm.yml': "on: { push: { tags: ['v*'] } }\njobs: {}\n",
 	});
@@ -95,7 +95,7 @@ async function refusedRelease() {
 	repository.runs.push(npm);
 	await world.workflowRun(repository, npm, 'failure', 'push');
 	await world.wait(60_000);
-	const signing = world.github.push(repository, { '.github/beepboop.json': configuration('signed') }, 'Sign tags');
+	const signing = world.github.push(repository, { '.github/beepboop.json': configuration(true) }, 'Sign tags');
 	passChecks(repository, signing.sha);
 	await world.push(repository);
 	await world.wait(16_000);

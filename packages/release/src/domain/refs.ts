@@ -6,8 +6,8 @@ import { matchesPackage, packageId } from '@/domain/package-identity.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
 import type { AliasMetadata } from '@/domain/ref-policy.ts';
-import { tagKind } from '@/domain/ref-policy.ts';
-import type { ModuleTag, RefChange, RefPolicy, RefState } from '@/domain/refs.ts';
+import { tagForm } from '@/domain/ref-policy.ts';
+import type { ModuleTag, PlannedRef, RefPolicy, RefState } from '@/domain/refs.ts';
 import { aliasSeries, compareVersions, isPrerelease } from '@/domain/semver.ts';
 import type { SemVer } from '@/domain/version.ts';
 import { parseTag, semVer, tagFor } from '@/domain/version.ts';
@@ -120,7 +120,7 @@ type Alias = Exclude<RefPolicy['aliases'][number], string>;
 interface AliasTarget {
 	alias: Alias;
 	series: string;
-	change: RefChange;
+	change: PlannedRef;
 	previous: string | undefined;
 }
 
@@ -171,7 +171,7 @@ export function planRefs(
 	modulePrefixes: string[] = [],
 	reclaims: readonly RefState[] = [],
 	read?: ReadMetadata,
-): Effect.Effect<RefChange[], DomainError> {
+): Effect.Effect<PlannedRef[], DomainError> {
 	return Effect.gen(function*() {
 		const normalized = yield* fromSync(() => Schema.decodeSync(semVer)(version));
 		const conflict = tagConflict(
@@ -185,7 +185,6 @@ export function planRefs(
 		if (conflict) return yield* precondition(conflictMessage(conflict));
 		const tag = tagFor(policy, normalized);
 		const full = refs.find(ref => ref.name === tag);
-		const kind = tagKind(policy);
 		if (policy.phase === 'version') {
 			return versionTags(policy, normalized, modulePrefixes).map(name => {
 				const existing = refs.find(ref => ref.name === name);
@@ -193,8 +192,7 @@ export function planRefs(
 					name,
 					expected: existing?.oid ?? null,
 					commit,
-					annotated: kind !== 'lightweight',
-					signed: kind === 'signed',
+					...tagForm(policy),
 					...(existing && (existing.commit !== commit || reclaimed(existing, reclaims)) ? { replaces: true } : {}),
 				};
 			});
@@ -214,15 +212,13 @@ export function planRefs(
 			}
 			if (targets.some(target => target.change.name === name)) return yield* precondition(`Duplicate alias ${name}`);
 			const old = refs.find(ref => ref.name === name);
-			const aliasKind = alias.kind ?? kind;
-			const annotated = aliasKind !== 'lightweight';
+			const form = tagForm(policy, alias);
 			const change = {
 				name,
 				expected: old?.oid ?? null,
 				commit,
-				annotated,
-				signed: aliasKind === 'signed',
-				...(old && (annotated || old.oid !== commit) ? { replaces: true } : {}),
+				...form,
+				...(old && (form.annotated || old.oid !== commit) ? { replaces: true } : {}),
 			};
 			targets.push({ alias, series, previous: old?.commit, change });
 		}
@@ -248,7 +244,7 @@ export function refsLanded(
 			const ref = refs.find(ref => ref.name === change.name);
 			if (!ref || ref.commit !== change.commit || change.annotated !== (ref.oid !== ref.commit)) return false;
 			if (change.signed && !verify) return false;
-			if (verify) yield* verify(ref, change.signed);
+			if (verify) yield* verify(ref, change.signed ?? false);
 		}
 		return true;
 	});

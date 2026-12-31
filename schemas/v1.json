@@ -1179,11 +1179,10 @@
 		"tagKind": {
 			"type": "string",
 			"enum": [
-				"lightweight",
 				"annotated",
-				"signed"
+				"lightweight"
 			],
-			"description": "lightweight: only a name. annotated: a tag object with a message. signed: annotated, with a signature. Default: signed version tags, lightweight aliases."
+			"description": "annotated: a tag object with a message, which can be signed. lightweight: only a name for a commit. Default: annotated version tags, lightweight aliases."
 		},
 		"versionField": {
 			"anyOf": [
@@ -1438,7 +1437,21 @@
 							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
 						},
 						"kind": {
-							"$ref": "#/$defs/tagKind"
+							"anyOf": [
+								{
+									"$ref": "#/$defs/tagKind"
+								},
+								{
+									"type": "string",
+									"enum": [
+										"signed"
+									]
+								}
+							]
+						},
+						"signed": {
+							"type": "boolean",
+							"description": "Annotated tags only. true: refuse to release without a signature. false: never sign. Default: sign whenever the signing service is available."
 						}
 					},
 					"required": [
@@ -1454,7 +1467,8 @@
 						"enum": [
 							"series",
 							"prefix",
-							"kind"
+							"kind",
+							"signed"
 						]
 					}
 				},
@@ -1502,7 +1516,21 @@
 							]
 						},
 						"kind": {
-							"$ref": "#/$defs/tagKind"
+							"anyOf": [
+								{
+									"$ref": "#/$defs/tagKind"
+								},
+								{
+									"type": "string",
+									"enum": [
+										"signed"
+									]
+								}
+							]
+						},
+						"signed": {
+							"type": "boolean",
+							"description": "Annotated tags only. true: refuse to release without a signature. false: never sign. Default: sign whenever the signing service is available."
 						}
 					},
 					"required": [
@@ -1519,7 +1547,8 @@
 						"enum": [
 							"prefix",
 							"metadata",
-							"kind"
+							"kind",
+							"signed"
 						]
 					}
 				}
@@ -1541,14 +1570,12 @@
 							"type": "string",
 							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
 						},
-						"aliases": {
-							"type": "array",
-							"items": {
-								"$ref": "#/$defs/refAlias"
-							}
-						},
 						"kind": {
 							"$ref": "#/$defs/tagKind"
+						},
+						"signed": {
+							"type": "boolean",
+							"description": "Annotated tags only. true: refuse to release without a signature. false: never sign. Default: sign whenever the signing service is available."
 						},
 						"promotionJob": {
 							"type": "string",
@@ -1557,14 +1584,17 @@
 						"immutable": {
 							"type": "boolean"
 						},
-						"distribution": {
-							"not": {}
-						},
-						"signed": {
-							"type": "boolean"
+						"aliases": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/refAlias"
+							}
 						},
 						"annotated": {
 							"type": "boolean"
+						},
+						"distribution": {
+							"not": {}
 						}
 					},
 					"required": [
@@ -1580,13 +1610,13 @@
 						"enum": [
 							"phase",
 							"prefix",
-							"aliases",
 							"kind",
+							"signed",
 							"promotionJob",
 							"immutable",
-							"distribution",
-							"signed",
-							"annotated"
+							"aliases",
+							"annotated",
+							"distribution"
 						]
 					}
 				},
@@ -1603,22 +1633,34 @@
 							"type": "string",
 							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
 						},
-						"aliases": {
-							"type": "array",
-							"items": {
-								"$ref": "#/$defs/refAlias"
-							}
-						},
 						"kind": {
 							"type": "string",
 							"enum": [
-								"signed"
+								"annotated"
+							]
+						},
+						"signed": {
+							"type": "boolean",
+							"enum": [
+								true
 							]
 						},
 						"promotionJob": {
 							"not": {}
 						},
 						"immutable": {
+							"type": "boolean",
+							"enum": [
+								true
+							]
+						},
+						"aliases": {
+							"type": "array",
+							"items": {
+								"$ref": "#/$defs/refAlias"
+							}
+						},
+						"annotated": {
 							"type": "boolean",
 							"enum": [
 								true
@@ -1659,18 +1701,6 @@
 									"ancestry"
 								]
 							}
-						},
-						"signed": {
-							"type": "boolean",
-							"enum": [
-								true
-							]
-						},
-						"annotated": {
-							"type": "boolean",
-							"enum": [
-								true
-							]
 						}
 					},
 					"required": [
@@ -1688,18 +1718,34 @@
 						"enum": [
 							"phase",
 							"prefix",
-							"aliases",
 							"kind",
+							"signed",
 							"promotionJob",
 							"immutable",
-							"distribution",
-							"signed",
-							"annotated"
+							"aliases",
+							"annotated",
+							"distribution"
 						]
 					}
 				}
 			],
 			"allOf": [
+				{
+					"not": {
+						"required": [
+							"kind",
+							"signed"
+						],
+						"properties": {
+							"kind": {
+								"const": "lightweight"
+							},
+							"signed": {
+								"const": true
+							}
+						}
+					}
+				},
 				{
 					"properties": {
 						"aliases": {

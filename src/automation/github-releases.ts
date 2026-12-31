@@ -8,7 +8,7 @@ import { stoppedStates } from '@/domain/execution-state-groups.ts';
 import { fromSync } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { precondition } from '@/domain/problems/domain-error.ts';
-import { createsLightweightVersionTags, tagKind } from '@/domain/ref-policy.ts';
+import { createsLightweightVersionTags, tagForm } from '@/domain/ref-policy.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import { releaseNotes } from '@/github/release-notes.ts';
 import {
@@ -313,7 +313,7 @@ export class GitHubReleases extends Context.Service<GitHubReleases, {
 							object.sha,
 							tag,
 							commit,
-							tagKind(workflow.refs) === 'signed',
+							tagForm(workflow.refs).signed === true,
 						);
 					}
 					const pinned = yield* gateway.peelTag(execution.repository, object, read);

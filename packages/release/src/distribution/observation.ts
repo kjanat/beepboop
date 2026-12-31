@@ -1,7 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { isGitFileMode } from '@/domain/git-file-modes.ts';
 import { shaSchema } from '@/domain/parsing/schema-result.ts';
-import { tagKind } from '@/domain/ref-policy.ts';
 import type { RefPlan, RefState } from '@/domain/refs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import { readExistingGitRef } from '@/github/git-ref-resources.ts';
@@ -89,7 +88,7 @@ export function observedDistribution(
 		);
 		if (
 			commit.parents.length !== 1 || commit.parents[0]?.sha !== sourceSha
-			|| (tagKind(policy) === 'signed' && commit.verification.verified !== true)
+			|| commit.verification.verified !== true
 		) return undefined;
 		const author = yield* readEndpoint(
 			gateway,

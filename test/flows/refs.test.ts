@@ -12,7 +12,7 @@ import { planRefs, streamModuleTagPrefixes, versionTagged } from '@/release/doma
 import { refsRequest } from '@/release/domain/refs-request.ts';
 
 const commit = 'a'.repeat(40), other = 'b'.repeat(40), oid = 'c'.repeat(40);
-const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], kind: 'annotated' };
+const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], signed: false };
 const goModule: Package = {
 	manager: 'go',
 	name: 'github.com/octo/shellcheck/go',
@@ -61,9 +61,8 @@ test('a version ref plan keeps a module tag that already names the release commi
 });
 
 test.each([
-	{ setting: {}, annotated: true, signed: true },
-	{ setting: { kind: 'signed' }, annotated: true, signed: true },
-	{ setting: { kind: 'annotated' }, annotated: true, signed: false },
+	{ setting: {}, annotated: true, signed: undefined },
+	{ setting: { kind: 'annotated' }, annotated: true, signed: undefined },
 	{ setting: { kind: 'lightweight' }, annotated: false, signed: false },
 	{ setting: { signed: true }, annotated: true, signed: true },
 	{ setting: { signed: false }, annotated: true, signed: false },
