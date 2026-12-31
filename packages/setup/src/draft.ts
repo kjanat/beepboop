@@ -680,6 +680,7 @@ function drafted(
 						phase: 'version',
 						prefix: selectedReleaseWorkflow?.tagPrefix ?? 'v',
 						immutable: true,
+						...(previousBinding?.refs?.signed === undefined ? {} : { signed: previousBinding.refs.signed }),
 						...(selection.actionRelease.kind === 'distribution'
 							? { distribution: { files: selection.actionRelease.files, ancestry: 'ours' } }
 							: {}),
