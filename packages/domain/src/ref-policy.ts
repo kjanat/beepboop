@@ -5,6 +5,7 @@ import { versionFilePath } from '@/domain/version-file-rules.ts';
 import { versionFieldSchema } from '@/domain/version-files.ts';
 import { tagPrefixSchema } from '@/domain/workflow-setup.ts';
 import { isRecord } from '@/kernel/collections/records.ts';
+import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mapped, mutableArray, strictStruct } from '@/kernel/schema/structs.ts';
 
@@ -155,7 +156,13 @@ const written = Schema.flip(Schema.flip(writtenPolicy).check(signable, validOpti
 export const refPolicy = mapped(written, refPolicyValue, currentPolicy, value => value).pipe(
 	Schema.annotateEncoded({ identifier: 'refPolicy' }),
 );
-/** Policies stored before tag kinds have `signed: false` where the repository said nothing about signing. */
+function currentStoredPolicy(value: WrittenPolicy): RefPolicy {
+	const current = currentPolicy(value);
+	if (!signingUnclear(value)) return current;
+	if (current.kind === defaultKind(current.phase)) return { ...current, kind: undefined };
+	const { signed: _signed, ...policy } = current;
+	return policy;
+}
 export const storedRefPolicy = Schema.Unknown.pipe(
 	Schema.decodeTo(Schema.Unknown, {
 		decode: SchemaGetter.transform(withoutPromotionJob),
@@ -165,11 +172,7 @@ export const storedRefPolicy = Schema.Unknown.pipe(
 		mapped(
 			written,
 			refPolicyValue,
-			value => {
-				if (value.signed !== false || value.kind !== undefined) return currentPolicy(value);
-				const { signed: _signed, ...policy } = value;
-				return currentPolicy(policy);
-			},
+			currentStoredPolicy,
 			value => value,
 		),
 		SchemaTransformation.passthrough({ strict: false }),
@@ -186,6 +189,25 @@ function defaultKind(phase: RefPolicy['phase']): 'annotated' | 'lightweight' {
 	return phase === 'version' ? 'annotated' : 'lightweight';
 }
 
+/**
+ * Policies stored before tag kinds have `signed: false` and no kind, also when the repository said
+ * nothing about signing.
+ */
+export function signingUnclear(policy: Pick<RefPolicy, 'kind' | 'signed' | 'distribution'>): boolean {
+	return policy.signed === false && policy.kind === undefined && !policy.distribution;
+}
+
+/** Whether two policies are the same. An unclear one also equals a policy that it can stand for. */
+export function sameRefPolicy(left: RefPolicy | undefined, right: RefPolicy | undefined): boolean {
+	if (!left || !right) return left === right;
+	if (!signingUnclear(left) && !signingUnclear(right)) return structurallyEqual(left, right);
+	const comparable = (policy: RefPolicy) =>
+		!policy.signed && !policy.distribution && (policy.kind ?? defaultKind(policy.phase)) === defaultKind(policy.phase)
+			? { ...policy, kind: undefined, signed: undefined }
+			: policy;
+	return structurallyEqual(comparable(left), comparable(right));
+}
+
 export interface TagForm {
 	readonly kind: 'annotated' | 'lightweight';
 	/** Undefined means signed when a signer is available. */
@@ -193,13 +215,13 @@ export interface TagForm {
 }
 /** The tags that a policy makes, or one of its aliases. An alias inherits what it does not set. */
 export function tagForm(
-	policy: Pick<RefPolicy, 'phase' | 'kind' | 'signed'>,
+	policy: Pick<RefPolicy, 'phase' | 'kind' | 'signed' | 'distribution'>,
 	alias: Pick<RefPolicy, 'kind' | 'signed'> = {},
 ): TagForm {
 	const kind = alias.kind ?? (alias.signed ? 'annotated' : undefined)
 		?? policy.kind ?? (policy.signed ? 'annotated' : defaultKind(policy.phase));
 	return kind === 'annotated'
-		? { kind, signed: alias.signed ?? policy.signed }
+		? { kind, signed: alias.signed ?? (signingUnclear(policy) ? undefined : policy.signed) }
 		: { kind, signed: false };
 }
 

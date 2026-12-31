@@ -15,7 +15,7 @@ import { DurableStorage } from '@/persistence/durable/storage.ts';
 import { identifyExecution } from '@/release/adapters/codecs/execution-v1.ts';
 import type { ReleaseWake } from '@/release/adapters/do/keys.ts';
 import { Keys } from '@/release/adapters/do/keys.ts';
-import { releaseCancelled, releaseScope, versionScope } from '@/release/domain/cancellation.ts';
+import { releaseCancelled, releaseScope, versionScope, withoutStop } from '@/release/domain/cancellation.ts';
 import { deriveExecution, missingOnRegistry } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { awaitedPublications } from '@/release/domain/execution-facts.ts';
@@ -72,6 +72,7 @@ export class Executions extends Context.Service<Executions, {
 		execution: Execution,
 		writes?: readonly Write[],
 		beforeWrite?: Effect.Effect<void, DomainError>,
+		companions?: readonly Committed[],
 	) => Effect.Effect<void, DomainError>;
 	readonly commit: (
 		entries: readonly [Committed, ...Committed[]],
@@ -201,6 +202,7 @@ export class Executions extends Context.Service<Executions, {
 				execution: Execution,
 				writes: readonly Write[] = [],
 				beforeWrite?: Effect.Effect<void, DomainError>,
+				companions: readonly Committed[] = [],
 			) {
 				Object.assign(execution, identifyExecution(execution));
 				const previous = yield* stored(execution.id);
@@ -238,10 +240,8 @@ export class Executions extends Context.Service<Executions, {
 					const members = (yield* read).executions.filter(run => run.releaseCancelledBy && releaseScope(run) === scope);
 					extra.push(...yield* stopWrites(scope, members));
 					for (const sibling of members) {
-						if (sibling.id === execution.id) continue;
-						const { releaseCancelledBy: _stopped, releaseStopScope: _scope, ...value } = sibling;
-						delete value.stopProgress;
-						if (value.releaseSet) delete value.releaseSet.workflowError;
+						if (sibling.id === execution.id || companions.some(({ id }) => id === sibling.id)) continue;
+						const value = withoutStop(sibling);
 						lifted.push({ execution: value, previous: sibling });
 						resumed.push({ entity: 'execution', id: sibling.id, repositoryId: sibling.repositoryId, value });
 					}
@@ -277,6 +277,7 @@ export class Executions extends Context.Service<Executions, {
 					[
 						{ entity: 'execution', id: execution.id, repositoryId: execution.repositoryId, value: execution },
 						...resumed,
+						...companions,
 						...following.map((next): Committed => ({
 							entity: 'execution',
 							id: next.id,

@@ -12,7 +12,7 @@ import { planRefs, streamModuleTagPrefixes, versionTagged } from '@/release/doma
 import { refsRequest } from '@/release/domain/refs-request.ts';
 
 const commit = 'a'.repeat(40), other = 'b'.repeat(40), oid = 'c'.repeat(40);
-const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], signed: false };
+const policy: RefPolicy = { phase: 'version', prefix: 'rshellcheck-v', aliases: [], kind: 'annotated', signed: false };
 const goModule: Package = {
 	manager: 'go',
 	name: 'github.com/octo/shellcheck/go',

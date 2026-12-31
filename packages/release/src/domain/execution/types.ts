@@ -154,6 +154,8 @@ export interface ExecutionCommonFields {
 	confirmedTagOid?: string;
 	reclaims?: RefState[];
 	tagMoves?: RefState[];
+	/** What the plan before a tag repair could publish. None of it may be public when a tag moves. */
+	earlierDestinations?: string[];
 	discoveredPublicationIds?: string[];
 	moduleTags?: ModuleTag[];
 	packageTags?: FrozenPackageTag[];

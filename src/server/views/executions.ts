@@ -6,13 +6,13 @@ import { inFlightStates, settledStates, statesWaitingForDispatch } from '@/domai
 import type { RepositoryRecord } from '@/domain/inventory.ts';
 import { matchesPublication, publishedVersion } from '@/domain/package-identity.ts';
 import { packageLabel } from '@/domain/package-label.ts';
+import { sameRefPolicy } from '@/domain/ref-policy.ts';
 import { waitingCheckNames } from '@/domain/release-gates.ts';
 import { releaseOperation } from '@/domain/release-operation.ts';
 import { startOriginLabels } from '@/domain/release-start.ts';
 import { versionPrMergeSentences } from '@/domain/setup-terms.ts';
 import { defaultTagPolicy, semVer, tagFor } from '@/domain/version.ts';
 import { githubWebUrl } from '@/github/origins.ts';
-import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { safeDecode } from '@/kernel/schema/structs.ts';
 import { formatTime } from '@/kernel/time.ts';
 import { githubHref, registryHref } from '@/publication/domain/links.ts';
@@ -66,7 +66,7 @@ function dormantDuplicate(run: Execution, completed: readonly Execution[]): bool
 	const target = attemptTarget(run);
 	const refs = run.workflow?.refs;
 	const verified = completed.filter(previous => attemptTarget(previous) === target).flatMap(previous => {
-		const sameRefs = refs && structurallyEqual(refs, previous.workflow?.refs)
+		const sameRefs = refs && sameRefPolicy(refs, previous.workflow?.refs)
 			&& (refs.phase !== 'version' || sameModuleTagTargets(run, previous, refs.prefix));
 		return previous.publications.filter(p => p.outcome === 'succeeded' && (!p.id.startsWith('refs:') || sameRefs));
 	});

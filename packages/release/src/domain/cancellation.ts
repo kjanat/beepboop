@@ -19,4 +19,17 @@ export function releaseScope(execution: Execution): string {
 	return JSON.stringify([execution.repositoryId, 'run', execution.id]);
 }
 
+/** The execution as it was before its release was stopped. */
+export function withoutStop(execution: Execution): Execution {
+	const {
+		releaseCancelledBy: _stopped,
+		releaseStopScope: _scope,
+		stopProgress: _progress,
+		...resumed
+	} = execution;
+	if (!resumed.releaseSet) return resumed;
+	const { workflowError: _error, ...releaseSet } = resumed.releaseSet;
+	return { ...resumed, releaseSet };
+}
+
 export const releaseCancelled = 'This release was cancelled. Retry it to resume.';

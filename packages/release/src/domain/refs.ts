@@ -40,7 +40,7 @@ export function streamModuleTagPrefixes(
 ): string[] {
 	return tagPrefixes(streamModuleTags(packages, stream));
 }
-function versionTags(policy: RefPolicy, version: SemVer, modulePrefixes: string[]): string[] {
+export function versionTags(policy: RefPolicy, version: SemVer, modulePrefixes: string[]): string[] {
 	const tag = tagFor(policy, version);
 	return policy.phase === 'version'
 		? [tag, ...modulePrefixes.filter(prefix => prefix !== policy.prefix).map(prefix => `${prefix}${version}`)]

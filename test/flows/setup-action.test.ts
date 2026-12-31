@@ -23,6 +23,8 @@ import { supportsRefPlan } from '@/setup/publishing.ts';
 import { generatedPublishers } from '@/setup/summary.ts';
 import { actionReleaseOffer } from '@/setup/workflows/action-release.ts';
 
+type ActionRelease = NonNullable<SetupChoices['streams'][number]['actionRelease']>;
+
 function snapshot(files: Record<string, string>): Snapshot {
 	return {
 		repository: { id: 1, name: 'octo/action', defaultBranch: 'master' },
@@ -114,6 +116,46 @@ test('a new distribution workflow builds the action and publishes selected npm p
 	expect(build).toBeGreaterThanOrEqual(0);
 	expect(publish).toBeGreaterThan(build);
 	expect(steps.some((step: { uses?: string }) => step.uses?.includes('/actions/report@'))).toBe(false);
+});
+
+test.each(
+	[
+		{ written: true, kind: 'source', signed: true },
+		{ written: false, kind: 'source', signed: false },
+		{ written: true, kind: 'distribution', signed: true },
+		{ written: false, kind: 'distribution', signed: undefined },
+	] as const,
+)('setup of a $kind release turns the written `signed: $written` into $signed', async ({ written, kind, signed }) => {
+	const source = snapshot({ 'action.yml': 'runs: {using: composite, steps: []}' });
+	const choices = (actionRelease: ActionRelease): SetupChoices => ({
+		streams: [{
+			name: defaultStreamName,
+			packages: [],
+			mustPublish: [],
+			versionScope: 'none',
+			actionRelease,
+			release: {
+				file: 'release.yml',
+				job: 'release',
+				commands: 'bun run build',
+				existingTriggers: 'replace-with-dispatch',
+				publicationSteps: {},
+			},
+		}],
+	});
+	const first = await preview(source, choices({ kind: 'source' }));
+	const files = { ...source.files, ...Object.fromEntries(first.edits.map(edit => [edit.path, edit.after])) };
+	const config = JSON.parse(defined(files['.github/beepboop.json']));
+	config.streams.main.release.workflow.refs = { phase: 'version', prefix: 'v', immutable: true, signed: written };
+	files['.github/beepboop.json'] = JSON.stringify(config);
+	const plan = await preview(
+		snapshot(files),
+		choices(kind === 'source' ? { kind } : { kind, files: ['dist/main.mjs'] }),
+	);
+	expect(plan.blockers).toEqual([]);
+	const edited = plan.edits.find(edit => edit.path === '.github/beepboop.json')?.after
+		?? files['.github/beepboop.json'];
+	expect(JSON.parse(edited).streams.main.release.workflow.refs.signed).toBe(signed);
 });
 
 test('manual publication workflows inherit their configured ref prefix and receive ref and Release steps', async () => {

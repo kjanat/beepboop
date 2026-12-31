@@ -5,6 +5,7 @@ import { unchangedSince } from '@/automation/unchanged-paths.ts';
 import { discover } from '@/discovery/domain/discover.ts';
 import { reconcilePreparedChangelog } from '@/discovery/domain/editing/keep-a-changelog.ts';
 import { repositorySnapshot } from '@/discovery/snapshot/repository-snapshot.ts';
+import { sameStream } from '@/domain/configuration/same-stream.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { packageId, publishablePackages, selectorKey } from '@/domain/package-identity.ts';
 import { DomainError, precondition } from '@/domain/problems/domain-error.ts';
@@ -15,7 +16,6 @@ import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import { compareCommits, readCommitAtRef } from '@/github/commit-resources.ts';
 import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
-import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { completedReleaseOf } from '@/release/domain/completed-release.ts';
 import { dependencyReady, unapprovedRelease } from '@/release/domain/execution/execution.ts';
@@ -146,7 +146,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				const stream = execution.configuration.streams[execution.stream];
 				const record = yield* store.repositories.get(execution.repositoryId);
 				if (!stream || !record) return false;
-				if (!structurallyEqual(record.configuration?.streams[execution.stream], stream)) return false;
+				if (!sameStream(record.configuration?.streams[execution.stream], stream)) return false;
 				const all = yield* executions.all;
 				const watchedPaths = (packages: Parameters<typeof releasePaths>[0]): ReadonlySet<string> => {
 					const every = releasePaths(packages, stream);

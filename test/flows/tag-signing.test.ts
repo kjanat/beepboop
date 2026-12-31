@@ -2,18 +2,23 @@ import { describe, expect, test } from 'bun:test';
 import { begin, runAction, runIdentity } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import { bearer } from '@root/test/support/http.ts';
-import { prepareRelease } from '@root/test/support/releases.ts';
-import { dispatchedPublishWorkflow, npmManifest, passChecks } from '@root/test/support/repositories.ts';
+import { approveRelease, prepareRelease, releaseExecutions } from '@root/test/support/releases.ts';
+import {
+	dispatchedPublishWorkflow,
+	editableConfiguration,
+	npmManifest,
+	passChecks,
+	widget,
+} from '@root/test/support/repositories.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Effect, Result } from 'effect';
 import { deprecatedKeyMessage, deprecatedKeys, readableConfiguration } from '@/domain/configuration/names.ts';
 import { mergeConfiguration, parseRepositoryConfiguration } from '@/domain/configuration/presets.ts';
 import { record } from '@/domain/parsing/schema-result.ts';
-import { refPolicy } from '@/domain/ref-policy.ts';
+import { refPolicy, sameRefPolicy, storedRefPolicy, tagForm } from '@/domain/ref-policy.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
-import { decodeSync, safeDecode } from '@/kernel/schema/structs.ts';
-import { storedBinding } from '@/persistence/codecs/configuration.ts';
+import { decodeSync, looseStruct, safeDecode } from '@/kernel/schema/structs.ts';
 import type { ReleasePlan } from '@/release/domain/execution/types.ts';
 import { planIdentity } from '@/release/domain/identity-keys.ts';
 
@@ -22,20 +27,36 @@ eachWorld(created => {
 	world = created;
 });
 
-async function release(refs: Record<string, unknown>, signer: 'available' | 'missing') {
+interface OlderRelease {
+	/** What the preset with the tag settings says once the release runs. */
+	presetNow?: Record<string, unknown>;
+}
+
+async function release(refs: Record<string, unknown>, signer: 'available' | 'missing', older?: OlderRelease) {
 	if (signer === 'missing') Reflect.deleteProperty(world.env, 'SIGNER');
+	const tagSettings = (settings: Record<string, unknown>) => ({
+		streams: { main: { release: { workflow: { file: 'publish.yml', refs: { phase: 'version', ...settings } } } } },
+	});
+	const presets = world.github.create('octo/presets', { 'tags.json': JSON.stringify(tagSettings(refs)) });
 	const repository = world.github.create('octo/widget', {
 		'package.json': npmManifest('widget', '1.0.0'),
 		'README.md': '# widget\n',
 		LICENSE: 'MIT License\n',
 		'.github/beepboop.json': JSON.stringify({
+			...(older?.presetNow ? { extends: ['github>octo/presets:tags'] } : {}),
 			managers: ['npm', 'workflow'],
 			streams: {
 				main: {
 					packages: ['pkg:npm/widget'],
 					mustPublish: ['pkg:npm/widget'],
 					prepare: { strategy: 'managed' },
-					release: { workflow: { file: 'publish.yml', publications: [], refs: { phase: 'version', ...refs } } },
+					release: {
+						workflow: {
+							file: 'publish.yml',
+							publications: [],
+							...(older?.presetNow ? {} : { refs: { phase: 'version', ...refs } }),
+						},
+					},
 					workflows: {
 						npm: { file: 'npm.yml', needs: ['release'], publications: ['pkg:npm/widget'] },
 					},
@@ -60,10 +81,68 @@ async function release(refs: Record<string, unknown>, signer: 'available' | 'mis
 	run.status = 'in_progress';
 	const identity = runIdentity(repository, run, 'publish.yml');
 	const id = defined(run.inputs.beepboop_execution_id);
+	if (older) await storeWithOldDefault(String(repository.id), `execution:${id}`);
+	if (older?.presetNow) {
+		world.github.push(
+			presets,
+			{ 'tags.json': JSON.stringify(tagSettings(older.presetNow)) },
+			'Change the tag settings',
+		);
+	}
 	await begin(world, identity, id, 'main', 'release');
 	await runAction(world, 'refs-plan', identity, { EXECUTION_ID: id });
 	return repository.tagObjects.get(defined(repository.refs.get('tags/v1.1.0')));
 }
+
+/** Before tag kinds, Beepboop stored `signed: false` for an unsigned tag and for a policy that did not mention signing. */
+async function storeWithOldDefault(repositoryId: string, key: string) {
+	const { storage } = world.coordinators.instance(repositoryId);
+	const binding = looseStruct({ refs: looseStruct({}) });
+	const stored = decodeSync(
+		looseStruct({
+			workflow: binding,
+			configuration: looseStruct({
+				streams: looseStruct({ main: looseStruct({ release: looseStruct({ workflow: binding }) }) }),
+			}),
+		}),
+		await storage.get(key),
+	);
+	for (const { refs } of [stored.workflow, stored.configuration.streams.main.release.workflow]) {
+		Reflect.deleteProperty(refs, 'kind');
+		Object.assign(refs, { signed: false });
+	}
+	await storage.put(key, stored);
+}
+
+test.each([{ refs: {} }, { refs: { signed: false } }])(
+	'a release that an older Beepboop stored with the written $refs stays the only one after an unrelated push',
+	async ({ refs }) => {
+		const repository = widget(world.github);
+		const configuration = editableConfiguration();
+		Object.assign(configuration.streams.main.release.workflow, { refs: { phase: 'version', ...refs } });
+		world.github.push(repository, { '.github/beepboop.json': JSON.stringify(configuration) }, 'Tag releases');
+		world.npm.publish('widget', '1.0.0');
+		const api = bearer(world, await world.cliSession());
+		await api('/api/repositories/discover', { repository: repository.name });
+		const released = world.github.push(repository, { 'package.json': npmManifest('widget', '1.1.0') }, 'Release 1.1.0');
+		passChecks(repository, released.sha);
+		await world.push(repository);
+		await world.wait(16_000);
+		const [waiting] = await releaseExecutions(api);
+		expect(waiting?.state).toBe('awaiting-approval');
+		await storeWithOldDefault(String(repository.id), `execution:${defined(waiting).id}`);
+
+		const later = world.github.push(repository, { 'docs/notes.md': 'Notes\n' }, 'Add notes');
+		passChecks(repository, later.sha);
+		await world.push(repository);
+		await world.wait(16_000);
+		expect((await releaseExecutions(api)).map(release => release.sourceSha)).toEqual([released.sha]);
+
+		await approveRelease(api, released.sha);
+		await world.wait(16_000);
+		expect(repository.runs.filter(run => run.path === '.github/workflows/publish.yml')).toHaveLength(1);
+	},
+);
 
 describe('an annotated version tag', () => {
 	test.each(
@@ -79,6 +158,23 @@ describe('an annotated version tag', () => {
 		expect(await release(refs, signer)).toMatchObject({ name: 'v1.1.0', verified });
 	});
 
+	test.each([
+		{ refs: {}, verified: true },
+		{ refs: { signed: false }, verified: false },
+	])('of a release stored by an older Beepboop follows the written $refs', async ({ refs, verified }) => {
+		expect(await release(refs, 'available', {})).toMatchObject({ verified });
+	});
+
+	test.each([
+		{ refs: {}, presetNow: { signed: false }, verified: true },
+		{ refs: { signed: false }, presetNow: {}, verified: false },
+	])(
+		'of a release stored by an older Beepboop follows its preset $refs, not the later $presetNow',
+		async ({ refs, presetNow, verified }) => {
+			expect(await release(refs, 'available', { presetNow })).toMatchObject({ verified });
+		},
+	);
+
 	test('is refused when it must be signed and there is no signer', async () => {
 		await expect(release({ signed: true }, 'missing')).rejects.toThrow('signing service');
 	});
@@ -87,6 +183,18 @@ describe('an annotated version tag', () => {
 test('a lightweight version tag has no tag object', async () => {
 	expect(await release({ kind: 'lightweight' }, 'available')).toBeUndefined();
 });
+
+test.each([
+	{ phase: 'version', annotated: false, form: { kind: 'lightweight', signed: false } },
+	{ phase: 'version', annotated: true, form: { kind: 'annotated', signed: undefined } },
+	{ phase: 'aliases', annotated: false, form: { kind: 'lightweight', signed: false } },
+	{ phase: 'aliases', annotated: true, form: { kind: 'annotated', signed: undefined } },
+])(
+	'a stored $phase policy with the old `annotated: $annotated` makes the same kind of tag',
+	({ phase, annotated, form }) => {
+		expect(tagForm(decodeSync(storedRefPolicy, { phase, annotated, signed: false }))).toEqual(form);
+	},
+);
 
 test('a repository that sets the old `annotated: true` still signs when its preset says so', () => {
 	const layer = (refs: object) =>
@@ -104,6 +212,26 @@ test('a repository that sets the old `annotated: true` still signs when its pres
 	});
 });
 
+test.each([
+	{ written: {}, same: true },
+	{ written: { signed: false }, same: true },
+	{ written: { signed: true }, same: false },
+	{ written: { kind: 'lightweight' }, same: false },
+	{ written: { prefix: 'release-' }, same: false },
+])(
+	'a policy that an older Beepboop stored without a tag kind equals the written $written: $same',
+	({ written, same }) => {
+		const stored = decodeSync(storedRefPolicy, { phase: 'version', signed: false });
+		const current = decodeSync(refPolicy, { phase: 'version', ...written });
+		expect([sameRefPolicy(stored, current), sameRefPolicy(current, stored)]).toEqual([same, same]);
+	},
+);
+
+test('policies that say whether to sign differ when only one of them refuses signing', () => {
+	const policy = (written: object) => decodeSync(refPolicy, { phase: 'version', ...written });
+	expect(sameRefPolicy(policy({}), policy({ signed: false }))).toBe(false);
+});
+
 describe('the written policy', () => {
 	test.each([
 		{ written: {}, read: {} },
@@ -119,11 +247,6 @@ describe('the written policy', () => {
 			aliases: [],
 			...read,
 		});
-	});
-
-	test('a policy stored with the old default "signed: false" leaves signing open', () => {
-		const stored = { file: 'publish.yml', refs: { phase: 'version', prefix: 'v', aliases: [], signed: false } };
-		expect(decodeSync(storedBinding, stored).refs).toEqual({ phase: 'version', prefix: 'v', aliases: [] });
 	});
 
 	test('an alias with the old kind "signed" is an annotated tag that must be signed', () => {
