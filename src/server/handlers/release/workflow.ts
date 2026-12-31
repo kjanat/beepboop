@@ -35,7 +35,7 @@ import { dispatchedExecution } from '@/release/domain/execution/dispatched-execu
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { checkArtifactBudget, stageEdits } from '@/release/domain/freeze-edits.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
-import { releaseTagTarget } from '@/release/domain/identity-keys.ts';
+import { releaseTagTarget, startedByGitHub } from '@/release/domain/identity-keys.ts';
 
 import {
 	isSubmissionEdit,
@@ -99,6 +99,21 @@ export function boundExecution(context: EnrolledContext, id: ExecutionId): Effec
 		return execution;
 	});
 }
+
+/** Someone can run a workflow again that GitHub started for an older Beepboop. Those runs have no execution ID. */
+const startedByGitHubAs = Effect.fnUntraced(function*({ identity, service }: EnrolledContext, operation?: string) {
+	const [execution, other] = (yield* service.store.filteredExecutions({
+		repository: identity.repository,
+		runId: identity.runId,
+		operation,
+	})).filter(startedByGitHub);
+	if (!execution || other) {
+		return yield* precondition(
+			`Beepboop starts this workflow. Pass \`inputs.${executionIdInput}\` to actions/begin as execution-id.`,
+		);
+	}
+	return execution.id;
+});
 
 const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	service: AutomationService,
@@ -214,12 +229,7 @@ export const workflowEndpoints = {
 		Effect.gen(function*() {
 			const timing = yield* RegistrationTiming;
 			const deadline = context.startedAt + timing.workMs;
-			if (!('executionId' in input)) {
-				return yield* precondition(
-					`Beepboop starts this workflow. Pass \`inputs.${executionIdInput}\` to actions/begin as execution-id.`,
-				);
-			}
-			const id = input.executionId;
+			const id = 'executionId' in input ? input.executionId : yield* startedByGitHubAs(context, input.operation);
 			yield* owned(context, id);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
 			const registered = yield* beforeRegistrationDeadline(

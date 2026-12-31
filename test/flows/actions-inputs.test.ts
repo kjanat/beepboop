@@ -15,11 +15,11 @@ function warnings(run: () => void): string[] {
 	}
 }
 
-test('begin without an execution ID names the input to pass', () => {
-	const begin = requestBody('begin', { STREAM: 'main', VERSION: '1.2.3' }, 0);
-	expect(Result.isFailure(begin) && begin.failure.message).toBe(
-		'Beepboop starts this workflow. Pass inputs.beepboop_execution_id to actions/begin as execution-id.',
-	);
+test('a begin without an execution ID sends the stream and operation of the job', () => {
+	expect(Result.getOrThrow(requestBody('begin', { STREAM: 'main', OPERATION: 'npm' }, 0))).toEqual({
+		stream: 'main',
+		operation: 'npm',
+	});
 });
 
 test('a begin with an execution ID sends only that ID, from the input or the job environment', () => {

@@ -181,9 +181,12 @@ export function requestBody(mode: Mode, environment: Environment, now: number): 
 					version: yield* required(environment, 'VERSION'),
 				};
 			case 'begin':
-				return executionId ? { executionId } : yield* refuse(
-					'Beepboop starts this workflow. Pass inputs.beepboop_execution_id to actions/begin as execution-id.',
-				);
+				return executionId
+					? { executionId }
+					: {
+						stream: environment.STREAM,
+						...(environment.OPERATION ? { operation: environment.OPERATION } : {}),
+					};
 			case 'prepared': {
 				const path = yield* required(environment, 'PREPARED_FILE');
 				return yield* json(yield* attempt(() => readFileSync(path, 'utf8')));

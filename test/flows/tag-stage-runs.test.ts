@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { runAction } from '@root/test/support/actions.ts';
 import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
@@ -126,6 +127,30 @@ test('a retry continues a run that GitHub started for an older Beepboop', async 
 	expect((await begin(2)).status).toBe(200);
 	world.npm.publish('widget', '1.2.0');
 	expect(await finish(started, 'success', 2)).toMatchObject({ runAttempt: 2, state: 'succeeded' });
+});
+
+test('a retried workflow of an older Beepboop continues without an execution ID', async () => {
+	const failedRun = await failedTagRun();
+	const { failed, identity, recover, run, started } = failedRun;
+	await storedByOlderBeepboop(failedRun);
+	expect((await recover()).status).toBe(200);
+	Object.assign(run, { event: 'push', status: 'in_progress', conclusion: null });
+	const again = await runAction(
+		world,
+		'begin',
+		{ ...identity, event: 'push', attempt: 2 },
+		{ STREAM: 'main', OPERATION: 'npm' },
+	);
+	expect(again.outputs['execution-id']).toBe(failed.id);
+	world.npm.publish('widget', '1.2.0');
+	expect(await finish(started, 'success', 2)).toMatchObject({ runAttempt: 2, state: 'succeeded' });
+});
+
+test('a run that Beepboop started has to pass its execution ID', async () => {
+	const { identity, run } = await failedTagRun();
+	Object.assign(run, { status: 'in_progress', conclusion: null, attempt: 2 });
+	await expect(runAction(world, 'begin', { ...identity, attempt: 2 }, { STREAM: 'main', OPERATION: 'npm' }))
+		.rejects.toThrow('Beepboop starts this workflow');
 });
 
 test('the next workflow starts after a run that GitHub started for an older Beepboop', async () => {
