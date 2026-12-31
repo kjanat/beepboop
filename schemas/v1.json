@@ -1176,6 +1176,15 @@
 				}
 			]
 		},
+		"tagKind": {
+			"type": "string",
+			"enum": [
+				"lightweight",
+				"annotated",
+				"signed"
+			],
+			"description": "Sort of Git tag: signed, annotated (a message, no signature) or lightweight (only a name). Default: signed version tags, lightweight aliases."
+		},
 		"versionField": {
 			"anyOf": [
 				{
@@ -1429,12 +1438,7 @@
 							"pattern": "^(?:[A-Za-z0-9._-]+\\/)*[A-Za-z0-9._-]*$"
 						},
 						"kind": {
-							"type": "string",
-							"enum": [
-								"lightweight",
-								"annotated",
-								"signed"
-							]
+							"$ref": "#/$defs/tagKind"
 						}
 					},
 					"required": [
@@ -1498,12 +1502,7 @@
 							]
 						},
 						"kind": {
-							"type": "string",
-							"enum": [
-								"lightweight",
-								"annotated",
-								"signed"
-							]
+							"$ref": "#/$defs/tagKind"
 						}
 					},
 					"required": [
@@ -1549,13 +1548,7 @@
 							}
 						},
 						"kind": {
-							"type": "string",
-							"enum": [
-								"lightweight",
-								"annotated",
-								"signed"
-							],
-							"description": "Sort of Git tag. Default: signed version tags, lightweight aliases."
+							"$ref": "#/$defs/tagKind"
 						},
 						"promotionJob": {
 							"type": "string",

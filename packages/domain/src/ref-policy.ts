@@ -8,7 +8,13 @@ import type { Decoded, Encoded } from '@/kernel/schema/structs.ts';
 import { looseStruct, mapped, mutableArray, strictStruct } from '@/kernel/schema/structs.ts';
 
 const aliasSeries = Schema.Literals(['major', 'minor']);
-const kind = Schema.optional(Schema.Literals(['lightweight', 'annotated', 'signed']));
+const kind = Schema.optional(
+	Schema.Literals(['lightweight', 'annotated', 'signed']).annotate({
+		identifier: 'tagKind',
+		description:
+			'Sort of Git tag: signed, annotated (a message, no signature) or lightweight (only a name). Default: signed version tags, lightweight aliases.',
+	}),
+);
 export type TagKind = NonNullable<Decoded<typeof kind>>;
 const metadata = Schema.Union([
 	versionFieldSchema,
@@ -39,9 +45,7 @@ const fields = {
 	phase: Schema.Literals(['version', 'aliases']),
 	prefix: tagPrefixSchema.pipe(Schema.withDecodingDefault(Effect.succeed('v'))),
 	aliases: mutableArray(refAlias).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-	kind: kind.pipe(
-		Schema.annotateEncoded({ description: 'Sort of Git tag. Default: signed version tags, lightweight aliases.' }),
-	),
+	kind,
 	promotionJob: Schema.optional(textSchema),
 	immutable: Schema.optional(Schema.Boolean),
 };
