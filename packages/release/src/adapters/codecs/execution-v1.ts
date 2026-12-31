@@ -1,4 +1,4 @@
-import { Result, Schema, SchemaGetter } from 'effect';
+import { Schema, SchemaGetter } from 'effect';
 import { approvalCheck } from '@/domain/approval-readiness.ts';
 import { parseActor } from '@/domain/audit.ts';
 import { automationEventKinds } from '@/domain/automation-events.ts';
@@ -11,7 +11,7 @@ import { executionStates } from '@/domain/execution-states.ts';
 import { githubRunState } from '@/domain/github-run-state.ts';
 import type { Edit } from '@/domain/inventory.ts';
 import { inputSchema, outputSchema, platformSchema } from '@/domain/outputs.ts';
-import { identityOf, packageId, selectorKey } from '@/domain/package-identity.ts';
+import { identityOf, packageId } from '@/domain/package-identity.ts';
 import { stringsSchema as strings } from '@/domain/parsing/schema-result.ts';
 import type { PreparationResult } from '@/domain/preparation-result.ts';
 import { autoMergeSchema, preparationResultSchema } from '@/domain/preparation-result.ts';
@@ -28,7 +28,7 @@ import { versionPrMergeSchema } from '@/domain/setup-terms.ts';
 import { storedActor } from '@/domain/stored-actor.ts';
 import { streamNameSchema } from '@/domain/stream-name.ts';
 import type { Decoded } from '@/kernel/schema/structs.ts';
-import { decodeSync, mutableArray, mutableStruct, refined } from '@/kernel/schema/structs.ts';
+import { decodeSync, mutableArray, mutableStruct } from '@/kernel/schema/structs.ts';
 import { timestamp } from '@/kernel/schema/timestamp.ts';
 import { re2 } from '@/kernel/text/re2.ts';
 import { storedBinding, storedConfiguration } from '@/persistence/codecs/configuration.ts';
@@ -51,6 +51,7 @@ import type {
 	ReleaseReference,
 } from '@/release/domain/execution/types.ts';
 import type { ReleaseSetPlan } from '@/release/domain/planning/plan.ts';
+import { releaseRef, runsOnTag } from '@/release/domain/release-ref.ts';
 
 export { preparationResultSchema, refPlanSchema };
 
@@ -157,7 +158,6 @@ const shaLike = Schema.String;
 export const executionTriggerSchema: Schema.Codec<ExecutionTrigger, unknown> = Schema.Union([
 	mutableStruct({ kind: Schema.Literal('plan'), planId: Schema.String }),
 	mutableStruct({ kind: Schema.Literal('release'), version: Schema.String, sourceSha: shaLike }),
-	mutableStruct({ kind: Schema.Literal('observed'), runId: Schema.Finite }),
 	mutableStruct({ kind: Schema.Literal('backfill'), parentId: Schema.String, sourceSha: shaLike }),
 	mutableStruct({ kind: Schema.Literal('schedule'), tick: Schema.Finite }),
 	mutableStruct({ kind: Schema.Literal('release-set'), preparationId: Schema.String, sourceSha: shaLike }),
@@ -240,17 +240,10 @@ const storedReleaseSet = mutableStruct({
 	mustPublish: Schema.optional(strings),
 	required: Schema.optional(strings),
 });
-const manifestTargetId = refined(
-	Schema.String,
-	id => Result.isSuccess(Result.try(() => selectorKey(id))),
-	'Invalid manifest package identifier',
-);
 const executionFields = {
 	releaseCancelledBy: Schema.optional(storedActor),
 	stopProgress: Schema.optional(releaseStopProgress),
 	releaseStopScope: Schema.optional(Schema.String),
-	manifestVersions: Schema.optional(strings),
-	manifestTargets: Schema.optional(mutableArray(mutableStruct({ id: manifestTargetId, version: Schema.String }))),
 	preparation: Schema.optional(preparationSchema),
 	changelogPreparationId: Schema.optional(executionIdentifier),
 	releaseSet: Schema.optional(mutableStruct({ ...releaseSetFields, mustPublish: strings })),
@@ -267,7 +260,6 @@ const executionFields = {
 			probes: mutableArray(mutableStruct({ reference: Schema.String, publication: packagePublication })),
 		})),
 	),
-	refNamespace: Schema.optional(Schema.Literals(['heads', 'tags'])),
 	upstreamRelease: Schema.optional(releaseReference),
 	release: Schema.optional(releaseReference),
 	id: executionIdentifier,
@@ -294,9 +286,9 @@ const executionFields = {
 	awaited: Schema.optional(mutableArray(packagePublication)),
 	version: Schema.optional(Schema.String),
 	dependencies: mutableArray(executionIdentifier),
+	jobsPassed: Schema.optional(mutableArray(executionIdentifier)),
 	workflow: Schema.optional(mutableStruct({ ...storedBinding.fields, ...{ ref: Schema.String } })),
 	runId: Schema.optional(Schema.Finite),
-	runCreatedAt: Schema.optional(Schema.Finite),
 	runAttempt: Schema.optional(Schema.Finite),
 	capacityRetryAttempts: Schema.optional(mutableArray(Schema.Finite)),
 	pendingCapacityRetry: Schema.optional(Schema.Finite),
@@ -359,11 +351,14 @@ export const executionSchema: Schema.Codec<Execution, unknown> = Schema.Union([
 	mutableStruct({ ...executionFields, state: Schema.Literal('dispatching'), dispatchedAt: Schema.Finite }),
 	mutableStruct({ ...executionFields, state: Schema.Literals(statesWithoutStateFields) }),
 ]);
+/** The trigger of a run that GitHub started. */
+const observedTrigger = mutableStruct({ kind: Schema.Literal('observed'), runId: Schema.Finite });
 const storedExecutionSchema = mutableStruct({
 	...executionFields,
 	...legacyPreparationFields,
 	releaseSet: Schema.optional(storedReleaseSet),
-	trigger: Schema.optional(executionTriggerSchema),
+	trigger: Schema.optional(Schema.Union([executionTriggerSchema, observedTrigger])),
+	refNamespace: Schema.optional(Schema.Literals(['heads', 'tags'])),
 	eventId: Schema.optional(Schema.String),
 	reservation: Schema.optional(Schema.Literals(['new', 'update'])),
 	state: Schema.Literals(executionStates),
@@ -462,9 +457,12 @@ function currentShape(stored: StoredExecution): Execution {
 		eventId,
 		releaseSet: storedSet,
 		reservation,
+		refNamespace,
 		...storedCommon
 	} = stored;
-	const trigger = storedTrigger ?? (eventId === undefined ? undefined : parseExecutionTrigger(eventId));
+	const trigger = storedTrigger?.kind === 'observed'
+		? parseExecutionTrigger(`observed:${storedTrigger.runId}`)
+		: storedTrigger ?? (eventId === undefined ? undefined : parseExecutionTrigger(eventId));
 	if (!trigger) throw invalid('Stored execution has no trigger', ['trigger']);
 	const publishKind = storedCommon.publishKind ?? reservation;
 	const releaseSet = storedSet === undefined ? undefined : currentReleaseSet(storedSet);
@@ -476,11 +474,24 @@ function currentShape(stored: StoredExecution): Execution {
 	};
 	const preparation = common.preparation ?? storedPreparation(stored);
 	const findings = common.gateFindings ?? legacyGateFindings(common.reason);
+	const stream = common.configuration.streams[common.stream];
+	const ref = common.workflow && stream && releaseRef(stream, common.workflow.ref, common.version);
 	const fields = {
 		...common,
+		...(common.workflow && ref !== undefined ? { workflow: { ...common.workflow, ref } } : {}),
 		...(preparation ? { preparation } : {}),
 		...(findings.length ? { gateFindings: findings } : {}),
 	};
+	// GitHub started this run on a branch, for no version. Beepboop cannot start it again, so it stays closed.
+	if (
+		trigger.kind === 'legacy' && trigger.key.startsWith('observed:') && common.version === undefined
+		&& refNamespace !== 'tags' && !runsOnTag(common.workflow)
+	) {
+		return {
+			...fields,
+			state: state === 'succeeded' || common.github?.kind === 'succeeded' ? 'succeeded' : 'cancelled',
+		};
+	}
 	switch (state) {
 		case 'awaiting-approval':
 			return { ...fields, state, ...(storedApprovalRequest ? { approvalRequest: storedApprovalRequest } : {}) };

@@ -63,9 +63,6 @@ function noteMarkdown(plan: SetupPlan, note: string): string {
 }
 function fixedStream(stream: SetupChoices['streams'][number]): string | undefined {
 	if (!stream.release) {
-		if (stream.observe?.some(entry => entry.publications.length)) {
-			return `Beepboop observes the existing release workflows for \`${stream.name}\`. Their own triggers start releases.`;
-		}
 		return `\`${stream.name}\` has no release workflow, so it has no \`startFrom\`, \`versionLands\` or \`publishWhen\`.`;
 	}
 	if (!startable(stream)) {
@@ -160,15 +157,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 			...choiceLines(stream.name),
 			`  - \`versionScope: ${stream.versionScope}\`: ${versionScopeSentences[stream.versionScope]}`,
 			`  - Preparation: ${workflow(stream.prepare)}`,
-			`  - Publication: ${
-				stream.release ? workflow(stream.release) : stream.observe?.some(entry => entry.publications.length)
-					? [...new Set(stream.observe.filter(entry => entry.publications.length).map(entry => entry.file))].map(file =>
-						`observes \`${file}\``
-					).join(
-						', ',
-					)
-					: 'none'
-			}`,
+			`  - Publication: ${stream.release ? workflow(stream.release) : 'none'}`,
 			...binaryLines(stream.name),
 			...(stream.operations ?? []).map(entry =>
 				`  - After ${
@@ -182,7 +171,7 @@ export function setupBody(plan: SetupPlan, context: SetupBodyContext): string {
 				? [
 					'  - Publication order',
 					...dependencyStages(
-						[...stream.packages, ...(stream.observe ?? []).flatMap(entry => entry.publications)],
+						[...stream.packages, ...(stream.operations ?? []).flatMap(entry => entry.publications)],
 						stream.publicationNeeds,
 					).map((stage, index) =>
 						`    ${index + 1}. ${stage.length > 1 ? 'In parallel: ' : ''}${stage.map(packageMarkdown).join(', ')}`

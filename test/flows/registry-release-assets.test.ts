@@ -31,7 +31,6 @@ const bytes = 'published widget';
 const digest = (body: string | Uint8Array) => 'sha256:' + new Bun.CryptoHasher('sha256').update(body).digest('hex');
 const githubRelease = {
 	file: 'github-release.yml',
-	mode: 'dispatch',
 	needs: ['release'],
 	releaseAssets: ['pkg:npm/widget'],
 	publications: ['pkg:github/octo/widget'],
@@ -375,7 +374,6 @@ test('release assets require one upstream publisher and a dispatched GitHub dest
 		return Result.isSuccess(parseRepositoryConfiguration(config));
 	};
 	expect(valid({})).toBe(true);
-	expect(valid({ mode: 'observe' })).toBe(false);
 	expect(valid({ needs: [] })).toBe(false);
 	expect(valid({ publications: [] })).toBe(false);
 	expect(valid({ releaseAssets: ['pkg:npm/other'] })).toBe(false);

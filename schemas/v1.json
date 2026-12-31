@@ -1586,10 +1586,6 @@
 							"type": "boolean",
 							"description": "Annotated tags only. true: refuse to release without a signature. false: never sign. Default: sign whenever the signing service is available."
 						},
-						"promotionJob": {
-							"type": "string",
-							"minLength": 1
-						},
 						"immutable": {
 							"type": "boolean"
 						},
@@ -1621,7 +1617,6 @@
 							"prefix",
 							"kind",
 							"signed",
-							"promotionJob",
 							"immutable",
 							"aliases",
 							"annotated",
@@ -1653,9 +1648,6 @@
 							"enum": [
 								true
 							]
-						},
-						"promotionJob": {
-							"not": {}
 						},
 						"immutable": {
 							"type": "boolean",
@@ -1729,7 +1721,6 @@
 							"prefix",
 							"kind",
 							"signed",
-							"promotionJob",
 							"immutable",
 							"aliases",
 							"annotated",
@@ -1762,32 +1753,18 @@
 						}
 					},
 					"not": {
-						"anyOf": [
-							{
-								"required": [
-									"signed",
-									"annotated"
-								],
-								"properties": {
-									"signed": {
-										"const": true
-									},
-									"annotated": {
-										"const": false
-									}
-								}
+						"required": [
+							"signed",
+							"annotated"
+						],
+						"properties": {
+							"signed": {
+								"const": true
 							},
-							{
-								"required": [
-									"promotionJob"
-								],
-								"properties": {
-									"phase": {
-										"const": "version"
-									}
-								}
+							"annotated": {
+								"const": false
 							}
-						]
+						}
 					}
 				}
 			]
@@ -1910,16 +1887,9 @@
 				"refs": {
 					"$ref": "#/$defs/refPolicy"
 				},
-				"mode": {
-					"type": "string",
-					"enum": [
-						"observe",
-						"dispatch"
-					]
-				},
 				"backfill": {
 					"type": "boolean",
-					"description": "Allow this standalone dispatch operation to run for an existing published release"
+					"description": "Allow this standalone operation to run for an existing published release"
 				},
 				"each": {
 					"type": "string",
@@ -1952,7 +1922,7 @@
 							"additionalProperties": {}
 						}
 					],
-					"description": "Jobs of an observed operation in needs that must succeed before this operation starts, keyed by that operation",
+					"description": "Jobs of an operation in needs that must succeed before this operation starts, keyed by that operation. Without them, the whole operation must succeed",
 					"propertyNames": {
 						"type": "string",
 						"pattern": "^[a-z][a-z0-9-]{0,63}$"
@@ -2269,7 +2239,6 @@
 					"artifactInputs",
 					"platform",
 					"refs",
-					"mode",
 					"backfill",
 					"each",
 					"needs",

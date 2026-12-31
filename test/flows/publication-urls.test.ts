@@ -251,7 +251,15 @@ test('implicit release stage selection survives storage and uses reported versio
 		presetShas: {},
 		inventory: {
 			packages: [widget, { ...widget, name: 'private', publication: { kind: 'excluded', reason: 'private' } }],
-			workflows: [],
+			workflows: [{
+				file: workflow.file,
+				name: 'Release',
+				events: ['workflow_dispatch'],
+				jobs: [],
+				localActions: [],
+				dispatchInputs: ['beepboop_execution_id'],
+				publication: true,
+			}],
 			managers: ['npm'],
 			diagnostics: [],
 			publicationOrder: [],
@@ -262,7 +270,6 @@ test('implicit release stage selection survives storage and uses reported versio
 	const created = await Effect.runPromise(createExecution(repository, {
 		stream: defaultStreamName,
 		operation: releaseOperation,
-		observed: true,
 		trigger: parseExecutionTrigger('test'),
 		sourceSha: sha,
 		version: '1.2.3',

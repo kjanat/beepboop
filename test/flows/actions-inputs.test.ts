@@ -15,15 +15,10 @@ function warnings(run: () => void): string[] {
 	}
 }
 
-test('a workflow can begin without specifying an operation', () => {
-	let body: unknown;
-	expect(warnings(() => {
-		body = Result.getOrThrow(requestBody('begin', { STREAM: 'main', VERSION: '1.2.3' }, 0));
-	})).toEqual([]);
-	expect(body).toEqual({ stream: 'main', version: '1.2.3' });
-	expect(Result.getOrThrow(requestBody('begin', { STREAM: 'main', OPERATION: 'release' }, 0))).toEqual({
+test('a begin without an execution ID sends the stream and operation of the job', () => {
+	expect(Result.getOrThrow(requestBody('begin', { STREAM: 'main', OPERATION: 'npm' }, 0))).toEqual({
 		stream: 'main',
-		operation: 'release',
+		operation: 'npm',
 	});
 });
 

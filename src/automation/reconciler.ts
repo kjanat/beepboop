@@ -42,13 +42,13 @@ export class Reconciler extends Context.Service<Reconciler, {
 				) return true;
 				if (yield* ledger.owesReceipts(execution)) return true;
 				return execution.state === 'succeeded'
-					&& ((yield* executions.pendingContinuations(execution)).length > 0 || (yield* outbox.owed(execution)));
+					&& (yield* outbox.owed(execution));
 			});
 			const advance = Effect.fnUntraced(function*(
 				execution: Execution,
 				all: Execution[],
 				active: Execution[],
-				busy: Set<string>,
+				running: Execution[],
 			): Effect.fn.Return<ReconcileStep, DomainError> {
 				// A version can be stopped after a release set was already launched.
 				// Pause the group's work until the workflow is woken after Retry.
@@ -57,17 +57,14 @@ export class Reconciler extends Context.Service<Reconciler, {
 				}
 				if (yield* ledger.settleReceipts(execution)) return 'continue';
 				if ((yield* recheck.recheck(execution)) || execution.releaseCancelledBy) return 'continue';
-				if (execution.state === 'succeeded') {
-					if ((yield* executions.continuations(execution)).length) yield* executions.put(execution);
-					else yield* outbox.capture(execution);
-				}
+				if (execution.state === 'succeeded') yield* outbox.capture(execution);
 				if (!active.includes(execution) || execution.state === 'pending') return 'continue';
 				if (execution.state === 'awaiting-approval') return yield* gate.review(execution, all);
 				if (execution.preparation?._tag === 'Managed') {
 					yield* managed.run(execution);
 					return 'continue';
 				}
-				yield* dispatcher.dispatch(execution, all, active, busy);
+				yield* dispatcher.dispatch(execution, all, running);
 				return 'continue';
 			});
 
@@ -90,7 +87,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 						}
 						if (!onlyExecution) yield* planner.clearReconcileHold;
 						const active = all.filter(e => !settledStates.includes(e.state));
-						const busy = new Set(active.filter(e => runningStates.includes(e.state)).map(e => e.stream));
+						const running = active.filter(e => runningStates.includes(e.state));
 						if (active.some(e => !e.releaseSet?.workflowId) || all.some(execution => unresolved(execution, started))) {
 							yield* planner.requestReconcile(started + reconcileInterval);
 						}
@@ -117,7 +114,7 @@ export class Reconciler extends Context.Service<Reconciler, {
 								yield* executions.isolate(execution.id, work.failure);
 								continue;
 							}
-							const outcome = yield* advance(execution, all, active, busy).pipe(
+							const outcome = yield* advance(execution, all, active, running).pipe(
 								recover(error => executions.isolate(execution.id, error).pipe(Effect.as('continue' as const))),
 							);
 							if (outcome === 'stop') return;

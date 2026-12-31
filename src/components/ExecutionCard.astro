@@ -6,14 +6,13 @@ import Field from '@/components/Field.astro';
 import Icon from '@/components/Icon.astro';
 import Publications from '@/components/Publications.astro';
 import RecoverForm from '@/components/RecoverForm.astro';
-import RecoverySetup from '@/components/RecoverySetup.astro';
 import Time from '@/components/Time.astro';
 import { routes } from '@/contract/routes.ts';
 import { recoveryActionLabels } from '@/contract/views.ts';
 import { packageLabel } from '@/domain/package-label.ts';
 import { checkChoices } from '@/domain/release-gates.ts';
 import { githubHref } from '@/publication/domain/links.ts';
-import { observedReleaseRecovery } from '@/release/domain/execution/execution.ts';
+import { publishesFromTag } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { executionStateLabel } from '@/release/domain/summaries.ts';
 import { executionCard } from '@/server/views/executions.ts';
@@ -77,11 +76,11 @@ const choices = {
 	],
 };
 const available = checkChoices.filter(c => c !== 'rerun' || view.rerunnable);
-const setup = file && observedReleaseRecovery(run)
-	&& !Astro.props.tagDispatch?.has(file);
+const redispatchable = view.redispatchable
+	&& (!file || !publishesFromTag(run) || Astro.props.tagDispatch?.has(file));
 const recoveries = [
 	view.retryable && 'retry',
-	view.redispatchable && (setup ? 'setup' : 'redispatch'),
+	redispatchable && 'redispatch',
 	view.reconcilable && 'reconcile',
 ] as const;
 ---
@@ -190,10 +189,9 @@ const recoveries = [
 	<div class="recovery-actions">
 		{recoveries.map(recovery => {
 			if (!recovery) return null;
-			if (recovery === 'setup') return <RecoverySetup {id} />;
 			const action = recoveryActionLabels[recovery];
 			const retry = recovery === 'retry';
-			const detail = retry && view.redispatchable && file;
+			const detail = retry && redispatchable && file;
 			const source = commit(sourceSha, 'source commit');
 			return (
 			 <RecoverForm {id} {recovery} label={`${action} for ${view.name}`}>

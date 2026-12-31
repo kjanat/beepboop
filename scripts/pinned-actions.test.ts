@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { actionOutputs, tokenHost, tokenRequest } from '@root/test/support/actions.ts';
 import { eachDirectory } from '@root/test/support/directories.ts';
 import { withConsoleLog, withEnvironment } from '@root/test/support/process.ts';
-import { frozenTagRun } from '@root/test/support/tag-run.ts';
+import { tagRun } from '@root/test/support/tag-run.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 
@@ -24,23 +24,12 @@ eachDirectory('action-', created => {
 });
 
 for (const tag of readdirSync(fixtures)) {
-	test.each([0, 4500])(`${tag} begins once when the release workflow succeeds after %i ms`, async delay => {
+	test(`${tag} begins once on a run that Beepboop started`, async () => {
 		// A fresh module path forces clients with top-level side effects to run again.
 		cpSync(join(fixtures, tag), directory, { recursive: true });
-		const { run, historicalId, parent, parentRun } = await frozenTagRun(world);
-		const token = await world.runToken(run.identity);
+		const { identity, execution, executions, run } = await tagRun(world);
+		const token = await world.runToken(identity);
 		world.network.serve(tokenHost, () => Response.json({ value: token }));
-		let elapsed = 0;
-		function advance(ms: number) {
-			world.advance(ms);
-			elapsed += ms;
-			if (elapsed >= delay) {
-				parentRun.status = 'completed';
-				parentRun.conclusion = 'success';
-			}
-		}
-		advance(0);
-		world.onRegistrationPoll = ms => advance(ms);
 		const output = join(directory, 'output');
 		await withEnvironment({
 			...tokenRequest,
@@ -49,9 +38,8 @@ for (const tag of readdirSync(fixtures)) {
 			GITHUB_OUTPUT: output,
 			GITHUB_ENV: join(directory, 'env'),
 			STREAM: 'main',
-			OPERATION: 'release',
-			RELEASE_VERSION: 'v1.2.0',
-			VERSION: 'v1.2.0',
+			OPERATION: 'npm',
+			EXECUTION_ID: execution.id,
 		}, () => withConsoleLog(() => {}, async () => {
 			// Older clients run on import. Later ones export their entry point.
 			process.argv[2] = 'begin';
@@ -65,34 +53,26 @@ for (const tag of readdirSync(fixtures)) {
 		);
 		expect(begins).toHaveLength(1);
 		expect(begins[0]).toMatchObject({ method: 'POST', status: 200 });
-		expect(elapsed).toBeGreaterThanOrEqual(delay);
-		expect(elapsed).toBeLessThan(30_000); // The published clients abort each POST after 30 seconds.
-		expect(actionOutputs(output)['execution-id']).toBe(historicalId);
-		expect((await run.executions()).filter(execution => execution.trigger.kind === 'observed'))
-			.toMatchObject([{ id: historicalId, state: 'running', dependencies: [parent.id] }]);
+		expect(actionOutputs(output)['execution-id']).toBe(execution.id);
+		expect((await executions()).filter(entry => entry.operation === 'npm'))
+			.toMatchObject([{ id: execution.id, state: 'running', runId: run.id }]);
 		passed++;
 	});
 }
 
 // Exercise v1.16's actual `bun actions/runtime/client.ts begin` entry point,
 // including its original request deadlines, retry delays and process exit.
-test.each(['slow first registration', 'active parent', 'client disconnect'])('v1.16 over HTTP: %s', async scenario => {
+test.each(['slow first registration', 'client disconnect'])('v1.16 over HTTP: %s', async scenario => {
+	const { coordinator, execution, identity, run } = await tagRun(world);
 	setSystemTime();
-	world.registrationTiming = { pollMs: 200, observationMs: 600, workMs: 1100, responseMs: 1500 };
-	const { run, historicalId, parent, parentRun, repository, trigger } = await frozenTagRun(world);
-	const token = await world.runToken(run.identity);
-	if (scenario !== 'active parent') {
-		parentRun.status = 'completed';
-		parentRun.conclusion = 'success';
-	}
-	const coordinator = world.coordinator(repository);
+	world.registrationTiming = { workMs: 1100, responseMs: 1500 };
+	const token = await world.runToken(identity);
 	const register = spyOn(coordinator, 'register');
 	const release = Promise.withResolvers<void>();
 	let stalled = false;
 	world.network.serve('api.github.com', async request => {
 		if (
-			!stalled && scenario !== 'active parent'
-			&& new URL(request.url).pathname.endsWith(`/actions/runs/${trigger.runId}`)
+			!stalled && new URL(request.url).pathname.endsWith(`/actions/runs/${run.id}`)
 		) {
 			stalled = true;
 			if (scenario === 'client disconnect') child.kill('SIGKILL');
@@ -146,8 +126,8 @@ test.each(['slow first registration', 'active parent', 'client disconnect'])('v1
 			GITHUB_OUTPUT: output,
 			GITHUB_ENV: join(directory, 'env'),
 			STREAM: 'main',
-			OPERATION: 'release',
-			VERSION: 'v1.2.0',
+			OPERATION: 'npm',
+			EXECUTION_ID: execution.id,
 		},
 		stderr: 'pipe',
 		stdout: 'ignore',
@@ -158,27 +138,20 @@ test.each(['slow first registration', 'active parent', 'client disconnect'])('v1
 		expect(child.signalCode, stderr).toBe('SIGKILL');
 		await disconnected.promise;
 		expect(statuses).toEqual([]);
-	} else if (scenario === 'active parent') {
-		expect(code, stderr).toBe(1);
-		expect(stderr).toContain('HTTP 502');
-		expect(statuses).toEqual([502, 502, 502]);
-		expect(firstLatency).toBeGreaterThanOrEqual(world.registrationTiming.observationMs - 10);
 	} else {
 		expect(code, stderr).toBe(0);
 		expect(stalled).toBe(true);
 		expect(statuses).toEqual([502, 200]);
 		expect(firstLatency).toBeGreaterThanOrEqual(world.registrationTiming.workMs - 10);
-		expect(actionOutputs(output)['execution-id']).toBe(historicalId);
+		expect(actionOutputs(output)['execution-id']).toBe(execution.id);
 	}
 	const outcomes = await Promise.allSettled(register.mock.results.map(call => call.value));
 	expect(outcomes[0]?.status).toBe('rejected');
-	const execution = await coordinator.execution(historicalId);
 	if (scenario === 'slow first registration') {
-		expect(execution).toMatchObject({ state: 'running', dependencies: [parent.id] });
+		expect(await coordinator.execution(execution.id)).toMatchObject({ state: 'running', runId: run.id });
 	} else {
 		expect(existsSync(output)).toBe(false);
-		expect(execution?.state).toBe('pending');
-		expect(execution?.runId).toBeUndefined();
+		expect(await coordinator.execution(execution.id)).toEqual(execution);
 	}
 	passed++;
 }, 15000);

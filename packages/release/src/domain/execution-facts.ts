@@ -15,8 +15,12 @@ import {
 } from '@/release/domain/execution/execution.ts';
 import type { Execution, ReleaseReference } from '@/release/domain/execution/types.ts';
 import { referenceProbe } from '@/release/domain/reference-probe.ts';
+import { tagOfRun } from '@/release/domain/release-ref.ts';
 
-type TaggedExecution = Pick<Execution, 'release' | 'publications' | 'version' | 'workflow' | 'operation'>;
+type TaggedExecution = Pick<
+	Execution,
+	'release' | 'publications' | 'version' | 'workflow' | 'operation' | 'recoveryTag'
+>;
 
 export function releaseTag(execution: TaggedExecution): string | undefined {
 	const parsed = safeDecode(semVer, execution.version);
@@ -24,6 +28,7 @@ export function releaseTag(execution: TaggedExecution): string | undefined {
 		?? execution.publications.find(publication =>
 			publication.manager === 'github-release' && publication.outcome === 'succeeded'
 		)?.version
+		?? tagOfRun(execution)
 		?? (parsed.success && (execution.workflow?.refs || execution.operation === releaseOperation)
 			? tagFor(execution.workflow?.refs ?? defaultTagPolicy, parsed.data)
 			: undefined);
@@ -40,7 +45,7 @@ export function awaitedPublications(release: Execution): Publication[] {
 	const stream = release.configuration.streams[release.stream];
 	if (!stream || release.operation !== releaseOperation || release.state !== 'succeeded') return [];
 	const dispatched = Object.values(stream.workflows).flatMap(binding =>
-		binding.mode === 'observe' || binding.backfill ? [] : binding.publications ?? []
+		binding.backfill ? [] : binding.publications ?? []
 	).map(reference => selectorKey(reference));
 	const ownPackage = stream.versionScope === 'per-package' && !release.releaseSet;
 	return requiredPublications(release).flatMap(reference => {

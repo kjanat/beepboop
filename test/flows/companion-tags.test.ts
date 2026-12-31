@@ -241,30 +241,23 @@ test('a module the other stream already pushes, by companionModules or packages,
 		.toEqual([]);
 });
 
-const observedTags = [{
-	name: 'observe-release',
-	file: 'release.yml',
-	ref: 'refs/tags/rshellcheck-v*',
-	publications: [],
-}];
-
-test('a stream that only observes tags gets a note without the companionModules option', () => {
+test('a stream without a release workflow gets a note without the companionModules option', () => {
 	const [main, go] = choices({ versionSource: { kind: 'tags', prefix: 'rshellcheck-v' } }).streams;
 	if (!main || !go) throw new Error('Expected both streams');
-	const { release: _release, ...observing } = main;
+	const { release: _release, ...unreleased } = main;
 	const notes = companionProposals(
-		{ streams: [observing, go] },
+		{ streams: [unreleased, go] },
 		snapshot({ tags: ['go/v1.0.0', 'rshellcheck-v1.0.0'] }),
 		inventory,
 	);
 	expect(notes).toEqual([
 		'main: github.com/octo/shellcheck/go tags `go/v<version>` in its own stream `go`, '
 		+ 'and every `go/v<version>` tag has a matching `rshellcheck-v<version>` tag. '
-		+ '`main` only observes tags. `companionModules` needs a stream Beepboop releases.',
+		+ '`companionModules` needs a release workflow in `main`.',
 	]);
 });
 
-test('the proposal names the prefix the release pushes, whatever prefix the stream observes', () => {
+test('the proposal names the prefix that the release pushes', () => {
 	const releaseWorkflow = {
 		file: 'release-rshellcheck.yml',
 		existingTriggers: 'keep-and-report' as const,
@@ -273,7 +266,11 @@ test('the proposal names the prefix the release pushes, whatever prefix the stre
 	};
 	const tags = ['go/v1.0.0', 'rshellcheck-v1.0.0'];
 	const pushed = (overrides: Parameters<typeof choices>[0]) =>
-		companionProposals(choices({ observe: observedTags, ...overrides }), snapshot({ tags }), inventory);
+		companionProposals(
+			choices({ versionSource: { kind: 'tags', prefix: 'rshellcheck-v' }, ...overrides }),
+			snapshot({ tags }),
+			inventory,
+		);
 	const [note, ...rest] = pushed({ release: { ...releaseWorkflow, tagPrefix: 'v' } });
 	expect(rest).toEqual([]);
 	expect(note).toContain('every `go/v<version>` tag has a matching `rshellcheck-v<version>` tag');
@@ -281,14 +278,8 @@ test('the proposal names the prefix the release pushes, whatever prefix the stre
 	expect(note).toContain(`set \`companionModules\` of \`main\` to \`${module}\``);
 	const built = decodeSync(binaries, { builds: [{ toolchain: 'cargo', name: 'rshellcheck', manifest: 'Cargo.toml' }] });
 	expect(pushed({ release: { ...releaseWorkflow, binaries: built } })[0]).toContain(
-		'A `main` release pushes `v<version>`.',
+		'A `main` release pushes `rshellcheck-v<version>`.',
 	);
-	expect(
-		pushed({
-			release: { ...releaseWorkflow, binaries: built },
-			versionSource: { kind: 'tags', prefix: 'rshellcheck-v' },
-		})[0],
-	).toContain('A `main` release pushes `rshellcheck-v<version>`.');
 	expect(pushed({ release: releaseWorkflow })[0]).toContain(
 		'A `main` release pushes no version tag. `companionModules` needs a release workflow with a tag prefix.',
 	);

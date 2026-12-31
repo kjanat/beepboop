@@ -101,7 +101,7 @@ inputs:
   purpose:
     description: |-
       Request a token to publish a GitHub release on an existing tag. The
-      owner must start the run or Beepboop must register the tag push.
+      owner or Beepboop must start the run on that tag.
       Omit this input for ordinary repository access.
 
       Optional string, publish-tagged-release. Request only contents write.

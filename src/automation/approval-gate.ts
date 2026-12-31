@@ -309,7 +309,6 @@ export class ApprovalGate extends Context.Service<ApprovalGate, {
 				const record = yield* store.repositories.get(execution.repositoryId);
 				const defaultBranch = record?.defaultBranch ?? execution.workflow?.ref ?? '';
 				const bindings = [...runners(stream)].flatMap(([operation, binding]) => {
-					if (binding.mode === 'observe') return [];
 					const ref = binding.ref ?? defaultBranch;
 					return [{
 						operation,

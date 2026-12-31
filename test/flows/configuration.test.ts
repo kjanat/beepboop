@@ -320,7 +320,7 @@ test('shared-version plans hash package version sources as their original text',
 });
 
 test('plan identities hash job dependencies under their historical operation names', async () => {
-	const observer = { file: 'ci.yml', mode: 'observe' };
+	const observer = { file: 'ci.yml' };
 	const { configuration } = await Effect.runPromise(resolveConfiguration({
 		streams: {
 			main: {
@@ -353,7 +353,7 @@ test('plan identities hash job dependencies under their historical operation nam
 
 	// Produced by the historical encoder on master for the configuration above.
 	expect(await Effect.runPromise(planIdentity(plan, { configuration, presetShas: {} }))).toBe(
-		'1368d803661378ba926f8511edbe555aacd045da57fd42d07e50bcc91d83dc9a',
+		'450b4baa248164c0ca3a7e406041bab0d7eb2749f8b2792d931510ce8d45858c',
 	);
 });
 
@@ -361,7 +361,7 @@ test('plan identities hash publication dependencies under their historical refer
 	const { configuration } = await Effect.runPromise(resolveConfiguration({
 		streams: {
 			main: {
-				workflows: { release: { file: 'ci.yml', mode: 'observe' } },
+				workflows: { release: { file: 'ci.yml' } },
 				needs: {
 					'refs:promote': ['pkg:npm/widget'],
 					'pkg:npm/widget': ['refs:release', 'pkg:npm/core'],
@@ -385,7 +385,7 @@ test('plan identities hash publication dependencies under their historical refer
 
 	// Produced by the historical encoder on master for the configuration above.
 	expect(await Effect.runPromise(planIdentity(plan, { configuration, presetShas: {} }))).toBe(
-		'9997fa5be6c6ab742c346b29c2754488feb27418fbfbf959402d6e6ff8a26a75',
+		'ae8e433e34021cbed6221351d662dcb3a40654e8bd67c9cdcf4136bd09640084',
 	);
 });
 
@@ -911,6 +911,72 @@ test('stored identities crash and outside package input stays a Result', () => {
 		.toBe(true);
 });
 
+const releaseWorkflow = { file: 'release.yml', refs: { phase: 'version', prefix: 'v' } };
+test.each<[string, object, object, string[]]>([
+	['after the release', { needs: ['release'] }, { release: { workflow: releaseWorkflow } }, []],
+	['through another operation', { needs: ['docs'] }, { release: { workflow: releaseWorkflow } }, []],
+	[
+		'and by a push of the tag',
+		{ file: 'pushed.yml', needs: ['release'] },
+		{ release: { workflow: releaseWorkflow } },
+		[
+			'Stream main npm: Beepboop starts pushed.yml on the release tag, and pushing that tag starts it again. Remove the tags trigger from pushed.yml',
+		],
+	],
+	[
+		'without needing the release',
+		{},
+		{ release: { workflow: releaseWorkflow } },
+		[
+			'Stream main npm: nothing starts npm.yml on the release tag. Configure release.workflow and add release to its needs',
+		],
+	],
+	[
+		'in a stream without a release workflow',
+		{ needs: [] },
+		{},
+		[
+			'Stream main npm: nothing starts npm.yml on the release tag. Configure release.workflow and add release to its needs',
+		],
+	],
+])('validation of a workflow on the release tag that starts %s', (_, binding, stream, messages) => {
+	const parsed = parseRepositoryConfiguration({
+		streams: {
+			main: {
+				...stream,
+				workflows: {
+					npm: { file: 'npm.yml', ref: 'refs/tags/v*', ...binding },
+					...('release' in stream ? { docs: { file: 'npm.yml', needs: ['release'] } } : {}),
+				},
+			},
+		},
+	});
+	if (Result.isFailure(parsed)) throw parsed.failure;
+	const dispatched = {
+		publication: true,
+		events: ['workflow_dispatch'],
+		dispatchInputs: ['beepboop_execution_id', 'beepboop_title'],
+		jobs: [],
+		localActions: [],
+	};
+	const found = validateAgainst(
+		parsed.success,
+		{
+			packages: [],
+			workflows: [
+				{ file: 'release.yml', name: 'Release', ...dispatched },
+				{ file: 'npm.yml', name: 'npm', ...dispatched },
+				{ file: 'pushed.yml', name: 'npm', ...dispatched, tagPatterns: ['v*'] },
+			],
+			managers: [],
+			diagnostics: [],
+			publicationOrder: [],
+		},
+		{ paths: ['release.yml', 'npm.yml', 'pushed.yml'].map(file => `.github/workflows/${file}`) },
+	);
+	expect(found.filter(entry => entry.severity === 'blocking').map(entry => entry.message)).toEqual(messages);
+});
+
 test('the parser and schema agree on tag prefixes with directories', () => {
 	const document = (prefix: string) => ({
 		streams: {
@@ -973,7 +1039,6 @@ test.each([
 		},
 	},
 	{ reason: 'duplicate selectors', policy: { phase: 'aliases', aliases: ['major', 'major'] } },
-	{ reason: 'a version-only promotion job', policy: { phase: 'version', promotionJob: 'Promote' } },
 	{ reason: 'signing a lightweight tag', policy: { phase: 'version', signed: true, annotated: false } },
 	{
 		reason: 'a write template in a read selector',
@@ -1082,35 +1147,35 @@ test('operations are keyed by operation name and skip keys that name no configur
 });
 
 test('the parser and schema agree on job gates', () => {
-	const document = (needsJobs: unknown, mode = 'observe') => ({
+	const document = (needsJobs: unknown, needs = ['publish-tag']) => ({
 		streams: {
 			main: {
 				release: { workflow: { file: 'publish.yml' } },
 				needs: { 'pkg:cargo/cli': ['pkg:cargo/core'] },
 				workflows: {
-					'observe-release': { file: 'release.yml', mode, ref: 'refs/tags/v*', needs: ['release'] },
-					crates: { file: 'crates.yml', needs: ['observe-release'], needsJobs },
+					'publish-tag': { file: 'release.yml', ref: 'refs/tags/v*', needs: ['release'] },
+					crates: { file: 'crates.yml', needs, needsJobs },
 				},
 			},
 		},
 	});
 	for (
 		const [value, valid] of [
-			[document({ 'observe-release': ['plan', 'build_all', 'Assemble-1'] }), true],
+			[document({ 'publish-tag': ['plan', 'build_all', 'Assemble-1'] }), true],
 			[document({ release: ['plan'] }), false],
-			[document({ 'observe-release': ['plan'] }, 'dispatch'), false],
-			[document({ 'observe-release': [] }), false],
-			[document({ 'observe-release': ['1plan'] }), false],
+			[document({ 'publish-tag': ['plan'] }, []), false],
+			[document({ 'publish-tag': [] }), false],
+			[document({ 'publish-tag': ['1plan'] }), false],
 		] as const
 	) {
 		expect(Result.isSuccess(parseRepositoryConfiguration(value))).toBe(valid);
 		expect(safeDecode(configurationSchema, value).success).toBe(valid);
 	}
-	const parsed = decodeSync(configurationSchema, document({ 'observe-release': ['plan'] }));
+	const parsed = decodeSync(configurationSchema, document({ 'publish-tag': ['plan'] }));
 	const encoded = decodeSync(storedConfiguration, parsed).streams[defaultStreamName];
-	expect(encoded?.workflows.crates?.needsJobs).toEqual({ 'observe-release': ['plan'] });
+	expect(encoded?.workflows.crates?.needsJobs).toEqual({ 'publish-tag': ['plan'] });
 	expect(encoded?.publicationNeeds).toEqual({ 'pkg:cargo/cli': ['pkg:cargo/core'] });
-	const legacy = parseRepositoryConfiguration(document({ 'observe-release': ['plan'] }));
+	const legacy = parseRepositoryConfiguration(document({ 'publish-tag': ['plan'] }));
 	if (Result.isFailure(legacy)) throw new Error('The parser rejected a valid job gate');
 });
 
@@ -1155,7 +1220,7 @@ test('the configuration schema checks operation dependencies, schedules and WinG
 		configurationSchema,
 		document({
 			build: { file: 'build.yml', needs: ['recovery'] },
-			recovery: { file: 'recovery.yml', mode: 'dispatch', backfill: true },
+			recovery: { file: 'recovery.yml', backfill: true },
 		}),
 	);
 	expect(backfillDependency.success ? [] : schemaIssues(backfillDependency.error).map(issueMessage)).toEqual([
@@ -1247,7 +1312,10 @@ test('deprecated keys name the file or preset that uses them', async () => {
 		streams: {
 			main: {
 				promote: { approval: 'merge', workflow: { file: 'release.yml', setup: { triggers: 'preserve' } } },
-				workflows: { release: { file: 'release.yml', mode: 'observe' } },
+				workflows: {
+					release: { file: 'release.yml', mode: 'observe' },
+					aliases: { needs: ['promote'], refs: { phase: 'aliases', aliases: ['major'], promotionJob: 'Promote' } },
+				},
 			},
 		},
 	};
@@ -1260,6 +1328,8 @@ test('deprecated keys name the file or preset that uses them', async () => {
 		'.github/beepboop.json: streams.main.workflows.release is deprecated. Use streams.main.workflows.observe-release.',
 		'.github/beepboop.json: streams.main.promote.approval is deprecated. Use streams.main.release.publishWhen.',
 		'.github/beepboop.json: streams.main.promote.workflow.setup.triggers is deprecated. Use streams.main.release.workflow.setup.existingTriggers.',
+		'.github/beepboop.json: streams.main.workflows.release.mode is deprecated and has no effect. Remove it.',
+		'.github/beepboop.json: streams.main.workflows.aliases.refs.promotionJob is deprecated and has no effect. Remove it.',
 		'Preset github>octo/presets:release#' + 'a'.repeat(40)
 		+ ': streams.main.versioning is deprecated. Use streams.main.versionScope.',
 		'Preset github>octo/presets:release#' + 'a'.repeat(40)

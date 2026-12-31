@@ -1442,8 +1442,8 @@ test.each(
 		const config = JSON.parse(widgetConfiguration('version-commit-pushed'));
 		config.streams.main.credentials = [alias];
 		config.streams.main.workflows = {
-			verify: { file: 'publish.yml', mode: 'dispatch', inputs: { beepboop_operation: 'verify' } },
-			check: { file: 'check.yml', mode: 'dispatch', ref: 'maintenance' },
+			verify: { file: 'publish.yml', inputs: { beepboop_operation: 'verify' } },
+			check: { file: 'check.yml', ref: 'maintenance' },
 		};
 		if (layout === 'single' || layout === 'legacy') delete config.streams.main.workflows.verify;
 		if (layout === 'legacy') config.streams.main.release.workflow.inputs = { beepboop_operation: 'publish' };

@@ -228,14 +228,16 @@ test('missing workflow-write permission preserves safe setup previews without sw
 	expect(await canEdit()).toBe(false);
 	const plan = await previewSetup(api, repository.name);
 	expect(plan.blockers.some(message => message.includes('Workflows: write'))).toBe(true);
-	const observed = {
+	world.github.push(
+		repository,
+		Object.fromEntries(plan.edits.map(edit => [edit.path, edit.after])),
+		'Set up releases by hand',
+	);
+	const configurationOnly = {
 		...plan.choices,
-		streams: plan.choices.streams.map(({ prepare: _prepare, release: _release, ...stream }) => ({
-			...stream,
-			...(stream.observe ? { observe: stream.observe.map(({ needs: _needs, ...binding }) => binding) } : {}),
-		})),
+		streams: plan.choices.streams.map(stream => ({ ...stream, publishWhen: 'version-pr-merged' as const })),
 	};
-	const safe = await previewSetup(api, repository.name, observed);
+	const safe = await previewSetup(api, repository.name, configurationOnly);
 	expect(safe.blockers).toEqual([]);
 	expect(safe.edits.map(edit => edit.path)).toEqual(['.github/beepboop.json']);
 	const choices = {

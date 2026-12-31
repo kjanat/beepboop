@@ -257,7 +257,7 @@ export function releaseCommit(execution: Execution, source = execution.sourceSha
 }
 
 export function releasePublicationCommit(execution: Execution, completed: Execution | undefined): string {
-	if (!completed || completed.sourceSha === execution.sourceSha) return releaseCommit(execution);
+	if (!completed) return releaseCommit(execution);
 	const policy = execution.workflow?.refs;
 	const inherited = policy?.phase === 'version' && !policy.distribution
 		? completed.sourceSha

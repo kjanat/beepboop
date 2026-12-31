@@ -433,30 +433,6 @@ export const routes = {
 		}),
 		response: executionView,
 	}),
-	executionsRecoverySetupPreview: route({
-		method: 'POST',
-		path: '/api/executions/recovery-setup/preview',
-		auth: 'admin',
-		idempotent: true,
-		request: executionRef,
-		response: mutableStruct({ branch: text, file: text, head: sha, ready: Schema.Boolean }),
-	}),
-	executionsRecoverySetupApply: route({
-		method: 'POST',
-		path: '/api/executions/recovery-setup/apply',
-		auth: 'admin',
-		idempotent: false,
-		request: mutableStruct({
-			...executionRef.fields,
-			head: sha,
-			delivery: Schema.Literals(['direct', 'pull-request']),
-		}),
-		response: mutableStruct({
-			url: text,
-			delivery: Schema.Literals(['direct', 'pull-request']),
-			autoMerge: Schema.Boolean,
-		}),
-	}),
 	executionsChecks: route({
 		method: 'POST',
 		path: '/api/executions/checks',
@@ -679,6 +655,7 @@ export const routes = {
 		idempotent: true,
 		request: Schema.Union([
 			mutableStruct({ executionId: executionIdentifier }),
+			// A workflow of an older Beepboop has no execution ID. The service finds the stored execution of its run.
 			mutableStruct({
 				stream: streamNameSchema,
 				operation: Schema.optional(operationName),
@@ -746,6 +723,7 @@ export const routes = {
 		idempotent: true,
 		request: Schema.Union([
 			mutableStruct({ kind: Schema.Literal('actions'), artifact: mutableStruct({ id, digest: text }) }),
+			// Deprecated. Only runs that GitHub started for an older Beepboop can ask for their aliases here.
 			mutableStruct({ kind: Schema.Literal('aliases') }),
 		]),
 		response: Schema.NullOr(refPlanSchema),

@@ -15,9 +15,9 @@ import { configurationPath, configurationSchemaUrl } from '@/domain/configuratio
 import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
 import type { Configuration, WorkflowBinding } from '@/domain/configuration/schema.ts';
-import { configurationDiagnostics, dispatchMode, observeMode } from '@/domain/configuration/schema.ts';
+import { configurationDiagnostics } from '@/domain/configuration/schema.ts';
 import type { Inventory, Snapshot } from '@/domain/inventory.ts';
-import { matchesPackage, packageId, selectorKey } from '@/domain/package-identity.ts';
+import { packageId, selectorKey } from '@/domain/package-identity.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import { formatJson, json, jsonBom } from '@/domain/parsing/json.ts';
@@ -48,7 +48,7 @@ import {
 } from '@/domain/setup-terms.ts';
 import { newVersionStartRefusal } from '@/domain/start-refusal.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
-import { versionsInFiles } from '@/domain/version-tags.ts';
+import { tagPrefix, versionsInFiles } from '@/domain/version-tags.ts';
 import { operationInput } from '@/domain/workflow-inputs.ts';
 import { isWorkflowPath, workflowPath } from '@/domain/workflow-path.ts';
 import type { WorkflowSetupInput } from '@/domain/workflow-setup.ts';
@@ -471,15 +471,10 @@ function drafted(
 			else if (entry.subject?.kind === 'package' && ticked.has(entry.subject.key)) {
 				const id = entry.subject.key;
 				const managed = choices.streams.some(stream => stream.release && stream.packages.includes(id));
-				const observed = choices.streams.some(stream =>
-					stream.observe?.some(workflow => workflow.publications.includes(id))
-				);
 				notes.push(
 					`${entry.message}. ${
 						managed
 							? heldNote
-							: observed
-							? 'Advisory: the existing release workflow controls publication; Beepboop only observes it.'
 							: 'Advisory: address this metadata before publishing.'
 					}`,
 				);
@@ -524,11 +519,9 @@ function drafted(
 			const selected = inventory.packages.filter(pkg =>
 				selection.packages.includes(packageId(pkg)) && publishable(pkg)
 			);
-			const observedPublications = selection.observe?.flatMap(entry => entry.publications) ?? [];
-			const published = selected.filter(pkg => !observedPublications.some(reference => matchesPackage(reference, pkg)));
 			if (selection.release?.binaries) managers.add('github-release');
 			if (
-				!selection.packages.length && !selection.observe?.length && !selection.release?.binaries
+				!selection.packages.length && !selection.operations?.length && !selection.release?.binaries
 				&& !selection.actionRelease
 			) {
 				blockers.push(`${selection.name}: select the packages in this release stream.`);
@@ -546,9 +539,12 @@ function drafted(
 			const optional = configuredRequired && current.packages
 				? current.packages.map(key).filter(id => !configuredRequired.includes(id))
 				: [];
-			const required = selection.observe?.length
-				? selection.mustPublish.filter(id => selected.some(pkg => packageId(pkg) === id))
-				: selected.filter(requirablePackage).map(packageId).filter(id => !optional.includes(key(id)));
+			// A tagged package without a version of its own takes the version that the files of the stream carry.
+			const sharesVersion = selection.versionScope === 'one-for-stream'
+				&& selected.some(pkg => pkg.version !== undefined && tagPrefix(pkg.versionSource) === undefined);
+			const required = selected.filter(pkg => sharesVersion || requirablePackage(pkg)).map(packageId).filter(id =>
+				!optional.includes(key(id)) && selection.mustPublish.includes(id)
+			);
 			const updated: ReleaseStreamAsWrittenInRepository = {
 				...current,
 				packages: selection.packages,
@@ -568,9 +564,7 @@ function drafted(
 				workflows[name]?.backfill === true || resolved?.streams[selection.name]?.workflows[name]?.backfill
 					? { backfill: false }
 					: {};
-			const bindings = Object.fromEntries(
-				Object.entries(workflows).filter(([, value]) => value.mode !== observeMode),
-			);
+			const bindings = { ...workflows };
 			if (selection.operations) {
 				const editable = inferredChoices?.streams.find(stream => stream.name === selection.name)?.operations ?? [];
 				const kept = new Set(selection.operations.map(entry => entry.name));
@@ -581,29 +575,22 @@ function drafted(
 					} else delete bindings[operation.name];
 				}
 			}
-			for (const entry of selection.observe ?? []) {
-				const observed: WorkflowBindingAsWrittenInRepository = {
-					...workflows[entry.name],
-					...clearBackfill(entry.name),
-					file: entry.file,
-					mode: observeMode,
-					...(entry.ref ? { ref: entry.ref } : {}),
-					publications: entry.publications,
-					...(entry.needs?.length ? { needs: entry.needs } : {}),
-				};
-				if (!entry.ref) delete observed.ref;
-				if (!entry.needs?.length) delete observed.needs;
-				bindings[entry.name] = observed;
-			}
 			for (const entry of selection.operations ?? []) {
 				const previous = workflows[entry.name];
-				const { name: _name, backfill, needs: _needs, needsJobs: _jobs, publications: _publications, ...generator } =
-					entry;
+				const {
+					name: _name,
+					ref,
+					backfill,
+					needs: _needs,
+					needsJobs: _jobs,
+					publications: _publications,
+					...generator
+				} = entry;
 				const operation: WorkflowBindingAsWrittenInRepository = {
 					...previous,
 					file: entry.file,
-					...(backfill ? { mode: dispatchMode, backfill } : clearBackfill(entry.name)),
-					ref: previous?.ref ?? snapshot.repository.defaultBranch,
+					...(backfill ? { backfill } : clearBackfill(entry.name)),
+					ref: ref ?? previous?.ref ?? snapshot.repository.defaultBranch,
 					publications: entry.publications,
 					needs: entry.needs,
 					...(entry.needsJobs ? { needsJobs: entry.needsJobs } : {}),
@@ -614,19 +601,20 @@ function drafted(
 			}
 			if (Object.keys(bindings).length) updated.workflows = bindings;
 			else delete updated.workflows;
-			if (selection.observe?.length) managers.add('workflow');
+			if (selection.operations?.length) managers.add('workflow');
 			streams[selection.name] = updated;
 			const delegated = new Set(
-				selection.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? [],
+				Object.values(bindings).filter(entry => entry.backfill !== true).flatMap(entry =>
+					entry.publications?.map(key) ?? []
+				),
 			);
-			const releasedPackages = published.filter(pkg => !delegated.has(packageId(pkg)));
+			const releasedPackages = selected.filter(pkg => !delegated.has(key(packageId(pkg))));
 			const shared = selection.prepare && selection.release && selection.prepare.file === selection.release.file;
 			for (const operation of reservedOperations) {
 				const workflow = selection[operation];
 				const selectedReleaseWorkflow = operation === releaseOperation ? selection.release : undefined;
 				const reported = required.filter(id => releasedPackages.some(pkg => packageId(pkg) === id));
 				if (!workflow) {
-					if (selection.observe?.length) continue;
 					if (
 						operation === prepareOperation && !resolved?.streams[selection.name]?.prepare.workflow
 						&& !current.prepare?.workflow?.file
@@ -714,7 +702,6 @@ function drafted(
 				else delete inputs[operationInput];
 				if (Object.keys(inputs).length) binding.inputs = inputs;
 				else delete binding.inputs;
-				if (binding.mode === observeMode || inherited?.mode === observeMode) binding.mode = dispatchMode;
 				if (typeof binding.ref === 'string' && binding.ref.includes('*')) {
 					blockers.push(`${selection.name}: ${operation} needs an exact dispatch ref in the existing configuration.`);
 				}
@@ -814,7 +801,7 @@ function drafted(
 						selection.name,
 						operation,
 						workflow,
-						(backfill ? selected : published).filter(pkg => publications.includes(packageId(pkg))),
+						selected.filter(pkg => publications.includes(packageId(pkg))),
 						choices.actionsRevision,
 						required.filter(id => publications.includes(id)),
 						false,

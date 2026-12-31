@@ -6,7 +6,7 @@ import { durableObjectState, MemoryStorage } from '@root/test/support/do-storage
 import { executionIdOf } from '@root/test/support/execution-ids.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
-import { Effect } from 'effect';
+import { Effect, Struct } from 'effect';
 import { canonicalConfiguration } from '@/domain/configuration/canonical.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
 import { defaultStreamName } from '@/domain/stream-name.ts';
@@ -404,12 +404,17 @@ test('a legacy release workflow uses the first free name and keeps existing work
 		expect(Object.keys(stream?.publicationNeeds ?? {})).toEqual(Object.keys(expectedPublicationNeeds));
 	}
 
+	const withoutMode = Object.fromEntries(
+		Object.entries(expectedWorkflows).map((
+			[name, workflow],
+		) => [name, Struct.omit({ mode: '', ...workflow }, ['mode'])]),
+	);
 	const normalized = canonicalConfiguration(configuration, []);
 	expect(normalized).toMatchObject({
 		subscriptions: expected.configuration.subscriptions,
 		streams: {
 			main: {
-				workflows: expectedWorkflows,
+				workflows: withoutMode,
 				publicationNeeds: expectedPublicationNeeds,
 			},
 		},

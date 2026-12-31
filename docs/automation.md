@@ -17,10 +17,9 @@ setup, its first release, and recovery when a publication needs attention.
    version, and add streams for releases that have separate triggers or
    publication schedules.
 4. Preview the changes and open the setup PR. Review the package destinations,
-   version files, and workflow steps. For a repository with an existing
-   tag-triggered release, check which operation creates the tag and which
-   workflows it starts. Setup keeps existing triggers unless you choose to
-   replace them.
+   version files, and workflow steps. When an existing workflow publishes from
+   a tag, setup lets Beepboop create the tag and start that workflow on it, and
+   replaces the workflow's tag trigger.
 5. Merge the setup PR and inspect the repository again. The release
    configuration is now on the default branch in `.github/beepboop.json`.
 
@@ -32,15 +31,27 @@ lockfiles, and platform builds.
 
 ## Connect a workflow
 
-Beepboop can dispatch a workflow or observe a run that starts from its own
-trigger. Configure the workflow file and ref for each operation in the stream.
-For a dispatched publication, accept the `beepboop_execution_id` input and
-give the job `id-token: write`. Call
+Beepboop starts every workflow of a release. Configure the workflow file and
+ref for each operation in the stream. Give the workflow a `workflow_dispatch`
+trigger with a `beepboop_execution_id` input and the job `id-token: write`. Call
 [`actions/begin`](../packages/actions/actions/begin/README.md) with that input,
 then check out the `sourceSha` returned in its context before building. This
 publishes the commit Beepboop planned even if the default branch has advanced.
-In an observed tag workflow, the `begin` action can match the run from its
-workflow file and ref.
+
+A workflow that builds from the version tag gets a tag pattern as its `ref`:
+
+```json
+"workflows": {
+  "binaries": {
+    "file": "binaries.yml",
+    "ref": "refs/tags/v*",
+    "needs": ["release"]
+  }
+}
+```
+
+After the release of 1.2.3, Beepboop starts `binaries.yml` on `v1.2.3`. Remove
+the workflow's own `push` trigger for tags, or the tag starts it a second time.
 
 Use [`actions/publish`](../packages/actions/actions/publish/README.md) for
 planned Cargo, npm, PyPI, or NuGet publications. A workflow with its own publisher can
@@ -129,7 +140,7 @@ successful workflow and a verified publication are separate results.
 
 When a workflow fails and none of its unsuccessful jobs received a runner,
 Beepboop retries the failed jobs after 1, 2, 4, 8, 16 and 32 minutes. Each
-delay starts when Beepboop observes the failure. The six retries apply to
+delay starts when Beepboop sees the failure. The six retries apply to
 one GitHub run across all its jobs. They leave the three automatic retries
 for retryable publication failures available.
 

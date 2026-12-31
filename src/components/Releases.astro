@@ -64,7 +64,7 @@ const recorded =
 	).sort((a, b) => b.updatedAt - a.updatedAt)[0];
 const workflows = repository
 	? workflowChoices(repository).filter(w =>
-		w.stream === streamName && w.mode !== 'observe' && !w.ref.includes('*')
+		w.stream === streamName && !w.ref.includes('*')
 	)
 	: [];
 const packages = repository
@@ -175,9 +175,7 @@ const sections = [
 		 {capability && !releasable(capability) && (
 			 <article data-release={capability.kind}>
 				 <h2>
-					 {capability.kind === 'observes'
-					 	? 'Releases start on GitHub'
-					 	: 'No release workflow'}
+					 No release workflow
 				 </h2>
 				 <p>{summary}</p>
 				 {recorded && (

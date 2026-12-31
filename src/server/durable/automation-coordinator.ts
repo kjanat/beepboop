@@ -21,7 +21,6 @@ import type { ReleaseSetWorkflowParams } from '@/automation/release-set-workflow
 import { ReleaseSetWorkflowLauncher } from '@/automation/release-set-workflow-launcher.ts';
 import { ReleaseSets } from '@/automation/release-sets.ts';
 import { RunCallbacks } from '@/automation/run-callbacks.ts';
-import { RunObservation } from '@/automation/run-observation.ts';
 import type { AutomationBindings } from '@/automation/service.ts';
 import { Automation, applicationLayerFromUnparsedBindings } from '@/automation/service.ts';
 import { SetupEdits, SetupRebuild } from '@/automation/setup-edits.ts';
@@ -109,7 +108,6 @@ type CoordinatorContext =
 	| PublicationRecheck
 	| Reconciler
 	| ReleaseEventOutbox
-	| RunObservation
 	| CoordinatorServices
 	| AuditTrail
 	| Background
@@ -208,7 +206,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 								Layer.mergeAll(Reconciler.layer, ExecutionControl.layer, Inbox.layer, SetupEdits.layer),
 							),
 							Layer.provideMerge(Layer.merge(Dispatcher.layer, ManagedPreparationRunner.layer)),
-							Layer.provideMerge(Layer.mergeAll(ApprovalGate.layer, RunObservation.layer, PublicationRecheck.layer)),
+							Layer.provideMerge(Layer.mergeAll(ApprovalGate.layer, PublicationRecheck.layer)),
 							Layer.provideMerge(GitHubReleases.layer),
 							Layer.provideMerge(Layer.merge(ReleaseArchives.layer, ReleaseSets.layer)),
 							Layer.provideMerge(RefPublication.layer),
@@ -425,9 +423,9 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 			preparationId,
 		});
 	}
-	enqueue(execution: Execution, inferredFromRef?: string): Promise<Execution> {
+	enqueue(execution: Execution): Promise<Execution> {
 		return this.serial(
-			ExecutionControl.use(control => control.enqueue(execution, inferredFromRef)),
+			ExecutionControl.use(control => control.enqueue(execution)),
 			'coordinator.enqueue',
 			{
 				executionId: execution.id,
@@ -456,7 +454,7 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 		const work = RunCallbacks.use(callbacks => callbacks.register(id, identity, deadline));
 		return this.run(beforeRegistrationDeadline(work, deadline), 'coordinator.register', { executionId: id }, signal);
 	}
-	promote(identity: RunIdentity, artifact?: DistributionArtifact): Promise<RefPlan | null> {
+	promote(identity: RunIdentity, artifact: DistributionArtifact): Promise<RefPlan | null> {
 		return this.serial(promoteRefs(identity, artifact), 'coordinator.promote', { runId: identity.runId });
 	}
 	refs(
@@ -620,29 +618,18 @@ export class AutomationCoordinator extends DurableObject<CoordinatorBindings> {
 	wake(): Promise<void> {
 		return this.run(ExecutionControl.use(control => control.wake), 'coordinator.wake', {});
 	}
+	runReported(runId: number, runAttempt: number): Promise<void> {
+		return this.serial(
+			ExecutionControl.use(control => control.runReported(runId, runAttempt)),
+			'coordinator.runReported',
+			{ runId },
+		);
+	}
 	receive(delivery: string, repositoryId: number, event: InboxEvent): Promise<void> {
 		return this.run(Inbox.use(inbox => inbox.accept(delivery, repositoryId, event)), 'coordinator.receive', {
 			repositoryId,
 			deliveryId: delivery,
 		});
-	}
-	observeRun(repositoryId: number, runId: number): Promise<void> {
-		return this.serial(
-			RunObservation.use(observation => observation.observeRun(repositoryId, runId)),
-			'coordinator.observeRun',
-			{
-				repositoryId,
-			},
-		);
-	}
-	trackRun(repositoryId: number, runId: number): Promise<void> {
-		return this.serial(
-			RunObservation.use(observation => observation.trackRun(repositoryId, runId)),
-			'coordinator.trackRun',
-			{
-				repositoryId,
-			},
-		);
 	}
 	setupEdited(edit: Omit<SetupEdit, 'due'>, changed: boolean): Promise<boolean> {
 		return this.run(SetupEdits.use(edits => edits.edited(edit, changed)), 'coordinator.setupEdited', {});

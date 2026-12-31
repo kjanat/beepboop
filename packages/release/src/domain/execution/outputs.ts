@@ -5,7 +5,7 @@ import { precondition } from '@/domain/problems/domain-error.ts';
 import { sha256DigestPattern } from '@/kernel/schema/ids.ts';
 import { expiresAfter } from '@/kernel/schema/timestamp.ts';
 import type { Artifact, Execution } from '@/release/domain/execution/types.ts';
-import { managedReleaseForObservedTag, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { sameRelease } from '@/release/domain/identity-keys.ts';
 
 export interface ResolvedInput extends InputDeclaration {
 	executionId: string;
@@ -35,7 +35,7 @@ export function resolveInputs(
 			const matches = dependencies.filter(dependency =>
 				execution.dependencies.includes(dependency.id) && dependency.operation === input.operation
 				&& dependency.stream === execution.stream
-				&& (sameReleaseEvent(dependency, execution) || managedReleaseForObservedTag(execution, dependency))
+				&& sameRelease(execution, dependency)
 			);
 			const producer = matches[0];
 			if (matches.length !== 1 || !producer || producer.state !== 'succeeded') {

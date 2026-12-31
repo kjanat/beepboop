@@ -17,9 +17,11 @@ import { gitRefNamespaces, readGitRef } from '@/github/git-ref-resources.ts';
 import type { GitHubWorkflowRun } from '@/github/resources.ts';
 import { structurallyEqual } from '@/kernel/collections/structural-equality.ts';
 import { re2 } from '@/kernel/text/re2.ts';
-import { unapprovedRelease } from '@/release/domain/execution/execution.ts';
+import { completedReleaseOf } from '@/release/domain/completed-release.ts';
+import { dependencyReady, unapprovedRelease } from '@/release/domain/execution/execution.ts';
 import type { Execution, Stream } from '@/release/domain/execution/types.ts';
-import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { releaseTagTarget, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { runsOnTag } from '@/release/domain/release-ref.ts';
 import { releasePaths } from '@/release/domain/version.ts';
 import { Executions } from '@/release/services/coordinator/executions.ts';
 
@@ -90,8 +92,9 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 	readonly head: (
 		execution: Execution,
 		token: string,
-		observedRef?: string,
 	) => Effect.Effect<RefHead | undefined, DomainError>;
+	/** The commit that the tag of its release points to. */
+	readonly releaseTagCommit: (execution: Execution) => Effect.Effect<string, DomainError>;
 	readonly recoveryTagProblem: (execution: Execution, token: string) => Effect.Effect<string | undefined, DomainError>;
 	readonly changelogRepair: (execution: Execution, token: string) => Effect.Effect<ChangelogRepair, DomainError>;
 	readonly retryChangelog: (
@@ -108,7 +111,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 	readonly moved: (
 		execution: Execution,
 		token: string,
-		options?: { observedRef?: string; allowChangelogCorrection?: true },
+		options?: { allowChangelogCorrection?: true },
 	) => Effect.Effect<string | undefined, DomainError>;
 }>()('beepboop/automation/ReleaseCommits') {
 	static readonly layer = Layer.effect(
@@ -179,15 +182,27 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					&& (yield* kept(execution.sourceSha, new Set([...paths].filter(isWorkflowPath))))
 					&& (yield* packagesCarryReleasedVersion(execution, stream, sha));
 			});
+			// A changelog correction or a distribution puts the tag on another commit than the one that was prepared.
+			const releaseTagged = (execution: Execution, sha: string) =>
+				executions.all.pipe(
+					Effect.map(all =>
+						all.some(release =>
+							release.operation === releaseOperation && release.state === 'succeeded'
+							&& release.stream === execution.stream && release.version === execution.version
+							&& sameReleaseEvent(release, execution) && releaseTagTarget(release) === sha
+						)
+					),
+				);
 			const contains = Effect.fnUntraced(function*(execution: Execution, sha: string, token: string) {
 				if (execution.trigger.kind === 'backfill') return sha === execution.configurationSha;
 				if (sha === execution.sourceSha) return true;
+				if (runsOnTag(execution.workflow)) return yield* releaseTagged(execution, sha);
 				const saved = execution.changelogCorrection;
 				if (
 					execution.currentWorkflow && saved?.pullRequestBranch && saved.head === execution.sourceSha
 					&& (yield* versionKept({ ...execution, sourceSha: saved.base }, sha))
 				) return true;
-				if (execution.trigger.kind !== 'observed' && !execution.currentWorkflow) {
+				if (!execution.currentWorkflow) {
 					const all = yield* executions.all;
 					const sameRelease = (other: Execution) =>
 						other.stream === execution.stream && other.version === execution.version
@@ -197,20 +212,21 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						: all.find(other =>
 							other.operation === releaseOperation && other.dependencies.includes(execution.id) && sameRelease(other)
 						);
-					const pending = [...execution.dependencies];
+					const pending = execution.dependencies.map(id => ({ dependent: execution, id }));
 					const visited = new Set<string>();
 					let dependenciesSucceeded = true;
 					while (!releaseExecution && pending.length) {
-						const id = pending.pop();
-						if (id === undefined || visited.has(id)) continue;
+						const edge = pending.pop();
+						if (!edge || visited.has(edge.id)) continue;
+						const { dependent, id } = edge;
 						visited.add(id);
 						const dependency = all.find(other => other.id === id);
-						if (dependency?.state !== 'succeeded' || !sameRelease(dependency)) {
+						if (!dependency || !dependencyReady(dependent, dependency) || !sameRelease(dependency)) {
 							dependenciesSucceeded = false;
 							continue;
 						}
 						if (dependency.operation === releaseOperation) releaseExecution = dependency;
-						else pending.push(...dependency.dependencies);
+						else pending.push(...dependency.dependencies.map(id => ({ dependent: dependency, id })));
 					}
 					if (!releaseExecution && dependenciesSucceeded) {
 						releaseExecution = all.find(other =>
@@ -232,34 +248,32 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				const comparison = yield* compareCommits(gateway, execution.repository, execution.sourceSha, sha, token);
 				return comparison.status === 'ahead';
 			});
-			const head = Effect.fnUntraced(function*(execution: Execution, token: string, observedRef?: string) {
+			const head = Effect.fnUntraced(function*(execution: Execution, token: string) {
 				const configured = execution.workflow?.ref;
 				if (configured === undefined) return undefined;
 				const prefix = re2(/^refs\/(heads|tags)\//).exec(configured)?.[1];
-				const namespace = gitRefNamespaces.find(candidate => candidate === prefix) ?? execution.refNamespace;
-				const pattern = configured.replace(re2(/^refs\/(heads|tags)\//), '');
-				const patterned = re2(/[*?[]/).test(pattern);
-				const ref = patterned ? observedRef : pattern;
-				if (!ref) return undefined;
-				if (patterned || namespace !== undefined) {
-					for (const candidate of namespace === undefined ? gitRefNamespaces : [namespace]) {
-						const found = yield* readGitRef(gateway, execution.repository, candidate, ref, token);
-						if (found === undefined) continue;
-						const target = yield* gateway.peelTag(execution.repository, found.object, token);
-						return { ref, sha: target.sha, tag: candidate === 'tags' } satisfies RefHead;
-					}
-					return yield* new WorkflowRefMissing(ref);
+				const namespace = gitRefNamespaces.find(candidate => candidate === prefix);
+				const ref = configured.replace(re2(/^refs\/(heads|tags)\//), '');
+				if (namespace !== undefined) {
+					const found = yield* readGitRef(gateway, execution.repository, namespace, ref, token);
+					if (found === undefined) return yield* new WorkflowRefMissing(ref);
+					const target = yield* gateway.peelTag(execution.repository, found.object, token);
+					return { ref, sha: target.sha, tag: namespace === 'tags' } satisfies RefHead;
 				}
 				const commit = yield* readCommitAtRef(gateway, execution.repository, ref, token);
 				if (commit === undefined) return yield* new WorkflowRefMissing(ref);
 				return { ref, sha: commit.sha, tag: false } satisfies RefHead;
 			});
+			const releaseTagCommit = (execution: Execution) =>
+				completedReleaseOf(execution, executions.get).pipe(
+					Effect.map(release => release ? releaseTagTarget(release) : execution.runHeadSha ?? execution.sourceSha),
+				);
 			const recoveryTagProblem = Effect.fnUntraced(function*(execution: Execution, token: string) {
 				if (!execution.recoveryTag) return undefined;
 				const ref = yield* readGitRef(gateway, execution.repository, 'tags', execution.recoveryTag, token);
 				if (!ref) return `Release tag ${execution.recoveryTag} no longer exists`;
 				const target = yield* gateway.peelTag(execution.repository, ref.object, token);
-				if (target.type !== 'commit' || target.sha !== execution.sourceSha) {
+				if (target.type !== 'commit' || target.sha !== (yield* releaseTagCommit(execution))) {
 					return `Release tag ${execution.recoveryTag} no longer points at the original commit`;
 				}
 				return undefined;
@@ -508,12 +522,13 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 				}),
 				reconcileChangelog,
 				recoveryTagProblem,
+				releaseTagCommit,
 				contains,
 				head,
 				moved: Effect.fnUntraced(function*(execution, token, options) {
 					const tagProblem = yield* recoveryTagProblem(execution, token);
 					if (tagProblem) return tagProblem;
-					const current = yield* head(execution, token, options?.observedRef);
+					const current = yield* head(execution, token);
 					if (!current) return undefined;
 					if (execution.trigger.kind === 'backfill') {
 						if (current.sha !== execution.configurationSha) {
@@ -530,7 +545,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 						return undefined;
 					}
 					if (current.tag) {
-						if (current.sha === execution.sourceSha) return undefined;
+						if (yield* contains(execution, current.sha, token)) return undefined;
 						return `Tag ${current.ref} moved to ${current.sha.slice(0, 12)}; this release builds ${
 							execution.sourceSha.slice(0, 12)
 						}`;
@@ -542,8 +557,7 @@ export class ReleaseCommits extends Context.Service<ReleaseCommits, {
 					) {
 						return undefined;
 					}
-					if (execution.trigger.kind !== 'observed') return moved(execution, current);
-					return `${current.ref} at ${current.sha.slice(0, 12)} no longer contains ${execution.sourceSha.slice(0, 12)}`;
+					return moved(execution, current);
 				}),
 			});
 		}),

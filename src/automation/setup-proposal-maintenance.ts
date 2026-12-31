@@ -20,9 +20,8 @@ import { canonicalConfiguration, outdatedConfiguration } from '@/domain/configur
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ResolvedConfiguration } from '@/domain/configuration/presets.ts';
 import { resolveConfiguration } from '@/domain/configuration/presets.ts';
-import { observeMode } from '@/domain/configuration/schema.ts';
 import type { Edit, Inventory, Snapshot } from '@/domain/inventory.ts';
-import { packageId, selectorKey } from '@/domain/package-identity.ts';
+import { packageId } from '@/domain/package-identity.ts';
 import { packageMarkdown } from '@/domain/package-label.ts';
 import { exclusionLabel, publishable } from '@/domain/package-publication.ts';
 import { formatJson, json } from '@/domain/parsing/json.ts';
@@ -160,7 +159,6 @@ export function rebuildingStatus(body: string): string {
 export function savedSetup(saved: SetupDocument | undefined): { saved?: SetupChoices } {
 	return saved?.choices === undefined ? {} : { saved: saved.choices };
 }
-const observationsKept = { observationsKept: true } as const;
 function reviewedGeneration(previous: SetupDocument, offer: BootstrapOffer): string | null | undefined {
 	const { stream, operation, manager, alias } = offer;
 	const prior = previous.approvedBootstrap?.find(scope =>
@@ -252,43 +250,6 @@ export function proposedSetupDocumentFields(
 		options: setupOptions(plan),
 		inferred: plan.releasePlanMarkdownLines !== undefined,
 		edits: [...generated.values()],
-		...observationsKept,
-	};
-}
-function storedObservation(
-	choices: SetupChoices | undefined,
-	raw: unknown,
-	inventory: Inventory,
-): SetupChoices | undefined {
-	if (choices === undefined) return undefined;
-	const streams = object(object(raw).streams);
-	const boxed = new Set(inventory.packages.filter(publishable).map(packageId));
-	return {
-		...choices,
-		streams: choices.streams.map(stream => {
-			const workflows = object(object(streams[stream.name]).workflows);
-			return stream.observe
-				? {
-					...stream,
-					observe: stream.observe.map(entry => {
-						const binding = object(workflows[entry.name]);
-						if (binding.mode !== observeMode) return entry;
-						const needs = Array.isArray(binding.needs) ? binding.needs.map(String) : [];
-						const stored = Array.isArray(binding.publications)
-							? binding.publications.map(id => selectorKey(String(id), inventory.packages))
-							: [];
-						return {
-							...entry,
-							publications: [
-								...stored.filter(id => entry.publications.includes(id) || !boxed.has(id)),
-								...entry.publications.filter(id => !stored.includes(id)),
-							],
-							...(!entry.needs?.length && needs.length ? { needs } : {}),
-						};
-					}),
-				}
-				: stream;
-		}),
 	};
 }
 export function followsProposal(saved: SetupDocument | undefined, body: string): boolean {
@@ -349,10 +310,9 @@ export function reconcileSetupProposalAfterDiscovery(
 				?? ((snapshot.files[configurationPath] ?? '') === original && !followsProposal(saved, pull.body)
 					? saved.choices
 					: undefined);
-			const repaired = saved.observationsKept === true ? choices : storedObservation(choices, raw, inventory);
 			const access = yield* workflowAccess(gateway, name, id);
 			const { plan, migratedEdits } = setupPlanWithBeginOperationMigratedFromPromoteToRelease(
-				yield* previewSetup(snapshot, inventory, repaired, {
+				yield* previewSetup(snapshot, inventory, choices, {
 					resolveAction: gateway.resolveAction,
 					publishing,
 					...savedSetup(saved),
@@ -388,7 +348,6 @@ export function reconcileSetupProposalAfterDiscovery(
 				credentialBindings: plan.credentialBindings,
 				options: setupOptions(plan),
 				inferred: plan.releasePlanMarkdownLines !== undefined,
-				...observationsKept,
 			};
 			const journal = new SetupDocumentStore(db);
 			const fields = proposedSetupDocumentFields(plan, snapshot, previous);
@@ -598,7 +557,6 @@ function migrateSetup(
 				...(missing ? { migration: 'proposed' } : {}),
 				...(format === undefined ? {} : { formatMigration: format }),
 				maintenanceFingerprint: undefined,
-				...observationsKept,
 			}),
 		);
 		yield* store.audit(beepboopActor, 'repository.setup.migrated', `${name} ${snapshot.sha} ${result.url}`);

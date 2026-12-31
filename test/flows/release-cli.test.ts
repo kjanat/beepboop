@@ -3048,7 +3048,7 @@ async function publishedBeforeFailedRun(readable: boolean) {
 	return [releaseExecution?.state, releaseExecution?.reason];
 }
 
-test('a release published before its failed run is observed settles when the run ends', async () => {
+test('a release published before Beepboop sees its failed run settles when the run ends', async () => {
 	expect(await publishedBeforeFailedRun(true)).toEqual(['succeeded', runFailedNote]);
 });
 

@@ -68,7 +68,6 @@ export const apiError = Schema.Union([
 		code: Schema.Literal('upstream'),
 		service: Schema.Literals(services),
 		retryable: Schema.Literal(true),
-		reason: Schema.optional(Schema.Literal('release-workflow-running')),
 	}),
 	mutableStruct({ code: Schema.Literal('internal'), incident: Schema.String }),
 ]);

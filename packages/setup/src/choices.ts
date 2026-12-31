@@ -22,8 +22,11 @@ export function workflowPublishesGitHubRelease(
 	previousPublications: readonly string[] | undefined,
 ): boolean {
 	if (stream.actionRelease) return !!workflow;
-	if (!workflow || workflow.binaries || stream.observe?.length || stream.versionSource) return false;
 	const release = `github-release:${snapshot.repository.name}`;
+	const elsewhere = stream.operations?.some(entry =>
+		[release, `pkg:github/${snapshot.repository.name}`].some(id => entry.publications.includes(id))
+	);
+	if (!workflow || workflow.binaries || elsewhere || stream.versionSource) return false;
 	const source = snapshot.files[workflowPath(workflow.file)];
 	return !!previousPublications?.includes(release)
 		|| !!workflow.tagPrefix && source === undefined || workflowActions(source).has('publish-release');
@@ -64,7 +67,6 @@ export function fillSetupChoiceDefaultsFromRepository(
 				?? stream.versionSource?.prefix ?? goTags?.prefix ?? defaultTagPrefix(stream.name, streamCount);
 			const elsewhere = new Set([
 				...(stream.operations?.filter(entry => !entry.backfill).flatMap(entry => entry.publications) ?? []),
-				...(stream.observe?.flatMap(entry => entry.publications) ?? []),
 			]);
 			const complete = (
 				operation: ReservedOperation,
@@ -94,7 +96,6 @@ export function fillSetupChoiceDefaultsFromRepository(
 						? { tagPrefix: workflow.tagPrefix ?? actionPrefix }
 						: {}),
 					...(operation === releaseOperation && tagged && !workflow.tagPrefix && !workflow.binaries
-							&& !stream.observe?.length
 							&& !stream.actionRelease
 						? {
 							tagPrefix: stream.versionSource?.prefix ?? goTags?.prefix ?? defaultTagPrefix(stream.name, streamCount),

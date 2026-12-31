@@ -455,11 +455,4 @@ To sign only `cli/v3`, write that alias out:
 ### Aliases that a workflow asks for
 
 An operation with a `file` moves its aliases when that workflow calls
-`actions/publish-refs`. An observed workflow can ask for them from one of its
-jobs. Set `mode` to `observe`, `needs` to `["release"]` and `refs.promotionJob`
-to the display name of the job that must succeed first. In a later job with
-`contents: read` and `id-token: write`, register a tag push with
-`actions/begin` and send `{"kind":"aliases"}` to
-`POST /api/workflow/promote-refs` with a GitHub OIDC bearer token whose
-audience is the service origin. An owner can also resume the full promotion by
-dispatching the approved workflow on the release tag.
+`actions/publish-refs`.

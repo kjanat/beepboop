@@ -1,7 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { readableConfiguration } from '@/domain/configuration/names.ts';
 import { configurationPath } from '@/domain/configuration/path.ts';
-import { bindingModes } from '@/domain/configuration/schema.ts';
 import type { Snapshot } from '@/domain/inventory.ts';
 import { fromJson, toDomainError } from '@/domain/problems/classify.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
@@ -18,7 +17,6 @@ const textList = mutableArray(Schema.String);
 const workflowBindingAsWritten = looseStruct({
 	file: Schema.optional(Schema.String),
 	ref: Schema.optional(Schema.String),
-	mode: Schema.optional(Schema.Literals(bindingModes)),
 	backfill: Schema.optional(Schema.Boolean),
 	needs: Schema.optional(textList),
 	publications: Schema.optional(textList),

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import { appSlug } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { npmManifest, passChecks, plugin, widget, widgetConfiguration } from '@root/test/support/repositories.ts';
@@ -761,14 +762,17 @@ for (const locked of [false, true]) {
 	});
 }
 
-test('an observed stream rejects a package its workflows do not publish', async () => {
+test('an additional workflow waits for one job of the workflow on the release tag', async () => {
 	const repository = world.github.create('octo/pair', {
 		'packages/a/package.json': JSON.stringify({ name: 'a', version: '1.0.0' }),
 		'packages/b/package.json': JSON.stringify({ name: 'b', version: '1.0.0' }),
 		'.github/workflows/release.yml': `\
 name: Release
 on:
-  push: { tags: ['v*'] }
+  workflow_dispatch:
+    inputs:
+      beepboop_execution_id: { required: true, type: string }
+      beepboop_title: { type: string }
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -780,32 +784,35 @@ jobs:
 				main: {
 					packages: ['pkg:npm/a'],
 					workflows: {
-						'observe-release': {
+						'publish-a': {
 							file: 'release.yml',
-							mode: 'observe',
 							ref: 'refs/tags/v*',
+							needs: ['release'],
 							publications: ['pkg:npm/a'],
+							setup: {},
 						},
 					},
+					release: { workflow: { file: 'release-main.yml', publications: [] } },
 				},
 			},
 		}),
 	});
 	passChecks(repository, world.github.head(repository));
+	const added = (form: HTMLFormElement) => {
+		const operation = [...form.querySelectorAll('[data-extra-operation]')].at(-1);
+		if (!(operation instanceof window.HTMLElement)) throw new Error('Missing additional workflow');
+		return operation;
+	};
 	const form = await open('octo/pair');
 	await act(form, 'preview');
-	expect(form.querySelector('.setup-result')?.textContent).toContain('"mode": "observe"');
-	control(form, 'a (packages/a/package.json)', window.HTMLInputElement).checked = false;
+	expect(form.querySelector('.setup-result')?.textContent).toContain('"needs": ["release"]');
 	control(form, 'b (packages/b/package.json)', window.HTMLInputElement).checked = true;
-	await expect(act(form, 'preview')).rejects.toThrow('not published by the observed workflows');
-
 	button(form, 'Add workflow').click();
-	const operation = dom.find(form, '[data-extra-operation]', window.HTMLElement);
-	if (!operation) throw new Error('Missing additional workflow');
+	const operation = added(form);
 	change(control(operation, 'Operation name', window.HTMLInputElement), 'publish-b');
 	change(control(operation, 'Workflow filename', window.HTMLInputElement), 'publish-b.yml');
 	button(operation, 'Add prerequisite operation').click();
-	change(control(operation, 'Prerequisite operation', window.HTMLInputElement), 'observe-release');
+	change(control(operation, 'Prerequisite operation', window.HTMLInputElement), 'publish-a');
 	toggle(control(operation, 'release', window.HTMLInputElement), true);
 	toggle(control(operation, 'b on npm', window.HTMLInputElement), true);
 	control(operation, 'Shell commands to run', window.HTMLTextAreaElement).value = 'npm --prefix packages/b publish';
@@ -814,20 +821,19 @@ jobs:
 	const config = JSON.parse(proposedFile(form, '.github/beepboop.json') ?? '{}');
 	expect(config.streams.main.workflows['publish-b']).toMatchObject({
 		publications: ['pkg:npm/b'],
-		needs: ['observe-release'],
-		needsJobs: { 'observe-release': ['release'] },
+		needs: ['publish-a'],
+		needsJobs: { 'publish-a': ['release'] },
 	});
 	await act(form, 'apply');
 	world.github.merge(repository, 1);
 	const reopened = await open(repository.name);
-	const stored = dom.find(reopened, '[data-extra-operation]', window.HTMLElement);
-	if (!stored) throw new Error('Missing configured workflow');
-	expect(control(stored, 'Prerequisite operation', window.HTMLInputElement).value).toBe('observe-release');
+	const stored = added(reopened);
+	expect(control(stored, 'Prerequisite operation', window.HTMLInputElement).value).toBe('publish-a');
 	expect(control(stored, 'release', window.HTMLInputElement).checked).toBe(true);
 	expect(control(stored, 'b on npm', window.HTMLInputElement).checked).toBe(true);
 });
 
-test('an observed workflow keeps its needs, its publications without a box and the optional packages', async () => {
+test('a workflow on the release tag keeps its needs, its publications without a box and the optional packages', async () => {
 	const repository = world.github.create('octo/tool', {
 		'Cargo.toml': `\
 [workspace]
@@ -873,12 +879,15 @@ cargo publish --package 'tool' --locked
 cargo publish --package 'extra' --locked`,
 				publicationSteps: {},
 			},
-			observe: [{
-				name: 'observe-release',
+			operations: [{
+				name: configuredOperationNamed('github-release'),
 				file: 'github-release.yml',
+				existingTriggers: 'replace-with-dispatch',
+				commands: '',
+				publicationSteps: {},
 				ref: 'refs/tags/v*',
-				publications: ['pkg:github/octo/tool'],
 				needs: ['release'],
+				publications: ['pkg:github/octo/tool'],
 			}],
 		}],
 	});
@@ -898,7 +907,7 @@ cargo publish --package 'extra' --locked`,
 	expect(form.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
 });
 
-test('a package ticked for an observed stream with its own publishing workflow is required', async () => {
+test('a package ticked for a stream with a workflow on the release tag is required', async () => {
 	const repository = world.github.create('octo/tool', {
 		'Cargo.toml': `\
 [workspace]
@@ -942,10 +951,14 @@ jobs:
 				commands: "cargo publish --package 'tool' --locked",
 				publicationSteps: {},
 			},
-			observe: [{
-				name: 'observe-release',
+			operations: [{
+				name: configuredOperationNamed('github-release'),
 				file: 'github-release.yml',
+				existingTriggers: 'replace-with-dispatch',
+				commands: '',
+				publicationSteps: {},
 				ref: 'refs/tags/v*',
+				needs: ['release'],
 				publications: ['pkg:github/octo/tool'],
 			}],
 		}],
@@ -956,79 +969,8 @@ jobs:
 	control(form, 'extra (extra/Cargo.toml)', window.HTMLInputElement).checked = true;
 	await act(form, 'preview');
 	expect(form.querySelector('.setup-result')?.textContent).toContain(
-		'"mustPublish": ["pkg:cargo/tool", "pkg:cargo/extra"]',
+		'"mustPublish": ["pkg:cargo/extra", "pkg:cargo/tool"]',
 	);
-});
-
-test('an observed stream with only a preparation workflow gets no publishing workflow', async () => {
-	const repository = world.github.create('octo/tool', {
-		'Cargo.toml': `\
-[package]
-name = "tool"
-version = "1.0.0"
-edition = "2024"
-`,
-		'Cargo.lock': '# Lockfile\n',
-		'src/main.rs': 'fn main() {}\n',
-		'.github/workflows/github-release.yml': `\
-name: Release
-on: { push: { tags: ['v*'] } }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
-      - run: cargo publish
-`,
-	});
-	const api = bearer(world, await world.cliSession());
-	await applyChoices(api, repository.name, {
-		streams: [{
-			name: defaultStreamName,
-			packages: ['pkg:cargo/tool'],
-			mustPublish: ['pkg:cargo/tool'],
-			versionScope: 'one-for-stream',
-			prepare: {
-				file: 'prepare.yml',
-				job: 'prepare',
-				existingTriggers: 'keep-and-report',
-				commands: 'cargo update --workspace',
-				publicationSteps: {},
-			},
-			observe: [{
-				name: 'observe-release',
-				file: 'github-release.yml',
-				ref: 'refs/tags/v*',
-				publications: ['pkg:cargo/tool'],
-			}],
-		}],
-	});
-	world.github.merge(repository, 1);
-	passChecks(repository, world.github.head(repository));
-	const form = await open('octo/tool');
-	expect(role(form, 'prepare').hidden).toBe(false);
-	expect(role(form, 'release').hidden).toBe(true);
-	await act(form, 'preview');
-	expect(form.querySelector('.setup-result')?.textContent).toContain('No file changes needed.');
-});
-
-test('an observed branch publisher without publication checks keeps its proposed packages', async () => {
-	const repository = world.github.create('octo/branchy', {
-		'package.json': JSON.stringify({ name: 'branchy', version: '1.0.0' }),
-		'.github/workflows/release.yml': `\
-name: Release
-on:
-  push: { branches: [release] }
-jobs:
-  release:
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
-	});
-	passChecks(repository, world.github.head(repository));
-	const form = await open('octo/branchy');
-	await act(form, 'preview');
-	expect(form.querySelector('.setup-result')?.textContent).toContain('"mode": "observe"');
 });
 
 test('a tag publisher gets a Beepboop release workflow that only pushes the tag', async () => {
@@ -1055,44 +997,6 @@ jobs:
 	expect(result).toContain('kjanat/beepboop/actions/publish-refs@v1');
 	expect(result).not.toContain('kjanat/beepboop/actions/publish@v1');
 	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
-	const commands = control(
-		role(form, 'release'),
-		'Shell commands that publish the selected packages',
-		window.HTMLTextAreaElement,
-	);
-	expect(commands.value).toBe('');
-	toggle(
-		control(
-			form,
-			'Use existing workflow triggers',
-			window.HTMLInputElement,
-		),
-		false,
-	);
-	expect(commands.value).toBe('beepboop publish');
-	await act(form, 'preview');
-	expect(form.querySelector('.setup-result')?.textContent).toContain('kjanat/beepboop/actions/publish@v1');
-});
-
-test('an inferred stream keeps its workflow until observation is cleared', async () => {
-	plugin(world.github);
-	const form = await open('octo/plugin');
-	const keep = control(
-		form,
-		'Use existing workflow triggers',
-		window.HTMLInputElement,
-	);
-	expect(keep.checked).toBe(true);
-	expect(role(form, 'release').hidden).toBe(false);
-	expect(role(form, 'prepare').hidden).toBe(true);
-	expect(role(form, 'release').hasAttribute('disabled')).toBe(false);
-	await act(form, 'preview');
-	expect(form.querySelector('button[value="apply"]')?.hasAttribute('disabled')).toBe(false);
-	expect(form.querySelector('.setup-result')?.textContent).toContain('"mode": "observe"');
-	toggle(keep, false);
-	expect(role(form, 'release').hidden).toBe(false);
-	expect(role(form, 'release').hasAttribute('disabled')).toBe(false);
-	await expect(act(form, 'preview')).rejects.toThrow('Select at least one package to release.');
 });
 
 function toolRepository() {

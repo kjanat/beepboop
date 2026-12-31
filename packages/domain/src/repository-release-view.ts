@@ -6,7 +6,7 @@ import { looseStruct, mutableArray, mutableRecord, mutableStruct } from '@/kerne
 
 export const preparationRouteKinds = ['workflow', 'manifests', 'files'] as const;
 export const streamRelease = Schema.Union([
-	mutableStruct({ kind: Schema.Literals(['observes', 'unpublishable', 'releases']), summary: Schema.String }),
+	mutableStruct({ kind: Schema.Literals(['unpublishable', 'releases']), summary: Schema.String }),
 	mutableStruct({
 		kind: Schema.Literal('prepares'),
 		summary: Schema.String,

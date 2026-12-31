@@ -5,7 +5,7 @@ import { ownerId } from '@root/test/support/github.ts';
 import { bearer } from '@root/test/support/http.ts';
 import { only, releaseExecutions } from '@root/test/support/releases.ts';
 import { npmManifest, widget } from '@root/test/support/repositories.ts';
-import { beginTagRun, tagObserver } from '@root/test/support/tag-run.ts';
+import { tagRun } from '@root/test/support/tag-run.ts';
 import type { World } from '@root/test/support/world.ts';
 import { adminSubject, eachWorld } from '@root/test/support/world.ts';
 import { Effect } from 'effect';
@@ -169,127 +169,35 @@ test('explicit cancellation stops the workflow and clears attention while keepin
 	expect([run.status, run.attempt]).toEqual(['queued', 2]);
 });
 
-test('cancelling the release stops its queued workflows and refuses a late tag run for the same version', async () => {
-	const operation = 'publish-npm';
-	const run = await beginTagRun(world, {
-		[operation]: tagObserver,
-		mirror: { file: 'publish.yml', mode: 'dispatch', ref: 'main', needs: ['release'], publications: [] },
+test('cancelling the release stops its queued workflows and refuses a late run of the same version until Retry', async () => {
+	const { begin, coordinator, execution, executions, ready, release } = await tagRun(world, {
+		mirror: { file: 'publish.yml', ref: 'main', needs: ['npm'], publications: [] },
 	});
-	const coordinator = world.coordinator(run.repository);
 	const api = bearer(world, await world.cliSession());
-	const stream = defaultStreamName, sourceSha = run.ready.sha, version = '1.2.0';
-	const enqueueRelease = async (version: string) =>
-		coordinator.enqueue(
-			await world.run(createExecution(run.ready, {
-				stream,
-				version,
-				sourceSha,
-				operation: 'release',
-				trigger: { kind: 'release', version, sourceSha },
-			})),
-		);
-	const parent = await enqueueRelease(version);
-	await enqueueRelease('1.3.0');
-	const before = await run.executions();
-	const queued = defined(before.find(entry => entry.dependencies.includes(parent.id)));
-	expect(queued.state).toBe('ready');
-	const stopped = await api('/api/executions/cancel', { id: parent.id, scope: 'release' });
-	expect(stopped.status).toBe(200);
-	for (const { id } of [parent, queued]) {
+	const mirror = defined((await executions()).find(entry => entry.operation === 'mirror'));
+	const other = await coordinator.enqueue(
+		await world.run(createExecution(ready, {
+			stream: defaultStreamName,
+			version: '1.3.0',
+			sourceSha: ready.sha,
+			operation: 'release',
+			trigger: { kind: 'release', version: '1.3.0', sourceSha: ready.sha },
+		})),
+	);
+	expect((await api('/api/executions/cancel', { id: release.id, scope: 'release' })).status).toBe(200);
+	for (const { id } of [execution, mirror]) {
 		expect(await coordinator.execution(id)).toMatchObject({
 			state: 'cancelled',
 			releaseCancelledBy: { kind: 'admin', subject: adminSubject },
 		});
 	}
-	const after = await run.executions();
-	expect(after.filter(entry => entry.version !== version)).toEqual(before.filter(entry => entry.version !== version));
-	const late = await run.begin(operation, version);
-	expect(late.status).toBe(422);
-	expect(late.body).toMatchObject({ error: 'This release was cancelled. Retry it to resume.' });
-	expect(await run.executions()).toEqual(after);
-	await coordinator.observeRun(run.repository.id, run.identity.runId);
-	await world.wait(1000);
-	expect((await run.executions()).filter(entry => entry.trigger.kind === 'observed')).toEqual([]);
+	expect((await coordinator.execution(other.id))?.state).toBe(other.state);
+	expect((await begin()).status).toBe(422);
 
-	const retry = await api('/api/executions/recover', { id: parent.id, recovery: 'retry' });
-	expect(retry.status).toBe(200);
-	expect(defined(await coordinator.execution(parent.id)).releaseCancelledBy).toBeUndefined();
-	expect(defined(await coordinator.execution(queued.id)).releaseCancelledBy).toBeUndefined();
-	expect((await run.begin(operation, version)).status).toBe(200);
-});
-
-test('a stopped version blocks branch observations and registrations that take it from a manifest', async () => {
-	const run = await beginTagRun(world, { publish: { ...tagObserver, ref: 'main' } });
-	const coordinator = world.coordinator(run.repository);
-	const parent = await coordinator.enqueue(
-		await world.run(createExecution(run.ready, {
-			stream: defaultStreamName,
-			sourceSha: run.ready.sha,
-			version: '1.2.0',
-			operation: 'release',
-			trigger: { kind: 'release', version: '1.2.0', sourceSha: run.ready.sha },
-		})),
-	);
-	const actor = { kind: 'admin' as const, subject: String(ownerId) };
-	await coordinator.cancel(parent.id, actor, 'release');
-	const github = defined(run.repository.runs.find(entry => entry.id === run.identity.runId));
-	github.headBranch = 'main';
-	const branch = bearer(world, await world.runToken({ ...run.identity, ref: 'refs/heads/main', attempt: 1 }));
-	const begin = () => branch('/api/workflow/begin', { stream: 'main', operation: 'publish' });
-	expect((await begin()).body).toMatchObject({ error: 'This release was cancelled. Retry it to resume.' });
-	await coordinator.observeRun(run.repository.id, github.id);
-	await world.wait(1000);
-	expect((await run.executions()).filter(entry => entry.trigger.kind === 'observed')).toEqual([]);
-	await coordinator.recover(parent.id, 'retry', actor);
-	expect((await begin()).status).toBe(200);
-});
-
-test('Cancel release stops an already observed manifest publication and its queued continuation', async () => {
-	const run = await beginTagRun(world, {
-		publish: { ...tagObserver, ref: 'main' },
-		mirror: { file: 'publish.yml', mode: 'dispatch', ref: 'main', publications: [], needs: ['publish'] },
-	});
-	const coordinator = world.coordinator(run.repository);
-	const stream = defaultStreamName, sourceSha = run.ready.sha, version = '1.2.0';
-	const parent = await coordinator.enqueue(
-		await world.run(createExecution(run.ready, {
-			stream,
-			sourceSha,
-			version,
-			operation: 'release',
-			trigger: { kind: 'release', version, sourceSha },
-		})),
-	);
-	const github = defined(run.repository.runs.find(entry => entry.id === run.identity.runId));
-	github.headBranch = 'main';
-	const trigger = { kind: 'observed' as const, runId: github.id };
-	const publish = await world.run(
-		createExecution(run.ready, { stream, sourceSha, trigger, operation: 'publish', observed: true }),
-	);
-	await coordinator.enqueue({
-		...inState(publish, 'running'),
-		refNamespace: 'heads',
-		runId: github.id,
-		runAttempt: 1,
-		publications: [{ ...publishedReceipt, version, outcome: 'pending' }],
-	});
-	const mirror = await coordinator.enqueue(
-		await world.run(createExecution(run.ready, {
-			stream,
-			sourceSha,
-			trigger,
-			operation: 'mirror',
-		})),
-	);
-	const actor = { kind: 'admin' as const, subject: String(ownerId) };
-	await coordinator.cancel(parent.id, actor, 'release');
-	expect(github.conclusion).toBe('cancelled');
-	for (const entry of [publish, mirror]) {
-		expect(await coordinator.execution(entry.id)).toMatchObject({ state: 'cancelled', releaseCancelledBy: actor });
+	expect((await api('/api/executions/recover', { id: release.id, recovery: 'retry' })).status).toBe(200);
+	for (const { id } of [release, mirror]) {
+		expect(defined(await coordinator.execution(id)).releaseCancelledBy).toBeUndefined();
 	}
-	await coordinator.recover(parent.id, 'retry', actor);
-	expect((await coordinator.execution(publish.id))?.releaseCancelledBy).toBeUndefined();
-	expect((await coordinator.execution(mirror.id))?.state).toBe('cancelled');
 });
 
 test('later pushes cannot recreate a stopped release, but another version can still start', async () => {
@@ -440,25 +348,18 @@ for (const status of [202, 409]) {
 }
 
 for (const published of [true, false]) {
-	test(`Retry resumes a successful observed workflow without rerunning it (verified during stop: ${published})`, async () => {
-		const { repository, ready, identity } = await beginTagRun(world, { publish: tagObserver });
-		const coordinator = world.coordinator(repository);
-		const stream = defaultStreamName, sourceSha = ready.sha, version = '1.2.0';
-		const github = defined(repository.runs.find(entry => entry.id === identity.runId));
+	test(`Retry resumes a successful workflow without rerunning it (verified during stop: ${published})`, async () => {
+		const { coordinator, execution: publish, repository, run: github, store } = await tagRun(world);
+		const stream = defaultStreamName, version = '1.2.0';
 		github.status = 'completed';
 		github.conclusion = 'success';
-		const trigger = { kind: 'observed' as const, runId: github.id };
-		const publish = await world.run(
-			createExecution(ready, { stream, sourceSha, version, trigger, operation: 'publish', observed: true }),
-		);
-		await coordinator.enqueue({
-			...inState(publish, 'verifying'),
-			refNamespace: 'tags',
+		await store(inState({
+			...publish,
 			runId: github.id,
 			runAttempt: 1,
 			github: { kind: 'succeeded', completed: true, status: 'completed', conclusion: 'success' },
 			publications: [{ ...publishedReceipt, version, outcome: 'pending' }],
-		});
+		}, 'verifying'));
 		const actor = { kind: 'admin' as const, subject: String(ownerId) };
 		await coordinator.cancel(publish.id, actor, 'release');
 		if (published) world.npm.publish('widget', version);
@@ -476,42 +377,25 @@ for (const published of [true, false]) {
 	});
 }
 
-for (const attached of [false, true]) {
-	test(`Retry refreshes a branch run that succeeded just before cancellation (attached: ${attached})`, async () => {
-		const { repository, ready, identity } = await beginTagRun(world, { publish: { ...tagObserver, ref: 'main' } });
-		const coordinator = world.coordinator(repository);
-		const stream = defaultStreamName, sourceSha = ready.sha, version = '1.2.0';
-		const run = defined(repository.runs.find(entry => entry.id === identity.runId));
-		run.headBranch = 'main';
-		repository.refs.set('heads/main', sourceSha);
-		const trigger = { kind: 'observed' as const, runId: run.id };
-		const publish = await world.run(createExecution(ready, {
-			stream,
-			sourceSha,
-			version,
-			trigger,
-			operation: 'publish',
-			observed: true,
-		}));
-		await coordinator.enqueue({
-			...inState(publish, attached ? 'running' : 'pending'),
-			refNamespace: 'heads',
-			...(attached ? { runId: run.id, runAttempt: 1 } : {}),
-			artifacts: [{ id: 5, runId: run.id, name: 'dist', digest: 'd', expiresAt: '2020-01-01T00:00:00Z' }],
-			github: { kind: 'running', completed: false, status: 'in_progress', conclusion: null },
-			publications: [{ ...publishedReceipt, version, outcome: 'pending' }],
-		});
-		run.status = 'completed';
-		run.conclusion = 'success';
-		const actor = { kind: 'admin' as const, subject: String(ownerId) };
-		await coordinator.cancel(publish.id, actor, 'release');
-		const resumed = await coordinator.recover(publish.id, 'retry', actor);
-		expect(resumed).toMatchObject({ state: 'verifying', github: { kind: 'succeeded' }, runId: run.id });
-		expect(await coordinator.releaseStopped(repository.id, stream, version)).toBe(false);
-		world.npm.publish('widget', version);
-		await world.wait(61_000);
-		expect((await coordinator.execution(publish.id))?.state).toBe('succeeded');
-		expect(run.attempt).toBe(1);
-		expect(world.github.dispatches).toHaveLength(0);
-	});
-}
+test('Retry refreshes a run that succeeded just before cancellation', async () => {
+	const { coordinator, execution: publish, repository, run, store } = await tagRun(world);
+	const version = '1.2.0', dispatches = world.github.dispatches.length;
+	await store(inState({
+		...publish,
+		runId: run.id,
+		runAttempt: 1,
+		publications: [{ ...publishedReceipt, version, outcome: 'pending' }],
+	}, 'running'));
+	run.status = 'completed';
+	run.conclusion = 'success';
+	const actor = { kind: 'admin' as const, subject: String(ownerId) };
+	await coordinator.cancel(publish.id, actor, 'release');
+	const resumed = await coordinator.recover(publish.id, 'retry', actor);
+	expect(resumed).toMatchObject({ state: 'verifying', github: { kind: 'succeeded' }, runId: run.id });
+	expect(await coordinator.releaseStopped(repository.id, defaultStreamName, version)).toBe(false);
+	world.npm.publish('widget', version);
+	await world.wait(61_000);
+	expect((await coordinator.execution(publish.id))?.state).toBe('succeeded');
+	expect(run.attempt).toBe(1);
+	expect(world.github.dispatches).toHaveLength(dispatches);
+});

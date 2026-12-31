@@ -133,9 +133,27 @@ test('a transition drops the fields the next state cannot have', () => {
 
 test('a stored execution with an event ID string loads with its typed trigger', () => {
 	const { trigger: _trigger, ...document } = storedDocument();
-	expect(decodeExecutionV1({ ...document, eventId: 'observed:5' }).trigger).toEqual({ kind: 'observed', runId: 5 });
+	expect(decodeExecutionV1({ ...document, eventId: 'schedule:5' }).trigger).toEqual({ kind: 'schedule', tick: 5 });
+	expect(decodeExecutionV1({ ...document, trigger: { kind: 'observed', runId: 5 } }).trigger).toEqual({
+		kind: 'legacy',
+		key: 'observed:5',
+	});
 	expect(decodeExecutionV1({ ...document, eventId: 'manual' }).trigger).toEqual({ kind: 'legacy', key: 'manual' });
 	expect(() => decodeExecutionV1(document)).toThrow('Stored execution has no trigger');
+});
+
+test.each([
+	{ state: 'failed', github: 'failed', loaded: 'cancelled' },
+	{ state: 'blocked', github: 'succeeded', loaded: 'succeeded' },
+	{ state: 'succeeded', github: 'succeeded', loaded: 'succeeded' },
+])('a stored $state branch run that GitHub started loads as $loaded', ({ state, github, loaded }) => {
+	const { trigger: _trigger, version: _version, ...document } = storedDocument();
+	const finished = { status: 'completed', conclusion: 'success', completed: true };
+	const stored = { ...document, state, refNamespace: 'heads', github: { ...finished, kind: github } };
+	for (const trigger of [{ trigger: { kind: 'observed', runId: 5 } }, { eventId: 'observed:5' }]) {
+		expect(decodeExecutionV1({ ...stored, ...trigger }).state).toBe(loaded);
+		expect(decodeExecutionV1({ ...stored, ...trigger, version: '1.0.0' }).state).toBe(state);
+	}
 });
 
 test('a stored execution with a reservation loads with its publish kind', () => {

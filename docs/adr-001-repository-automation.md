@@ -50,8 +50,8 @@ Deployment instructions are in [deployment.md](deployment.md).
 
 ## State transition boundaries
 
-Observed workflow completion and the creation of its dependent executions share
-one journal transaction. A failed write leaves the observed execution unfinished
+Workflow completion and the creation of its dependent executions share
+one journal transaction. A failed write leaves the execution unfinished
 and retryable. Reconciliation also fills missing continuations for successful
 executions written by older Workers. Continuation identifiers are deterministic,
 so reconciliation preserves existing children and their progress. Legacy repair

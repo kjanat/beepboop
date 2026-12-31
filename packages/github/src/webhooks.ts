@@ -117,6 +117,7 @@ const workflowRunPayload = mutableStruct({
 		conclusion: Schema.optional(Schema.NullOr(githubRunConclusion)),
 		event: githubRunEvent,
 		path: Schema.String,
+		run_attempt: Schema.optional(positiveInteger),
 		head_repository: Schema.optional(Schema.NullOr(mutableStruct({ id: Schema.Finite.check(Schema.isInt()) }))),
 	}),
 });
@@ -134,6 +135,7 @@ export const inboxEvent = Schema.Union([
 			conclusion: Schema.NullOr(githubRunConclusion),
 			event: githubRunEvent,
 			path: Schema.String,
+			attempt: Schema.optional(positiveInteger),
 			headRepositoryId: Schema.NullOr(Schema.Finite.check(Schema.isInt())),
 		}),
 	}),
@@ -162,6 +164,7 @@ export function repositoryInboxEvent(event: RepositoryWebhookEvent, payload: unk
 					conclusion: run.conclusion ?? null,
 					event: run.event,
 					path: run.path,
+					...(run.run_attempt === undefined ? {} : { attempt: run.run_attempt }),
 					headRepositoryId: run.head_repository?.id ?? null,
 				},
 			}));

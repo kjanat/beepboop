@@ -13,7 +13,7 @@ import { signingService } from '@root/test/support/signing.ts';
 import type { StorageTrace } from '@root/test/support/storage-trace.ts';
 import { startTrace, testFile } from '@root/test/support/storage-trace.ts';
 import { FakeWorkflow } from '@root/test/support/workflows.ts';
-import { Clock, Duration, Effect, Layer, Schedule } from 'effect';
+import { Effect, Layer, Schedule } from 'effect';
 import type { JWK } from 'jose';
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from 'jose';
 import { cliToken } from '@/auth/session-secrets.ts';
@@ -185,22 +185,10 @@ export class World {
 		return Effect.runPromise(work.pipe(Effect.provide(this.application)));
 	}
 	registrationTiming?: typeof registrationTiming;
-	onRegistrationPoll?: (milliseconds: number) => void;
 	async handle(request: Request): Promise<Response> {
-		const poll = this.onRegistrationPoll;
 		let application = this.application;
 		if (this.registrationTiming) {
 			application = Layer.merge(application, Layer.succeed(RegistrationTiming, this.registrationTiming));
-		}
-		if (poll && new URL(request.url).pathname === '/api/workflow/begin') {
-			const live = Effect.runSync(Clock.Clock);
-			const clock: Clock.Clock = Object.create(live);
-			// Advance only the registration poll. Other timers guard I/O and must still race it.
-			clock.sleep = duration =>
-				Duration.toMillis(duration) === 5000
-					? Effect.sync(() => poll(Duration.toMillis(duration)))
-					: live.sleep(duration);
-			application = Layer.merge(application, Layer.succeed(Clock.Clock, clock));
 		}
 		const response = await serve(request, deferBackground, application);
 		await drainBackground();
@@ -333,14 +321,21 @@ export class World {
 	}
 	workflowRun(
 		repository: Repository,
-		run: { id: number; path: string },
+		run: { id: number; path: string; attempt?: number },
 		conclusion: string | null,
 		event: string,
 		action = 'completed',
 	): Promise<Response> {
 		return this.webhook('workflow_run', {
 			action,
-			workflow_run: { id: run.id, conclusion, event, path: run.path, head_repository: { id: repository.id } },
+			workflow_run: {
+				id: run.id,
+				run_attempt: run.attempt ?? 1,
+				conclusion,
+				event,
+				path: run.path,
+				head_repository: { id: repository.id },
+			},
 			repository: { id: repository.id, full_name: repository.name, owner: { id: ownerId } },
 		});
 	}

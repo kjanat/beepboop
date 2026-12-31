@@ -6,7 +6,8 @@ import type { Inventory, Snapshot } from '@/domain/inventory.ts';
 import { matchesPackage, parseIdentityUpgradingLegacyTypes, publishablePackages } from '@/domain/package-identity.ts';
 import { publishable } from '@/domain/package-publication.ts';
 import type { Diagnostic, DiagnosticSubject } from '@/domain/problems/diagnostics.ts';
-import { parseOperation, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { tagPrefixOfRef } from '@/domain/ref-pattern.ts';
+import { parseOperation, prepareOperation, releaseOperation, reservedOperations } from '@/domain/release-operation.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { executionIdInput } from '@/domain/workflow-inputs.ts';
@@ -32,6 +33,17 @@ function releaseDispatches(stream: Stream): Set<string> {
 	visit(releaseOperation);
 	for (const [name, binding] of operations) if (binding.each === 'package') visit(name);
 	return dispatched;
+}
+
+/** Whether a finished release starts this operation, directly or through the operations it needs. */
+function startsAfterRelease(stream: Stream, name: string, seen: readonly string[] = []): boolean {
+	if (seen.includes(name)) return false;
+	const operations = operationsOf(stream);
+	return operationNamed(operations, name)?.needs?.some(needed =>
+		needed === releaseOperation
+			? operationNamed(operations, releaseOperation) !== undefined
+			: startsAfterRelease(stream, needed, [...seen, name])
+	) ?? false;
 }
 
 export function validateAgainst(
@@ -172,7 +184,6 @@ export function validateAgainst(
 					`Stream ${name} ${operation}: ${backfillRefusalMessage(refusal)}`,
 				);
 			}
-			if (binding.mode === 'observe') continue;
 			const workflow = inventory.workflows.find(candidate => candidate.file === binding.file);
 			if (
 				workflow
@@ -186,12 +197,31 @@ export function validateAgainst(
 					`Stream ${name} ${operation}: ${binding.file} needs a workflow_dispatch trigger with a ${executionIdInput} input`,
 				);
 			}
-			if (binding.ref?.includes('*')) {
+			const tagPrefix = tagPrefixOfRef(binding.ref);
+			const followsRelease = tagPrefix !== undefined && !tagPrefix.includes('*')
+				&& !reservedOperations.some(reserved => reserved === operation) && !binding.backfill;
+			if (followsRelease && workflow?.tagPatterns?.some(pattern => !pattern.startsWith('!'))) {
+				report(
+					'blocking',
+					'starts-twice',
+					at,
+					`Stream ${name} ${operation}: Beepboop starts ${binding.file} on the release tag, and pushing that tag starts it again. Remove the tags trigger from ${binding.file}`,
+				);
+			}
+			if (followsRelease && !startsAfterRelease(stream, operation)) {
+				report(
+					'blocking',
+					'never-starts',
+					at,
+					`Stream ${name} ${operation}: nothing starts ${binding.file} on the release tag. Configure release.workflow and add release to its needs`,
+				);
+			}
+			if (binding.ref?.includes('*') && !followsRelease) {
 				report(
 					severity,
 					'wildcard-ref',
 					at,
-					`Stream ${name} ${operation} dispatches ${binding.ref}; dispatch needs an exact ref`,
+					`Stream ${name} ${operation} dispatches ${binding.ref}; dispatch needs an exact ref. Only a workflow that runs after the release can use a tag pattern`,
 				);
 			}
 			if (workflow && binding.each === 'package' && !workflow.dispatchInputs.includes('package')) {

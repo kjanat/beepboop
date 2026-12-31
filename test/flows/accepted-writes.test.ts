@@ -84,10 +84,9 @@ function begunExecution(repository: { id: number; name: string }) {
 	};
 }
 
-test('begin waits for the parent release to finish and stops on failure or timeout', async () => {
+test('begin tries again when Beepboop is unavailable and stops when it refuses', async () => {
 	const begun = begunExecution(widget(world.github));
-	const pending = { code: 'upstream', service: 'github', retryable: true, reason: 'release-workflow-running' };
-	const waiting = () => Response.json({ problem: pending }, { status: 502 });
+	const unavailable = () => Response.json({ problem: { code: 'upstream' } }, { status: 502 });
 	const registration = (reply: (attempt: number) => Response) => {
 		const times: number[] = [];
 		const send = Effect.gen(function*() {
@@ -102,17 +101,16 @@ test('begin waits for the parent release to finish and stops on failure or timeo
 		return Effect.runPromise(Effect.provide(poll, TestClock.layer()));
 	};
 
-	const success = await registration(attempt => attempt <= 4 ? waiting() : Response.json(begun));
-	expect(success.times).toEqual([0, 5000, 10000, 15000, 20000]);
+	const success = await registration(attempt => attempt === 1 ? unavailable() : Response.json(begun));
+	expect(success.times).toEqual([0, 1000]);
 	expect(success.result).toMatchObject({ _tag: 'Success', success: { response: { id: 'release' } } });
 	const rejected = { error: 'Execution dependencies have not succeeded', problem: { code: 'precondition' } };
-	const failed = await registration(attempt => attempt === 1 ? waiting() : Response.json(rejected, { status: 422 }));
-	expect(failed.times).toEqual([0, 5000]);
+	const failed = await registration(attempt =>
+		attempt === 1 ? unavailable() : Response.json(rejected, { status: 422 })
+	);
+	expect(failed.times).toEqual([0, 1000]);
 	expect(Result.isFailure(failed.result) && failed.result.failure.message).toContain('dependencies have not succeeded');
-	const timeout = await registration(waiting);
-	expect(timeout.times).toEqual(Array.from({ length: 25 }, (_, i) => i * 5_000));
-	expect(Result.isFailure(timeout.result) && timeout.result.failure.message).toContain('Re-run this job');
-	const outage = await registration(() => Response.json({ problem: { code: 'upstream' } }, { status: 502 }));
+	const outage = await registration(unavailable);
 	expect(outage.times).toEqual([0, 1000, 3000]);
 	expect(Result.isFailure(outage.result) && outage.result.failure.message).toContain('HTTP 502 upstream');
 });
@@ -140,10 +138,10 @@ test('begin uses the supplied workflow for registration, outputs and execution c
 	await withIdentity(
 		world,
 		identity,
-		() => run('begin', { ...tokenRequest, ...supplied, SERVICE_ORIGIN: origin, STREAM: 'main' }),
+		() => run('begin', { ...tokenRequest, ...supplied, SERVICE_ORIGIN: origin, EXECUTION_ID: 'release' }),
 		{ ...ambient, BEEPBOOP_EXECUTION_ID: 'outer', VERSION: '9.9.9' },
 	);
-	expect(registrations).toEqual([['POST', modeRoutes.begin.path, { stream: 'main' }]]);
+	expect(registrations).toEqual([['POST', modeRoutes.begin.path, { executionId: 'release' }]]);
 	const outputs = actionOutputs(supplied.GITHUB_OUTPUT);
 	expect(outputs['execution-id']).toBe('release');
 	expect(await Bun.file(supplied.GITHUB_ENV).text()).toBe('BEEPBOOP_EXECUTION_ID=release\n');

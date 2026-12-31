@@ -34,7 +34,6 @@ export const streamEditors = {
 	versionLands: 'control',
 	versionPrMerge: 'control',
 	actionRelease: 'control',
-	observe: 'control',
 	prepare: 'control',
 	release: 'control',
 	versionSource: 'json',

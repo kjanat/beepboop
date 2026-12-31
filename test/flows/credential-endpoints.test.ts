@@ -259,7 +259,7 @@ test('triage delivers only its granted credential to the configured default-bran
 				main: {
 					...configuration.streams.main,
 					credentials: ['npm-token', 'TYPESAFE_API_KEY'],
-					workflows: { triage: { file: 'triage.yml', mode: 'observe', required: false } },
+					workflows: { triage: { file: 'triage.yml', required: false } },
 				},
 			},
 		}),

@@ -96,10 +96,9 @@ Stream fields:
   managed version PR. Lockfiles (`Cargo.lock`, `package-lock.json`,
   `bun.lock`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`) need a `prepare`
   workflow that regenerates them.
-- `observe` lists workflows that Beepboop watches without dispatching. Each
-  entry has `name`, `file`, an optional `ref` pattern such as
-  `refs/tags/v*` and `publications`. An observed stream needs no `prepare` or
-  `release`.
+- `operations` lists the other workflows of the release. Each entry is a
+  workflow choice with `name`, `needs` and `publications`. A `ref` such as
+  `refs/tags/v*` runs it on the release tag.
 
 Workflow choice fields:
 
@@ -108,7 +107,7 @@ Workflow choice fields:
 - `existingTriggers` is `keep-and-report`, `replace-with-dispatch` or
   `keep-and-block-conflicts`. A workflow with push or tag triggers needs
   `replace-with-dispatch`. When that workflow has several jobs, move
-  the publishing job into its own workflow first, or observe the workflow.
+  the publishing job into its own workflow first.
 - `commands` is Bash for one generated step. Setup suggests commands for Cargo
   and plain npm packages and adds `uv lock` for preparation when `uv.lock`
   exists. Everything else needs explicit commands.
@@ -227,7 +226,7 @@ Stream fields:
 - `credentials` lists secret aliases that the stream may request.
 - `publicationNeeds` maps a publication to the publications that must finish
   first. Setup derives it from Cargo dependencies, from the order of the
-  generated publish and tag steps, and from the job order of an observed
+  generated publish and tag steps, and from the job order of an existing
   workflow. The setup PR body and the CLI summary show it as numbered stages.
 - `distTags` names the stable and prerelease dist tags, `latest` and `next` by
   default.
@@ -235,12 +234,12 @@ Stream fields:
 
 Workflow binding fields:
 
-- `file` is required. `ref` pins the workflow ref.
+- `file` is required. `ref` pins the workflow ref. After `release`, a pattern
+  such as `refs/tags/v*` stands for the tag of that release.
 - `inputs` passes dispatch inputs. Beepboop sets `beepboop_execution_id`, and
   `package` when `each` is set.
 - `needs` lists operations that run first. `required` defaults to `true`.
 - `publications` lists the PURLs this workflow publishes.
-- `mode` is `observe` or `dispatch`.
 - `each: "package"` dispatches one run per required package. Such a binding
   cannot declare `outputs`, `artifactInputs` or `refs`.
 - `refs` creates tags. In the example, a release of 1.2.3 creates the signed

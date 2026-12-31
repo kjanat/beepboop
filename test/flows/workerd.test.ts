@@ -51,7 +51,7 @@ test('Beepboop verifies artifacts, resolves action refs, translates RPC errors a
 		{
 			kind: 'registration',
 			status: 200,
-			body: { interrupted: true, state: 'pending', runId: null, unchanged: true },
+			body: { interrupted: true, state: 'dispatching', runId: null, unchanged: true },
 		},
 		{
 			kind: 'r2',

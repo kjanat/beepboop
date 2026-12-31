@@ -154,14 +154,13 @@ test('a renamed release-set operation uses historical names and dependency order
 });
 
 test('release-set hashes restore collision-renamed workflows only in their original stream', async () => {
-	const observer = { mode: 'observe' as const };
 	const { configuration } = await Effect.runPromise(resolveConfiguration({
 		streams: {
 			main: {
 				workflows: {
-					release: { ...observer, file: 'old-release.yml' },
-					'observe-release': { ...observer, file: 'observe-release.yml' },
-					'observe-release-2': { ...observer, file: 'observe-release-2.yml' },
+					release: { file: 'old-release.yml' },
+					'observe-release': { file: 'observe-release.yml' },
+					'observe-release-2': { file: 'observe-release-2.yml' },
 					publish: {
 						file: 'publish.yml',
 						needs: ['release', 'observe-release', 'observe-release-2'],
@@ -172,7 +171,7 @@ test('release-set hashes restore collision-renamed workflows only in their origi
 				},
 				needs: { 'refs:release': ['refs:observe-release'], 'refs:promote': ['refs:release'] },
 			},
-			other: { workflows: { 'observe-release': { ...observer, file: 'other.yml' } } },
+			other: { workflows: { 'observe-release': { file: 'other.yml' } } },
 		},
 		subscriptions: [
 			{ id: 'legacy', event: 'release', source: 'octo/widget', stream: 'main', operation: 'release' },
@@ -194,7 +193,7 @@ test('release-set hashes restore collision-renamed workflows only in their origi
 
 	// Captured on master with the original release workflow name in configuration and plan operations.
 	expect(await Effect.runPromise(planIdentity(planned, { configuration, presetShas: {} }))).toBe(
-		'e404fc4ed1fd59c2a3b94ee5f87dfda4e478debd3fe904424823bed485eb4dac',
+		'89f9094f165a8f55f3053930feae17daeeae673bb1af7dad614865823d197e37',
 	);
 });
 

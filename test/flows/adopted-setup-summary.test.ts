@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { testActionMajor } from '@root/test/support/action-refs.ts';
+import { configuredOperationNamed } from '@root/test/support/actions.ts';
 import { testActionsSettings } from '@root/test/support/actions-settings.ts';
 import { resolvedRepositoryConfiguration } from '@root/test/support/setup.ts';
 import { Effect } from 'effect';
@@ -15,51 +16,6 @@ import { previewSetup } from '@/setup/draft.ts';
 import type { PublishingAccess } from '@/setup/publishing.ts';
 import { checkPublishing } from '@/setup/publishing.ts';
 import { streamSummary } from '@/setup/summary.ts';
-
-test('observed release publishing is described without inventing tag triggers or version PRs', async () => {
-	const files = {
-		'package.json': JSON.stringify({ name: 'example', version: '1.0.0', private: false }),
-		'.github/workflows/publish.yml': `\
-on: { release: { types: [published] } }
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    steps:
-      - run: npm publish
-`,
-	};
-	const snapshot: Snapshot = {
-		repository: { id: 1, name: 'example/tool', defaultBranch: 'master' },
-		sha: 'a'.repeat(40),
-		files,
-		paths: Object.keys(files),
-	};
-	const plan = await Effect.runPromise(previewSetup(
-		snapshot,
-		discover(snapshot),
-		decodeSync(setupChoicesLegacyCodec, {
-			streams: [{
-				name: 'main',
-				packages: ['pkg:npm/example'],
-				required: ['pkg:npm/example'],
-				versioning: 'workspace',
-				observe: [{ name: 'publish', file: 'publish.yml', ref: 'refs/tags/*', publications: ['pkg:npm/example'] }],
-			}],
-		}),
-		{ resolveAction: testActionMajor, head: null },
-		await resolvedRepositoryConfiguration(snapshot),
-	));
-	const stream = plan.choices.streams[0];
-	if (!stream) throw new Error('Missing release stream');
-	const summary = streamSummary(stream, plan).join('\n');
-	expect(summary).toContain('publishes example to npm');
-	expect(summary).not.toContain('Tags matching');
-	expect(summary).not.toContain('opens the version PR');
-	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'master' });
-	expect(body).toContain('observes the existing release workflows');
-	expect(body).toContain('Publication: observes `publish.yml`');
-	expect(body).not.toContain('has no release workflow');
-});
 
 function cargoSnapshot(): Snapshot {
 	const names = ['tool-error', 'tool-core', 'tool-output', 'tool-complete', 'tool'];
@@ -113,7 +69,7 @@ readme.workspace = true
 	};
 }
 
-test('observed Cargo adoption distinguishes warnings, readiness, and tag filters while preserving the workspace', async () => {
+test('adoption lets Beepboop start the existing Cargo workflow on the release tag and warns about new crates', async () => {
 	const snapshot = cargoSnapshot();
 	const inventory = discover(snapshot);
 	const draft = await Effect.runPromise(
@@ -143,9 +99,12 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 		tagPrefix: 'v',
 	});
 	expect(stream.prepare?.commands).toBe('cargo test --workspace');
-	expect(stream.observe).toEqual([{
-		name: 'publish',
+	expect(stream.operations).toEqual([{
+		name: configuredOperationNamed('publish'),
 		file: 'publish.yml',
+		existingTriggers: 'replace-with-dispatch',
+		commands: '',
+		publicationSteps: {},
 		ref: 'refs/tags/v*',
 		publications: stream.packages,
 		needs: ['release'],
@@ -154,13 +113,12 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 		'.github/beepboop.json',
 		'.github/workflows/prepare-release.yml',
 		'.github/workflows/release-main.yml',
+		'.github/workflows/publish.yml',
 	]);
 	expect(plan.blockers).toEqual([]);
 	expect(plan.notes.some(note => note.includes('lacks a license file'))).toBe(false);
 	const summary = streamSummary(stream, plan).join('\n');
-	expect(summary).toContain('Tags matching v[0-9]* start publish.yml');
-	expect(summary).not.toContain('Tags matching v* start');
-	expect(summary).toContain('observation filter for publish.yml is refs/tags/v*');
+	expect(summary).toContain('Beepboop starts publish.yml on the tag v<version>');
 	expect(summary).toContain('crates.io returned 404 for tool-core');
 	expect(summary).toContain('Publish its first version with a crates.io API token before using Trusted Publishing');
 	const body = setupBody(plan, { branch: initialSetupBranch, defaultBranch: 'master' });
@@ -171,27 +129,6 @@ test('observed Cargo adoption distinguishes warnings, readiness, and tag filters
 	expect(body).not.toContain('lacks a license file');
 	expect(body).not.toContain('### Held packages');
 	expect(body).not.toContain('Beepboop holds its release');
-});
-
-test('saved plans without workflow tag evidence do not infer triggers from observation filters', async () => {
-	const snapshot = cargoSnapshot();
-	const draft = await Effect.runPromise(
-		previewSetup(
-			snapshot,
-			discover(snapshot),
-			undefined,
-			{ resolveAction: testActionMajor, head: null },
-			await resolvedRepositoryConfiguration(snapshot),
-		),
-	);
-	for (const workflow of draft.workflows) delete workflow.tagPatterns;
-	const plan = await Effect.runPromise(parseSetupPlan(JSON.parse(JSON.stringify(draft))));
-	const stream = plan.choices.streams[0];
-	if (!stream) throw new Error('Missing Cargo stream');
-	const summary = streamSummary(stream, plan).join('\n');
-	expect(summary).toContain('runs on its own triggers');
-	expect(summary).toContain('observation filter for publish.yml is refs/tags/v*');
-	expect(summary).not.toContain('Tags matching');
 });
 
 test('metadata remains advisory when no publishing workflow is selected', async () => {

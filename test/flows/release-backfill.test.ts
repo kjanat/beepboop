@@ -24,7 +24,6 @@ test('an opted-in backfill dispatches current workflow code for a published hist
 	const commit = world.github.head(repository);
 	const backfill = {
 		file: 'backfill.yml',
-		mode: 'dispatch',
 		ref: 'refs/heads/master',
 		publications: ['pkg:npm/widget'],
 	};

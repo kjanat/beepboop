@@ -1,4 +1,3 @@
-import type { RunnerBinding } from '@/domain/configuration/schema.ts';
 import { runners } from '@/domain/configuration/schema.ts';
 import type { Inventory, RepositoryRecord } from '@/domain/inventory.ts';
 import { publishablePackages } from '@/domain/package-identity.ts';
@@ -11,38 +10,20 @@ import { newVersionStartRefusal, streamStartRefusal } from '@/domain/start-refus
 import { versionsInFiles } from '@/domain/version-tags.ts';
 import type { ReleasePlan, Stream } from '@/release/domain/execution/types.ts';
 
-export interface ReleaseTrigger {
-	file: string;
-	ref?: string;
-}
 export type PreparationRoute =
 	| { kind: 'workflow'; file: string }
 	| { kind: 'manifests' }
 	| { kind: 'files'; paths: string[] };
 export type ReleaseCapability =
-	| { kind: 'observes'; triggers: ReleaseTrigger[] }
 	| { kind: 'unpublishable' }
 	| { kind: 'releases'; workflow: string; automatic: boolean }
 	| { kind: 'prepares'; through: PreparationRoute; lands: VersionLanding };
-function dispatched(binding: RunnerBinding | undefined): binding is RunnerBinding {
-	return binding !== undefined && binding.mode !== 'observe';
-}
 
 export function releaseCapability(stream: Stream, inventory: Inventory): ReleaseCapability {
-	const bindings = [...runners(stream)];
 	const publisher = stream.versionScope === 'per-package'
-		? bindings.find(([name, binding]) => name !== prepareOperation && dispatched(binding))?.[1]
-		: dispatched(stream.release.workflow)
-		? stream.release.workflow
-		: undefined;
-	if (!publisher) {
-		const triggers = bindings.flatMap(([, binding]) =>
-			binding.mode === 'observe'
-				? [{ file: binding.file, ...(binding.ref === undefined ? {} : { ref: binding.ref }) }]
-				: []
-		);
-		return triggers.length ? { kind: 'observes', triggers } : { kind: 'unpublishable' };
-	}
+		? [...runners(stream)].find(([name]) => name !== prepareOperation)?.[1]
+		: stream.release.workflow;
+	if (!publisher) return { kind: 'unpublishable' };
 	const lands = stream.prepare.versionLands ?? defaultVersionLanding;
 	const workflow = stream.prepare.workflow;
 	if (workflow && stream.prepare.strategy === 'workflow') {
@@ -79,20 +60,13 @@ export function releasable(
 	return capability.kind === 'releases' || capability.kind === 'prepares';
 }
 
-function listed(items: readonly string[], last: string): string {
+function listed(items: readonly string[]): string {
 	const head = items.slice(0, -1);
-	return head.length ? `${head.join(', ')} ${last} ${items.at(-1)}` : (items[0] ?? '');
+	return head.length ? `${head.join(', ')} and ${items.at(-1)}` : (items[0] ?? '');
 }
 
 export function capabilitySentence(name: string, capability: ReleaseCapability): string {
 	switch (capability.kind) {
-		case 'observes':
-			return `${
-				listed(
-					capability.triggers.map(trigger => trigger.ref ? `${trigger.file} on ${trigger.ref}` : trigger.file),
-					'or',
-				)
-			} starts a release of ${name}. Beepboop records the run and starts no release of this stream.`;
 		case 'unpublishable':
 			return `${name} has no release workflow. Add one in release setup.`;
 		case 'releases':
@@ -104,7 +78,7 @@ export function capabilitySentence(name: string, capability: ReleaseCapability):
 		case 'prepares': {
 			const { through } = capability;
 			if (through.kind === 'workflow') return `${through.file} prepares the new version of ${name}.`;
-			const target = through.kind === 'manifests' ? 'the package manifests' : listed(through.paths, 'and');
+			const target = through.kind === 'manifests' ? 'the package manifests' : listed(through.paths);
 			return capability.lands === 'via-direct-commit'
 				? `Beepboop commits the new version of ${name} to ${target}.`
 				: `Beepboop opens a version PR that writes the new version of ${name} to ${target}.`;

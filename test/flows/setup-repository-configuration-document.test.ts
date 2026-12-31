@@ -67,10 +67,9 @@ test.each([
 ])('setup preserves the alias policy as written for %j without injecting defaults', async metadata => {
 	const refs = {
 		phase: 'aliases',
-		promotionJob: 'Promote all stable registry aliases',
 		aliases: [{ prefix: 'upstream-', metadata, kind: 'signed' }, { series: 'minor', prefix: 'cli/v' }],
 	};
-	const workflows = { promote: { file: 'publish.yml', mode: 'observe', refs } };
+	const workflows = { promote: { file: 'publish.yml', refs } };
 	const snapshot = widgetSnapshot({ streams: { main: { workflows } } });
 	const document = await Effect.runPromise(readRepositoryConfigurationDocumentAsWritten(snapshot));
 	expect(JSON.stringify(document.streams?.main?.workflows)).toBe(JSON.stringify(workflows));

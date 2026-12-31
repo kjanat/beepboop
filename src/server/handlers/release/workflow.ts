@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { Clock, Effect, Result } from 'effect';
+import { Effect } from 'effect';
 import type { RunIdentity } from '@/auth/actions-oidc.ts';
 import { authorizeActionsPublication, issueCrossRepositoryToken, issueWorkflowToken } from '@/auth/workflow-token.ts';
 import { beforeRegistrationDeadline, RegistrationTiming } from '@/automation/registration.ts';
@@ -14,33 +14,29 @@ import { compactEdit, digestText, expandEdit, maxVersionFileBytes } from '@/doma
 import { configurationPath } from '@/domain/configuration/path.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
 import type { Edit } from '@/domain/inventory.ts';
-import { retryable } from '@/domain/problems/classify.ts';
 import { configurationWarningCodes } from '@/domain/problems/diagnostics.ts';
 import type { DomainError } from '@/domain/problems/domain-error.ts';
 import { conflict, forbidden, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
-import { matchesRef, refNamespace, tagRefPrefix } from '@/domain/ref-pattern.ts';
-import { createsLightweightVersionTags } from '@/domain/ref-policy.ts';
+import { matchesRef, tagRefPrefix } from '@/domain/ref-pattern.ts';
 import type { RefPlan } from '@/domain/refs.ts';
-import { isLegacyReleaseWorkflow, prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
+import { prepareOperation, releaseOperation } from '@/domain/release-operation.ts';
 import type { ReadyRepository } from '@/domain/repository.ts';
-import { readiness, requireReady } from '@/domain/repository.ts';
-import type { StreamName } from '@/domain/stream-name.ts';
-import { streamEntries } from '@/domain/stream-name.ts';
+import { requireReady } from '@/domain/repository.ts';
 import { semanticVersionIncrements } from '@/domain/version-request.ts';
+import { executionIdInput } from '@/domain/workflow-inputs.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
 import type { ReportedPublication } from '@/domain/workflow-report.ts';
 import type { SnapshotSource } from '@/github/contents.ts';
 import { readGitRef } from '@/github/git-ref-resources.ts';
 import type { Publication } from '@/publication/domain/publication.ts';
-import { declaredManifestTargets } from '@/release/domain/cancellation.ts';
+import { completedReleaseOf } from '@/release/domain/completed-release.ts';
 import { dispatchedExecution } from '@/release/domain/execution/dispatched-execution.ts';
-import { createExecution } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { checkArtifactBudget, stageEdits } from '@/release/domain/freeze-edits.ts';
 import { githubRelease, publishesGithubRelease } from '@/release/domain/github-release.ts';
-import { managedReleaseForObservedTag, resolveObservedExecution } from '@/release/domain/identity-keys.ts';
-import { taggedVersion } from '@/release/domain/observation/classify.ts';
+import { releaseTagTarget, startedByGitHub } from '@/release/domain/identity-keys.ts';
+
 import {
 	isSubmissionEdit,
 	preparedFilesMatchingPlan,
@@ -104,174 +100,46 @@ export function boundExecution(context: EnrolledContext, id: ExecutionId): Effec
 	});
 }
 
-function observed(context: EnrolledContext, stream: StreamName, operation?: string, version?: string) {
-	const { identity, service } = context;
-	return Effect.gen(function*() {
-		const enrollment = yield* requireReady(context.enrollment);
-		const configured = enrollment.configuration.streams[stream];
-		let registeredOperation: string;
-		if (!configured) return yield* precondition('Unknown stream');
-		if (operation === undefined || operation === releaseOperation) {
-			const [match, ...others] = Object.entries(configured.workflows).filter(([name, binding]) =>
-				(operation === undefined || isLegacyReleaseWorkflow(name))
-				&& binding.mode === 'observe'
-				&& workflowRef(identity.repository, binding.file, identity.ref) === identity.workflowRef
-				&& matchesRef(binding.ref ?? enrollment.defaultBranch, identity.ref)
-			);
-			if (!match) {
-				return yield* precondition(
-					operation === releaseOperation
-						? 'The release must be published in Beepboop before registration'
-						: 'No configured workflow matches this file and ref in the selected stream',
-				);
-			}
-			if (others.length) {
-				return yield* precondition(
-					'Several operations match this workflow file and ref. Set the operation input of actions/begin.',
-				);
-			}
-			registeredOperation = match[0];
-		} else registeredOperation = operation;
-		const trigger = { kind: 'observed' as const, runId: identity.runId };
-		const read = (id: ExecutionId) => service.coordinators.execution(identity.repositoryId, id);
-		const { id, existing } = yield* resolveObservedExecution(
-			read,
-			identity.repositoryId,
-			stream,
-			registeredOperation,
-			trigger,
-		);
-		const binding = configured.workflows[registeredOperation];
-		const tag = identity.ref.startsWith(tagRefPrefix) ? identity.ref.slice(tagRefPrefix.length) : undefined;
-		const execution = yield* createExecution(enrollment, {
-			stream,
-			operation: registeredOperation,
-			trigger,
-			sourceSha: identity.sha,
-			version: binding?.mode === 'observe' && tag !== undefined && (version === undefined || tag === version)
-				? taggedVersion(configured, binding.ref ?? enrollment.defaultBranch, tag)
-				: version,
-			observed: true,
-			observedIdentity: { id, read },
-		});
-		if (!execution.workflow) return yield* precondition('Execution has no workflow binding');
-		if (!matchesRef(execution.workflow.ref, identity.ref)) {
-			return yield* precondition('Observed run does not match configured ref');
-		}
-		execution.refNamespace = refNamespace(identity.ref);
-		if (
-			execution.refNamespace === 'heads'
-			&& (identity.event === 'workflow_dispatch' || execution.workflow.publications?.length)
-		) {
-			// Freeze the same targets as a webhook observation before entering the coordinator lock.
-			const frozen = existing?.sourceSha === identity.sha ? existing.manifestTargets : undefined;
-			if (frozen) execution.manifestTargets = frozen;
-			else {
-				const inventory = enrollment.sha === identity.sha
-					? enrollment.inventory
-					: yield* service.inventoryAt(execution).pipe(Effect.retry({ times: 2, while: retryable }));
-				execution.manifestTargets = declaredManifestTargets(execution, inventory.packages);
-			}
-		}
-		yield* service.coordinators.enqueue(
-			identity.repositoryId,
-			execution,
-			operation === undefined || operation === releaseOperation ? identity.ref : undefined,
-		);
-		return execution.id;
-	});
+/** Someone can run a workflow again that GitHub started for an older Beepboop. Such a run has no execution ID. */
+function executionsWithoutId(service: AutomationService, { repository, runId }: RunIdentity, operation?: string) {
+	return service.store.filteredExecutions({ repository, runId, operation }).pipe(
+		Effect.map(executions => executions.filter(startedByGitHub)),
+	);
 }
 
 const requireTaggedReleaseRun = Effect.fnUntraced(function*(
 	service: AutomationService,
 	identity: RunIdentity,
-	purpose: 'token' | 'promotion',
 	id?: ExecutionId,
 ) {
 	const mismatch = 'Tagged release publication requires a registered run for the approved release';
-	const enrollment = yield* service.store.repositories.get(identity.repositoryId);
-	const ready = enrollment && readiness(enrollment);
-	if (ready?.kind !== 'ready') return yield* forbidden(mismatch);
 	const read = (executionId: ExecutionId) => service.coordinators.execution(identity.repositoryId, executionId);
-	const trigger = { kind: 'observed' as const, runId: identity.runId };
-	const matches = yield* Effect.forEach(
-		streamEntries(ready.repository.configuration.streams).flatMap(([stream, entry]) =>
-			Object.entries(entry.workflows).flatMap(([operation, binding]) =>
-				binding.mode === 'observe'
-					&& workflowRef(identity.repository, binding.file, identity.ref) === identity.workflowRef
-					&& matchesRef(binding.ref ?? ready.repository.defaultBranch, identity.ref)
-					? [{ stream, operation }]
-					: []
-			)
-		),
-		({ stream, operation }) => resolveObservedExecution(read, identity.repositoryId, stream, operation, trigger),
-	);
-	const registered = matches.flatMap(candidate => {
-		const execution = candidate.existing;
-		return execution?.state === 'running'
-				&& (id === undefined || execution.id === id)
-				&& execution.repository === identity.repository && execution.runId === identity.runId
-				&& execution.runAttempt === identity.runAttempt && execution.workflowSha === identity.workflowSha
-				&& execution.sourceSha === identity.sha
-				&& (purpose === 'token' ? publishesGithubRelease(execution) : execution.workflow?.refs?.promotionJob)
-				&& execution.workflow?.mode === 'observe'
-				&& workflowRef(identity.repository, execution.workflow.file, identity.ref) === identity.workflowRef
-				&& matchesRef(execution.workflow.ref, identity.ref)
-			? [execution]
-			: [];
-	});
-	const [execution] = registered;
-	if (!execution || registered.length !== 1) return yield* forbidden(mismatch);
+	const [stored, other] = id
+		? [{ id }]
+		: (yield* executionsWithoutId(service, identity)).filter(publishesGithubRelease);
+	const execution = stored && !other ? yield* read(stored.id) : undefined;
+	if (
+		execution?.state !== 'running' || execution.repository !== identity.repository
+		|| execution.runId !== identity.runId || execution.runAttempt !== identity.runAttempt
+		|| execution.workflowSha !== identity.workflowSha || !publishesGithubRelease(execution)
+		|| (identity.event === 'push' && !startedByGitHub(execution))
+		|| !execution.workflow || !matchesRef(execution.workflow.ref, identity.ref)
+		|| workflowRef(identity.repository, execution.workflow.file, identity.ref) !== identity.workflowRef
+	) return yield* forbidden(mismatch);
 	const tag = identity.ref.slice(tagRefPrefix.length);
-	const parents = (yield* Effect.forEach(execution.dependencies, read)).filter(parent =>
-		parent?.state === 'succeeded' && managedReleaseForObservedTag(execution, parent)
-		&& (purpose === 'promotion' || parent.sourceSha === identity.sha)
-		&& githubRelease(parent)?.tag === tag
-	);
-	if (parents.length !== 1) return yield* forbidden(mismatch);
+	const release = yield* completedReleaseOf(execution, read);
+	if (!release || releaseTagTarget(release) !== identity.sha || githubRelease(release)?.tag !== tag) {
+		return yield* forbidden(mismatch);
+	}
 	const { gateway } = service;
 	const token = yield* gateway.token(identity.repository, identity.repositoryId, { contents: 'read' });
 	const ref = yield* readGitRef(gateway, identity.repository, 'tags', tag, token);
-	const policy = parents[0]?.workflow?.refs;
-	const lightweight = purpose === 'promotion' && createsLightweightVersionTags(policy);
-	if (ref?.object.type !== (lightweight ? 'commit' : 'tag')) {
-		return yield* forbidden(
-			lightweight ? 'Expected a lightweight release tag' : 'Release tag must exist and be annotated',
-		);
-	}
+	if (ref?.object.type !== 'tag') return yield* forbidden('Release tag must exist and be annotated');
 	const target = yield* gateway.peelTag(identity.repository, ref.object, token);
 	if (target.type !== 'commit' || target.sha !== identity.sha) {
 		return yield* forbidden('Release tag points to another commit');
 	}
 });
-
-export const registerWhileParentRuns = Effect.fnUntraced(
-	function*<A>(register: Effect.Effect<A, DomainError>, deadline: number, observeUntil = deadline) {
-		const { pollMs, observationMs } = yield* RegistrationTiming;
-		const clock = yield* Clock.Clock;
-		let result = yield* Effect.result(beforeRegistrationDeadline(register, deadline));
-		let probes = 0;
-		while (Result.isFailure(result)) {
-			const last = result.failure;
-			const { problem } = last;
-			const remaining = observeUntil - clock.currentTimeMillisUnsafe();
-			if (
-				problem.code !== 'upstream' || problem.service !== 'github' || problem.reason !== 'release-workflow-running'
-				|| remaining <= 0 || probes >= Math.ceil(observationMs / pollMs)
-			) return yield* last;
-			// A final probe at the end of the observation window still has time to read and bind.
-			yield* Effect.sleep(Math.min(pollMs, remaining));
-			probes++;
-			result = yield* beforeRegistrationDeadline(Effect.result(register), deadline, last);
-			// The coordinator can reach the same deadline before the local timer fires.
-			if (
-				Result.isFailure(result) && result.failure.problem.code === 'upstream'
-				&& clock.currentTimeMillisUnsafe() >= deadline
-			) return yield* last;
-		}
-		return result.success;
-	},
-);
 
 // Pinned Actions interpret the response as pending Git work. Their decoder cannot represent
 // an absent branch lease and their verification step requires a public key. After the server
@@ -316,7 +184,7 @@ export const workflowEndpoints = {
 					env.ownerId,
 					service.gateway,
 					log,
-					() => requireTaggedReleaseRun(service, identity, 'token', body.executionId),
+					() => requireTaggedReleaseRun(service, identity, body.executionId),
 				);
 			}),
 	),
@@ -357,22 +225,20 @@ export const workflowEndpoints = {
 		Effect.gen(function*() {
 			const timing = yield* RegistrationTiming;
 			const deadline = context.startedAt + timing.workMs;
-			const id = 'executionId' in input
-				? input.executionId
-				: yield* observed(context, input.stream, input.operation, input.version);
+			const [execution, other] = 'executionId' in input
+				? [{ id: input.executionId }]
+				: yield* executionsWithoutId(context.service, context.identity, input.operation);
+			if (!execution || other) {
+				return yield* precondition(
+					`Beepboop starts this workflow. Pass \`inputs.${executionIdInput}\` to actions/begin as execution-id.`,
+				);
+			}
+			const { id } = execution;
 			yield* owned(context, id);
 			const repository = yield* context.service.store.repositories.get(context.identity.repositoryId);
-			// Wait outside the coordinator lock so the parent can report and finish. Only
-			// repeat registration, which revalidates the run and reconciles the dependency.
-			const registered = yield* registerWhileParentRuns(
-				context.service.coordinators.register(
-					context.identity.repositoryId,
-					id,
-					context.identity,
-					deadline,
-				),
+			const registered = yield* beforeRegistrationDeadline(
+				context.service.coordinators.register(context.identity.repositoryId, id, context.identity, deadline),
 				deadline,
-				context.startedAt + timing.observationMs,
 			);
 			const plan = registered.preparation?.plan;
 			if (registered.operation === releaseOperation) yield* context.service.prepareJsr(registered);
@@ -400,22 +266,22 @@ export const workflowEndpoints = {
 	workflowPromoteRefs: workflow(
 		routes.workflowPromoteRefs,
 		(input, { identity, service, env }) => Effect.gen(function*() {
-			if (input.kind === 'actions') {
-				if (identity.repository !== 'kjanat/beepboop' || identity.deploymentEnvironment !== 'tag') {
-					return yield* forbidden('Expected the Beepboop Actions publication environment');
+			if (input.kind === 'aliases') {
+				const [execution, other] = (yield* executionsWithoutId(service, identity)).filter(stored =>
+					stored.workflow?.refs?.phase === 'aliases'
+				);
+				if (!execution || other) {
+					return yield* forbidden(
+						'Only a run of an older Beepboop can ask for its aliases here. Use actions/publish-refs.',
+					);
 				}
-				yield* authorizeActionsPublication(identity, env.ownerId, service.gateway);
-				return yield* service.coordinators.promote(identity, input.artifact);
+				return yield* service.coordinators.refs(identity.repositoryId, execution.id, identity, []);
 			}
-			if (
-				!identity.ref.startsWith(tagRefPrefix) || identity.reusableWorkflowSha !== null
-				|| identity.workflowSha !== identity.sha
-			) return yield* forbidden('Promotion requires the release tag workflow');
-			if (identity.event === 'push') yield* requireTaggedReleaseRun(service, identity, 'promotion');
-			else if (identity.event !== 'workflow_dispatch' || identity.actorId !== env.ownerId) {
-				return yield* forbidden('Only the owner can resume promotion');
+			if (identity.repository !== 'kjanat/beepboop' || identity.deploymentEnvironment !== 'tag') {
+				return yield* forbidden('Expected the Beepboop Actions publication environment');
 			}
-			return yield* service.coordinators.promote(identity);
+			yield* authorizeActionsPublication(identity, env.ownerId, service.gateway);
+			return yield* service.coordinators.promote(identity, input.artifact);
 		}),
 	),
 	workflowRefsPlan: workflow(

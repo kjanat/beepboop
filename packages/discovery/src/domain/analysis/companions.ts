@@ -1,7 +1,6 @@
 import type { Inventory, Package, Snapshot } from '@/domain/inventory.ts';
 import { packageId } from '@/domain/package-identity.ts';
 import { yamlStrings } from '@/domain/parsing/yaml.ts';
-import { observedTagPrefix } from '@/domain/ref-pattern.ts';
 import type { TagVersionSource } from '@/domain/version-tags.ts';
 import { tagPrefix } from '@/domain/version-tags.ts';
 import { escapeRegExp } from '@/kernel/text/patterns.ts';
@@ -12,7 +11,6 @@ interface Stream {
 	readonly packages: readonly string[];
 	readonly companionModules?: readonly string[];
 	readonly versionSource?: TagVersionSource;
-	readonly observe?: readonly { readonly ref?: string }[];
 	readonly release?: { readonly tagPrefix?: string; readonly binaries?: unknown };
 }
 export interface CompanionChoices {
@@ -27,7 +25,6 @@ function streamPrefixes(stream: Stream): string[] {
 		...new Set([
 			...(stream.release?.tagPrefix === undefined ? [] : [stream.release.tagPrefix]),
 			...(stream.versionSource ? [stream.versionSource.prefix] : []),
-			...(stream.observe ?? []).flatMap(entry => observedTagPrefix(entry.ref) ?? []),
 		]),
 	];
 }
@@ -83,7 +80,7 @@ export function companionProposals(choices: CompanionChoices, snapshot: Snapshot
 				`${target.name}: ${pkg.name} tags \`${module}<version>\` in its own stream \`${owner.name}\`, and ${found}. `;
 			if (!target.release) {
 				return [
-					`${tracked}\`${target.name}\` only observes tags. \`companionModules\` needs a stream Beepboop releases.`,
+					`${tracked}\`companionModules\` needs a release workflow in \`${target.name}\`.`,
 				];
 			}
 			if (pushed === undefined) {

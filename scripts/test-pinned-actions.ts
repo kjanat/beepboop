@@ -90,7 +90,7 @@ try {
 	});
 	const code = await child.exited;
 	if (code !== 0 || child.signalCode) throw new Error(`Pinned actions failed (${child.signalCode ?? code})`);
-	const expected = Object.keys(snapshots).length * 2 + 3; // Two cases per snapshot plus three wall-clock cases.
+	const expected = Object.keys(snapshots).length + 2; // One case per snapshot plus two wall-clock cases.
 	if (passed !== expected) throw new Error(`Incomplete pinned action matrix (${passed}/${expected} cases)`);
 } finally {
 	rmSync(directory, { recursive: true, force: true });

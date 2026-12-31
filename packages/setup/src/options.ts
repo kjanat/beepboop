@@ -242,7 +242,6 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 			const {
 				prepare: _prepare,
 				release: _release,
-				observe: _observe,
 				publishWhen: _publishWhen,
 				startFrom: _startFrom,
 				versionLands: _versionLands,
@@ -258,16 +257,14 @@ export function bodyChoices(body: string, options: SetupOption[], base: SetupCho
 				name: stream.name,
 				packages,
 				versionScope: scopes.find(value => value !== stream.versionScope) ?? scopes[0] ?? stream.versionScope,
-				mustPublish: stream.observe
-					? [
-						...stream.mustPublish.filter(id => packages.includes(id)),
-						...packages.filter(id => !stream.packages.includes(id) && !stream.mustPublish.includes(id)),
-					]
-					: packages,
+				mustPublish: [
+					...stream.mustPublish.filter(id => packages.includes(id)),
+					...packages.filter(id => !stream.packages.includes(id) && !stream.mustPublish.includes(id)),
+				],
 				...(stream.versionSource ? { versionSource: stream.versionSource } : {}),
-				...(stream.observe
+				...(stream.operations
 					? {
-						observe: stream.observe.map(entry => ({
+						operations: stream.operations.map(entry => ({
 							...entry,
 							publications: entry.publications.filter(id =>
 								packages.includes(id)

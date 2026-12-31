@@ -11,7 +11,7 @@ const sha = 'a'.repeat(40);
 test.each<[string, ExecutionTrigger]>([
 	[`plan:${'p'.repeat(64)}`, { kind: 'plan', planId: 'p'.repeat(64) }],
 	[`release:1.2.3:${sha}`, { kind: 'release', version: '1.2.3', sourceSha: sha }],
-	['observed:9001', { kind: 'observed', runId: 9001 }],
+	['observed:9001', { kind: 'legacy', key: 'observed:9001' }],
 	[`backfill:parent:${sha}`, { kind: 'backfill', parentId: 'parent', sourceSha: sha }],
 	['schedule:1700000000000', { kind: 'schedule', tick: 1_700_000_000_000 }],
 	[`release-set:prep:${sha}`, { kind: 'release-set', preparationId: 'prep', sourceSha: sha }],
@@ -21,8 +21,6 @@ test.each<[string, ExecutionTrigger]>([
 		eventId: 'release:1:main:c:s:1.0.0',
 	}],
 	['release:1', { kind: 'legacy', key: 'release:1' }],
-	['observed:push:1', { kind: 'legacy', key: 'observed:push:1' }],
-	['observed:007', { kind: 'legacy', key: 'observed:007' }],
 	['manual-run', { kind: 'legacy', key: 'manual-run' }],
 ])('the stored event ID %p parses into a trigger that encodes back to it', (key, trigger) => {
 	expect(parseExecutionTrigger(key)).toEqual(trigger);

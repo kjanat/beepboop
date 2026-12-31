@@ -112,10 +112,14 @@ export function issueWorkflowToken(
 			if (!identity.ref.startsWith(tagRefPrefix)) return yield* forbidden('Tagged release publication requires a tag');
 			if (identity.actorId !== ownerId) {
 				if (
-					identity.event !== 'push' || identity.actorId !== (yield* issuer.botIdentity).id
+					!publishEvents.has(identity.event) || identity.actorId !== (yield* issuer.botIdentity).id
 					|| identity.reusableWorkflowSha !== null || identity.workflowSha !== identity.sha
 					|| !checkTaggedRelease
-				) return yield* forbidden('Tagged release publication requires the owner or a registered Beepboop tag push');
+				) {
+					return yield* forbidden(
+						'Tagged release publication requires the owner or a run that Beepboop started on the tag',
+					);
+				}
 				yield* checkTaggedRelease();
 			}
 			return yield* mintWorkflowToken(

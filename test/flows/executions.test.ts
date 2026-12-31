@@ -268,34 +268,3 @@ test('a failing listener fails the put after the commit and stops the listeners 
 	expect(heard).toEqual([]);
 	expect(memory.snapshot().has('execution:a')).toBe(true);
 });
-
-test('only a succeeded observed run with a waiting operation has continuations, and they need the repository', async () => {
-	const memory = new MemoryStorage();
-	const base = execution('o', { state: 'succeeded', trigger: { kind: 'observed', runId: 1 }, operation: 'prepare' });
-	const main = base.configuration.streams[defaultStreamName];
-	if (!main) throw new Error('No main stream');
-	const publish = { file: 'publish.yml', inputs: {}, required: true, needs: ['prepare'] };
-	const observed: Execution = {
-		...base,
-		configuration: { ...base.configuration, streams: { [defaultStreamName]: { ...main, workflows: { publish } } } },
-	};
-	const exit = await run(
-		memory,
-		[],
-		Effect.gen(function*() {
-			const executions = yield* Executions;
-			return {
-				pending: yield* executions.pendingContinuations(observed),
-				running: yield* executions.pendingContinuations(inState(observed, 'running')),
-				manual: yield* executions.pendingContinuations({ ...observed, trigger: parseExecutionTrigger('manual-o') }),
-				refused: yield* Effect.flip(executions.continuations(observed)),
-			};
-		}),
-	);
-	expect(exit).toEqual(Exit.succeed({
-		pending: ['publish'],
-		running: [],
-		manual: [],
-		refused: precondition('Repository unavailable while completing observed execution'),
-	}));
-});

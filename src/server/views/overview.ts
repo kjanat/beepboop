@@ -1,15 +1,14 @@
 import { activeStates } from '@/domain/execution-state-groups.ts';
 import { readiness } from '@/domain/repository.ts';
-import { isBranchRun } from '@/release/domain/execution/execution.ts';
 import { newestActiveFirst } from '@/release/domain/execution/order.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
 import { isReleaseExecution, publishesAutomatically } from '@/release/domain/summaries.ts';
 import type { ViewOf } from '@/server/loaders.ts';
 import { dashboard } from '@/server/views/executions.ts';
 
-/** Branch and CI runs come after the releases, so that they cannot push a release down the list. */
+/** Other runs come after the releases, so that they cannot push a release down the list. */
 function releasesFirst(a: Execution, b: Execution) {
-	const routine = (run: Execution) => Number(isBranchRun(run) || !isReleaseExecution(run));
+	const routine = (run: Execution) => Number(!isReleaseExecution(run));
 	return routine(a) - routine(b) || newestActiveFirst(a, b);
 }
 
@@ -28,10 +27,9 @@ export function overview(data: ViewOf<'overview'>, now = Date.now()) {
 		unconnected: connected === 0,
 		setup: connected - ready,
 		active: runs.filter(run => activeStates.includes(run.state) && !waiting.some(({ id }) => id === run.id)).length
-			+ releases.flatMap(release => [
-				...release.executions.filter(run => publishesAutomatically(run) && !release.needing.includes(run.id)),
-				...(release.attention ? [] : release.awaited.filter(publisher => publisher.onGitHub)),
-			]).length,
+			+ releases.flatMap(release =>
+				release.executions.filter(run => publishesAutomatically(run) && !release.needing.includes(run.id))
+			).length,
 		unreadable: errors.length,
 		attention: errors.length + waiting.length,
 		waiting: waiting.sort(releasesFirst),

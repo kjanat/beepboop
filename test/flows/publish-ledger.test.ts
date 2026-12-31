@@ -651,7 +651,7 @@ test('a run with a failed job outside the publish job is never retried automatic
 	expect((await failRun(repository, identity, execution.id, jobs)).slice(0, 2)).toEqual([1, 'failed']);
 }, 60_000);
 
-test('unassigned jobs back off for six retries and duplicate observations preserve the deadline', async () => {
+test('unassigned jobs back off for six retries and a repeated webhook keeps the deadline', async () => {
 	const { repository, begun } = await released({ main: [core] });
 	const { execution, identity } = started(begun, 'main');
 	const run = world.github.run(repository, identity.runId);
@@ -666,7 +666,7 @@ test('unassigned jobs back off for six retries and duplicate observations preser
 			notBefore: due,
 		});
 		world.advance(due - Date.now() - 1);
-		await world.coordinator(repository).observeRun(repository.id, run.id);
+		await world.workflowRun(repository, run, 'failure', 'workflow_dispatch');
 		await world.wait(0);
 		expect(run.attempt).toBe(attempt);
 		await world.wait(1);

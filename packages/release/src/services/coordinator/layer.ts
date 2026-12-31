@@ -13,7 +13,7 @@ import { ReconcileHistory } from '@/release/services/coordinator/reconcile-histo
 import { ReleaseEventStore } from '@/release/services/coordinator/release-event-store.ts';
 import { ReleaseSetStore } from '@/release/services/coordinator/release-set-store.ts';
 import type { AuditTrail } from '@/release/services/coordinator/retry-queue.ts';
-import { InboxQueue, ObserveQueue, TrackQueue } from '@/release/services/coordinator/retry-queue.ts';
+import { InboxQueue } from '@/release/services/coordinator/retry-queue.ts';
 import { RunBinder } from '@/release/services/coordinator/run-binder.ts';
 import { SubscriptionIssues } from '@/release/services/coordinator/subscription-issues.ts';
 
@@ -22,8 +22,6 @@ export type CoordinatorServices =
 	| Executions
 	| CoordinatorLock
 	| InboxQueue
-	| ObserveQueue
-	| TrackQueue
 	| Journal
 	| ReconcileHistory
 	| RunBinder
@@ -33,14 +31,12 @@ export type CoordinatorServices =
 	| SubscriptionIssues
 	| DurableStorage;
 
-const queues = InboxQueue.layer.pipe(Layer.provideMerge(TrackQueue.layer), Layer.provideMerge(ObserveQueue.layer));
-
 export function coordinatorLayer(
 	storage: DurableObjectStorage,
 ): Layer.Layer<CoordinatorServices, never, ProjectionSink | AuditTrail | RepositoryRevisions> {
 	return Layer.mergeAll(ledgerStore, ReleaseSetStore.layer, ReleaseEventStore.layer, SubscriptionIssues.layer).pipe(
 		Layer.provideMerge(RunBinder.layer),
-		Layer.provideMerge(Layer.mergeAll(Executions.layer, CoordinatorLock.layer, queues)),
+		Layer.provideMerge(Layer.mergeAll(Executions.layer, CoordinatorLock.layer, InboxQueue.layer)),
 		Layer.provideMerge(AlarmPlanner.sources),
 		Layer.provideMerge(Layer.mergeAll(Journal.layer(journalLayout), ReconcileHistory.layer, AlarmPlanner.layer)),
 		Layer.provideMerge(DurableStorage.layer(storage)),

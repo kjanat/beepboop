@@ -225,7 +225,7 @@ ${steps}`,
 		expect(discovered.configuration).toBeUndefined();
 		expect(discovered.findings.map(entry => entry.code)).toContain('unconfigured');
 		const plan = await previewSetup(api, repository.name);
-		expect([plan.blockers, plan.edits.map(edit => edit.path)]).toEqual([[], [configurationPath]]);
+		expect(plan.blockers).toEqual(['publish.yml: select the publishing command step for pkg:npm/lib']);
 	},
 );
 

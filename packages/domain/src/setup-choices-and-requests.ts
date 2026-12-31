@@ -1,11 +1,16 @@
 import { Effect, Schema, Struct } from 'effect';
-import { jobKeyPattern, workflowFilePattern } from '@/domain/catalog.ts';
+import { jobKeyPattern } from '@/domain/catalog.ts';
 import { actionsRevisionPattern } from '@/domain/configuration/actions-revision.ts';
 import type { RenamedConfigurationKey } from '@/domain/configuration/names.ts';
 import { credentialAlias } from '@/domain/credential-names.ts';
 import { distributionPathProblem } from '@/domain/distribution-validation.ts';
 import { textSchema as text } from '@/domain/parsing/schema-result.ts';
-import { configuredOperation, operationName, reservedOperations } from '@/domain/release-operation.ts';
+import {
+	configuredOperation,
+	operationName,
+	releaseOperation,
+	reservedOperations,
+} from '@/domain/release-operation.ts';
 import type { ConfigurableStart, StartOrigin } from '@/domain/release-start.ts';
 import { configurableStarts, startOriginSchema } from '@/domain/release-start.ts';
 import type { ExistingTriggersChoice, LegacyWorkflowTriggers } from '@/domain/setup-terms.ts';
@@ -53,15 +58,6 @@ import { unusedName } from '@/kernel/text/naming.ts';
 
 const identifier = Schema.String.check(matchesPattern(identifierPattern));
 
-const observed = strictStruct(
-	mutableStruct({
-		name: identifier,
-		file: Schema.String.check(matchesPattern(workflowFilePattern)),
-		ref: Schema.optional(workflowRefSchema),
-		publications: mutableArray(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-		needs: Schema.optional(mutableArray(identifier)),
-	}).fields,
-);
 const operationFields = {
 	...generatedWorkflow.fields,
 	...{
@@ -70,6 +66,7 @@ const operationFields = {
 			name => !reservedOperations.some(reserved => reserved === name),
 			'prepare and release are reserved operation names',
 		),
+		ref: Schema.optional(workflowRefSchema),
 		backfill: Schema.optional(Schema.Literal(true)),
 		needs: mutableArray(identifier),
 		needsJobs: Schema.optional(
@@ -94,6 +91,32 @@ function operationDependencyProblem(
 const operation = strictStruct(mutableStruct(operationFields).fields).check(
 	Schema.makeFilter(operationDependencyProblem),
 );
+/** Earlier setups listed workflows that started themselves. Beepboop starts them after the release instead. */
+export const watchedWorkflows = mutableArray(mapped(
+	strictStruct({
+		name: operationFields.name,
+		file: generatedWorkflow.fields.file,
+		ref: operationFields.ref,
+		publications: operationFields.publications,
+		needs: Schema.optional(operationFields.needs),
+	}),
+	Schema.toType(operation),
+	({ needs, ...watched }) => ({
+		...watched,
+		needs: needs?.length ? needs : [releaseOperation],
+		commands: '',
+		publicationSteps: {},
+		existingTriggers: defaultExistingTriggers,
+	}),
+	({ name, file, ref, publications, needs }) => ({ name, file, publications, needs, ...(ref ? { ref } : {}) }),
+));
+type SetupOperation = Decoded<typeof operation>;
+export function withWatchedWorkflows(
+	operations: readonly SetupOperation[],
+	watched: readonly SetupOperation[],
+): SetupOperation[] {
+	return [...watched, ...operations.filter(entry => !watched.some(other => other.name === entry.name))];
+}
 export const actionReleaseWorkflowFile = 'release.yml';
 /** The alias workflow that setup generated before Beepboop moved aliases itself. */
 export function actionAliasesWorkflowFile(stream: StreamName): string {
@@ -134,7 +157,6 @@ const sharedStreamFields = {
 	)),
 	versionFiles: Schema.optional(mutableArray(versionFileRuleSchema)),
 	companionModules: Schema.optional(mutableArray(Schema.String)),
-	observe: Schema.optional(mutableArray(observed)),
 	publicationNeeds: Schema.optional(mutableRecord(Schema.String, mutableArray(Schema.String))),
 };
 const setupStreamFields = {
@@ -236,6 +258,7 @@ const legacyStream = strictStruct({
 	prepare: Schema.optional(setupPreparationWorkflowLegacyCodec),
 	release: Schema.optional(setupWorkflowLegacyCodec),
 	operations: Schema.optional(mutableArray(setupOperationLegacyCodec)),
+	observe: Schema.optional(watchedWorkflows),
 });
 type LegacyStream = Decoded<typeof legacyStream>;
 function configurableStartsOf(origins: readonly StartOrigin[]): ConfigurableStart[] {
@@ -245,7 +268,8 @@ function internalStream({ startFrom, ...rest }: ReadableStream): SetupStream {
 	return { ...rest, ...(startFrom ? { startFrom: configurableStartsOf(startFrom) } : {}) };
 }
 function upgradedStream(stream: LegacyStream, context: ValidationContext): SetupStream {
-	const { versionScope: scope, versioning, approval, start, bump, mustPublish, required, needs, ...rest } = stream;
+	const { versionScope: scope, versioning, approval, start, bump, mustPublish, required, needs, observe, ...rest } =
+		stream;
 	const chosenScope = scope ?? (versioning && versionScopeOfLegacyVersioning[versioning]);
 	const chosenMustPublish = mustPublish ?? required;
 	if (!chosenScope) context.addIssue({ path: ['versionScope'], message: 'Missing key: versionScope' });
@@ -262,6 +286,7 @@ function upgradedStream(stream: LegacyStream, context: ValidationContext): Setup
 		...(startFrom ? { startFrom } : {}),
 		...(versionLands ? { versionLands } : {}),
 		...(publicationNeeds ? { publicationNeeds } : {}),
+		...(observe ? { operations: withWatchedWorkflows(rest.operations ?? [], observe) } : {}),
 	});
 }
 export const setupStreamReadableCodec = mapped(
@@ -294,6 +319,7 @@ const deprecatedStreamKeys = [
 	{ key: 'bump', replacement: 'versionLands' },
 	{ key: 'required', replacement: 'mustPublish' },
 	{ key: 'needs', replacement: 'publicationNeeds' },
+	{ key: 'observe', replacement: 'operations' },
 ] as const;
 function deprecatedWorkflowKeys(value: unknown, path: string): RenamedConfigurationKey[] {
 	return isRecord(value) && Object.hasOwn(value, 'triggers')

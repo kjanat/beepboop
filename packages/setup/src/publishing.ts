@@ -14,6 +14,7 @@ import { precondition, upstream } from '@/domain/problems/domain-error.ts';
 import { downloadFailure } from '@/domain/problems/download.ts';
 import type { SetupChoices } from '@/domain/setup-choices-and-requests.ts';
 import type { PublishingCheck } from '@/domain/setup-plan.ts';
+import { workflowPath } from '@/domain/workflow-path.ts';
 import type { Fetcher } from '@/kernel/http/fetcher.ts';
 import { ioConcurrency } from '@/kernel/http/retry.ts';
 import { re2 } from '@/kernel/text/re2.ts';
@@ -94,7 +95,8 @@ export function checkPublishing(
 		);
 		const files = new Map<string, Set<string>>();
 		for (const stream of choices.streams) {
-			for (const entry of stream.observe ?? []) {
+			for (const entry of stream.operations ?? []) {
+				if (snapshot.files[workflowPath(entry.file)] === undefined) continue;
 				const ids = entry.publications.filter(id => packages.has(id));
 				if (ids.length) files.set(entry.file, new Set([...(files.get(entry.file) ?? []), ...ids]));
 			}

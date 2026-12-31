@@ -139,9 +139,6 @@ export interface ExecutionCommonFields {
 	releaseCancelledBy?: Actor;
 	releaseStopScope?: string;
 	stopProgress?: ReleaseStopProgress;
-	// Historical branch observations only stored the versions.
-	manifestVersions?: string[];
-	manifestTargets?: { id: string; version: string }[];
 	preparation?: Preparation;
 	changelogPreparationId?: ExecutionId;
 	releaseSet?: {
@@ -160,7 +157,6 @@ export interface ExecutionCommonFields {
 	discoveredPublicationIds?: string[];
 	moduleTags?: ModuleTag[];
 	packageTags?: FrozenPackageTag[];
-	refNamespace?: RefNamespace;
 	upstreamRelease?: ReleaseReference;
 	release?: ReleaseReference;
 	id: ExecutionId;
@@ -185,9 +181,10 @@ export interface ExecutionCommonFields {
 	awaited?: Publication[];
 	version?: string;
 	dependencies: ExecutionId[];
+	/** Dependencies whose needed jobs have passed. Their workflows may still run or have failed on another job. */
+	jobsPassed?: ExecutionId[];
 	workflow?: WorkflowBinding & { ref: string };
 	runId?: number;
-	runCreatedAt?: number;
 	runAttempt?: number;
 	/** Attempts of this GitHub run retried because no runner was assigned. */
 	capacityRetryAttempts?: number[];

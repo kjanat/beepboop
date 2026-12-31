@@ -17,7 +17,7 @@ import {
 	revokeGrant,
 } from '@/credentials/http/credentials.ts';
 import { triageCredentialAlias, triageEvents, triageOperation, triageRefusal } from '@/credentials/triage.ts';
-import { observeMode, operations, runners } from '@/domain/configuration/schema.ts';
+import { operations, runners } from '@/domain/configuration/schema.ts';
 import type { WorkflowRuntimeGrant } from '@/domain/credential-grants.ts';
 import type { CredentialRequest } from '@/domain/credential-policy.ts';
 import type { ExecutionId } from '@/domain/execution-id.ts';
@@ -27,7 +27,7 @@ import { publishablePackages } from '@/domain/package-identity.ts';
 import { forbidden, invalid, precondition } from '@/domain/problems/domain-error.ts';
 import { logRecovered } from '@/domain/problems/failure-log.ts';
 import { matchesRef } from '@/domain/ref-pattern.ts';
-import { isLegacyReleaseWorkflow, releaseOperation } from '@/domain/release-operation.ts';
+import { releaseOperation } from '@/domain/release-operation.ts';
 import { readiness, requireReady } from '@/domain/repository.ts';
 import { streamEntries } from '@/domain/stream-name.ts';
 import { workflowRef } from '@/domain/workflow-path.ts';
@@ -58,7 +58,7 @@ const wakeForWorkflowGrant = Effect.fnUntraced(function*(service: AutomationServ
 		if (
 			!execution.reason?.startsWith(prefix) || !execution.reason.slice(prefix.length).split(', ').includes(grant.alias)
 		) return [];
-		return [...runners(stream).values()].filter(binding => binding.mode !== observeMode).map(binding => ({
+		return [...runners(stream).values()].map(binding => ({
 			repositoryId: execution.repositoryId,
 			file: binding.file,
 			ref: binding.ref,
@@ -113,7 +113,7 @@ const publicationAccess = Effect.fnUntraced(function*(context: WorkflowContext, 
 		const { configuration, stream, workflow, operation } = execution;
 		const selected = execution.package ? [execution.package.id] : workflow?.publications;
 		// Only unbound requests may fall back to standalone registry grants.
-		if (!selected && operation !== releaseOperation && !isLegacyReleaseWorkflow(operation)) return [];
+		if (!selected && operation !== releaseOperation) return [];
 		const { enrollment } = enrolled;
 		// Presets can change the enabled managers without changing the repository commit.
 		const canReuseInventory = enrollment.sha === execution.sourceSha
@@ -136,9 +136,9 @@ const publicationAccess = Effect.fnUntraced(function*(context: WorkflowContext, 
 			const ref = binding.ref ?? defaultBranch;
 			if (
 				identity.workflowRef !== workflowRef(identity.repository, binding.file, identity.ref)
-				|| !matchesRef(binding.mode === observeMode ? ref : qualifiedRefName(ref), identity.ref)
+				|| !matchesRef(qualifiedRefName(ref), identity.ref)
 			) continue;
-			if (binding.publications || operation === releaseOperation || isLegacyReleaseWorkflow(operation)) {
+			if (binding.publications || operation === releaseOperation) {
 				matches.push(binding.publications ?? stream.packages);
 			}
 		}
