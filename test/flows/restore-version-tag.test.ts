@@ -139,6 +139,28 @@ describe.each(situations)('after npm refused the tag (tag: $tag, cancelled: $can
 	});
 });
 
+describe('a signed tag that someone made by hand after the old one was deleted', () => {
+	test.each(['start', 'retry'])('%s lifts the cancellation and leaves the tag alone', async action => {
+		const { repository, api, sha, start, recover, releaseRuns, release, npmRelease } = await refusedRelease();
+		await api('/api/executions/cancel', { id: release.id, scope: 'release' });
+		const oid = 'c'.repeat(40);
+		world.github.recordTag(repository, 'v1.1.0', oid, sha, true);
+		const run: Run = { ...defined(repository.runs.find(entry => entry.id === 9001)), id: 9002, status: 'in_progress' };
+		run.conclusion = null;
+		repository.runs.push(run);
+		const identity = { ...runIdentity(repository, run, 'npm.yml'), event: 'push', ref: 'refs/tags/v1.1.0' };
+		const beginNpm = () => begin(world, identity, '', 'main', operationOf('npm'));
+		await expect(beginNpm()).rejects.toThrow('This release was cancelled');
+
+		const reply = action === 'start' ? await start() : await recover(npmRelease.id, action);
+		expect([reply.status, field(reply.body, 'error')]).toEqual([200, undefined]);
+		expect(repository.runs.find(entry => entry.id === 9001)?.attempt).toBe(2);
+		await beginNpm();
+		expect(repository.refs.get('tags/v1.1.0')).toBe(oid);
+		expect(releaseRuns()).toHaveLength(1);
+	});
+});
+
 test('starting a cancelled version again stays refused once its package is public', async () => {
 	const { repository, api, start, releaseRuns, release } = await refusedRelease();
 	repository.refs.delete('tags/v1.1.0');

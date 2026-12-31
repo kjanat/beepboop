@@ -624,8 +624,20 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				if (yield* executions.releaseStopped(execution)) {
 					const restarts = startsRelease
 						&& (!stored || restore || restartedRelease(stored, execution).kind !== 'unchanged');
-					if (!restarts) return yield* precondition(releaseCancelled);
+					const resumes = !restarts && startsRelease && stored?.state === 'succeeded' && (yield* refs.tagged(stored));
+					if (!restarts && !resumes) return yield* precondition(releaseCancelled);
+					const stopped = resumes
+						? (yield* executions.all).filter(other =>
+							other.operation !== releaseOperation && other.stream === execution.stream
+							&& other.version === execution.version && retiredStates.includes(other.state) && other.releaseCancelledBy
+							&& other.runId !== undefined
+						)
+						: [];
 					yield* liftCancellation(execution);
+					for (const { id } of stopped) {
+						const run = yield* executions.get(id);
+						yield* dispatcher.redispatch(run, reopened(run.publications), { kind: 'retry-requested' });
+					}
 				}
 				if (stored && restore) {
 					execution = {

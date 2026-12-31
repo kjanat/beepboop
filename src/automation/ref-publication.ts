@@ -103,6 +103,8 @@ export class RefPublication extends Context.Service<RefPublication, {
 		policy: RefPolicy | undefined,
 		reason: 'start' | 'retry',
 	) => Effect.Effect<{ tagMoves: RefState[]; refPlan?: RefPlan } | undefined, DomainError>;
+	/** Whether every tag of a release is on GitHub at its commit, also when someone made it again by hand. */
+	readonly tagged: (release: Execution) => Effect.Effect<boolean, DomainError>;
 	readonly tagProblem: (execution: Execution, registries?: boolean) => Effect.Effect<string | undefined, DomainError>;
 	readonly reclaimable: (
 		repositoryId: number,
@@ -928,6 +930,12 @@ export class RefPublication extends Context.Service<RefPublication, {
 						yield* modulePrefixes(execution),
 					);
 				}),
+				tagged: Effect.fnUntraced(function*(release: Execution) {
+					const changes = release.refPlan?.changes ?? [];
+					const refs = yield* automation.gateway.tagRefs(release.repository, release.repositoryId);
+					return changes.length > 0
+						&& changes.every(change => refs.some(ref => ref.name === change.name && ref.commit === change.commit));
+				}),
 				tagProblem: Effect.fnUntraced(function*(execution: Execution, registries = false) {
 					const policy = execution.workflow?.refs;
 					const version = safeDecode(semVer, execution.version);
@@ -972,9 +980,12 @@ export class RefPublication extends Context.Service<RefPublication, {
 						&& (tagForm(policy).signed ?? Option.isSome(yield* signers.current));
 					const unsigned = signs && !plan.distribution
 							&& releases.some(other => retiredStates.includes(other.state))
-						? refs.filter(ref =>
-							plan.changes.some(change => !change.signed && change.name === ref.name && change.commit === ref.commit)
-						)
+						? yield* Effect.filter(refs, ref => {
+							const change = plan.changes.find(change => !change.signed && change.name === ref.name);
+							if (!change || change.commit !== ref.commit) return Effect.succeed(false);
+							const confirmed = change === plan.changes[0] ? execution.confirmedTagOid : undefined;
+							return Effect.map(plannedTagOid(change, confirmed), oid => oid === ref.oid);
+						})
 						: [];
 					if (!missing && !unsigned.length) return undefined;
 					const record = yield* store.repositories.get(execution.repositoryId);
@@ -1000,7 +1011,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 						plan.changes,
 						change =>
 							Effect.map(
-								plannedTagOid(change, execution.confirmedTagOid),
+								plannedTagOid(change, change === plan.changes[0] ? execution.confirmedTagOid : undefined),
 								oid =>
 									oid !== undefined && refs.some(ref => ref.name === change.name && ref.oid === oid)
 										? { ...change, expected: oid }
