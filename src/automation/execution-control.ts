@@ -86,7 +86,7 @@ import type {
 	ResumableDependentOperations,
 } from '@/release/domain/execution/types.ts';
 import { canResumeSuccessfulExecution } from '@/release/domain/execution-facts.ts';
-import { releaseEventId, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { releaseEventId, releaseTagTarget, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
 import { preparationBody } from '@/release/domain/managed.ts';
 import { downstreamOperations } from '@/release/domain/planning/downstream-operations.ts';
 import { landsByCommit } from '@/release/domain/preparation-request.ts';
@@ -672,7 +672,7 @@ export class ExecutionControl extends Context.Service<ExecutionControl, {
 				const release = (yield* executions.all).find(other =>
 					other.operation === releaseOperation && other.state === 'succeeded' && !other.releaseSet
 					&& other.stream === execution.stream && other.version === execution.version
-					&& other.sourceSha === execution.sourceSha
+					&& [other.sourceSha, releaseTagTarget(other)].includes(execution.sourceSha)
 				);
 				const record = yield* store.repositories.get(execution.repositoryId);
 				const stream = release && record?.configuration?.streams[release.stream];

@@ -45,7 +45,7 @@ import {
 } from '@/release/distribution/validation.ts';
 import { dependenciesReady, mergePublications, withPublications } from '@/release/domain/execution/execution.ts';
 import type { Execution } from '@/release/domain/execution/types.ts';
-import { sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { sameRelease } from '@/release/domain/identity-keys.ts';
 import type { PackageTagRow, TaggedVersion } from '@/release/domain/package-tags.ts';
 import {
 	checkPackageTagPage,
@@ -148,7 +148,7 @@ export class RefPublication extends Context.Service<RefPublication, {
 			const completedDependency = (execution: Execution, dependency: Execution) =>
 				dependency.state === 'succeeded' && dependency.stream === execution.stream
 				&& dependency.version === execution.version
-				&& sameReleaseEvent(dependency, execution);
+				&& sameRelease(execution, dependency);
 
 			const completedRelease = Effect.fnUntraced(function*(execution: Execution) {
 				if (execution.operation === releaseOperation) return execution;

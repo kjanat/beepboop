@@ -40,7 +40,7 @@ import type {
 	ReleaseStarted,
 	WorkflowBinding,
 } from '@/release/domain/execution/types.ts';
-import { executionId, releaseEventSource, sameReleaseEvent } from '@/release/domain/identity-keys.ts';
+import { executionId, releaseEventSource, sameRelease } from '@/release/domain/identity-keys.ts';
 import { freezePackageTags, packageTagGroups } from '@/release/domain/package-tags.ts';
 import { streamModuleTags } from '@/release/domain/refs.ts';
 import { releaseRef, runsOnTag } from '@/release/domain/release-ref.ts';
@@ -481,7 +481,7 @@ export function dependenciesReady(execution: Execution, candidates: Execution[])
 	return execution.dependencies.every(id =>
 		candidates.some(dependency =>
 			dependency.id === id && dependency.state === 'succeeded'
-			&& sameReleaseEvent(dependency, execution)
+			&& sameRelease(execution, dependency)
 		)
 	);
 }

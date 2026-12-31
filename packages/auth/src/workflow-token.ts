@@ -244,7 +244,7 @@ export const authorizeActionsPublication = Effect.fnUntraced(
 		}
 		if (
 			identity.actorId !== ownerId
-			&& (identity.event !== 'workflow_dispatch' || identity.actorId !== (yield* issuer.botIdentity).id)
+			&& (identity.event !== 'push' || identity.actorId !== (yield* issuer.botIdentity).id)
 		) {
 			return yield* forbidden('Actions publication requires the owner or a Beepboop push');
 		}

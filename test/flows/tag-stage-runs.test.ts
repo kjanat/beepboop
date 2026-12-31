@@ -2,12 +2,14 @@ import { expect, test } from 'bun:test';
 import { defined } from '@root/test/support/defined.ts';
 import type { Repository } from '@root/test/support/github.ts';
 import { bearer, field } from '@root/test/support/http.ts';
+import { dispatchedPublishWorkflow } from '@root/test/support/repositories.ts';
 import { tagRun } from '@root/test/support/tag-run.ts';
 import type { World } from '@root/test/support/world.ts';
 import { eachWorld } from '@root/test/support/world.ts';
 import { Schema } from 'effect';
 import type { ExecutionState } from '@/domain/execution-states.ts';
 import { decodeSync, mutableStruct } from '@/kernel/schema/structs.ts';
+import { Keys } from '@/release/adapters/do/keys.ts';
 import { runFailedNote } from '@/release/domain/execution/execution.ts';
 
 let world: World;
@@ -102,6 +104,42 @@ test('a retry by short ID re-runs the failed jobs of the same run', async () => 
 	expect((await begin(2)).status).toBe(200);
 	world.npm.publish('widget', '1.2.0');
 	expect(await finish(started, 'success', 2)).toMatchObject({ runAttempt: 2, state: 'succeeded' });
+});
+
+/** Rewrites the run as a Beepboop stored it that let GitHub start tag workflows. */
+async function storedByOlderBeepboop({ failed, repository }: Awaited<ReturnType<typeof failedTagRun>>) {
+	const { workflow, ...execution } = failed;
+	await world.coordinators.instance(String(repository.id)).storage.put(Keys.execution.prefix + failed.id, {
+		...execution,
+		trigger: { kind: 'observed', runId: failed.runId },
+		refNamespace: 'tags',
+		workflow: { ...workflow, mode: 'observe', ref: 'refs/tags/v*' },
+	});
+}
+
+test('a retry continues a run that GitHub started for an older Beepboop', async () => {
+	const failedRun = await failedTagRun();
+	const { begin, recover, run, started } = failedRun;
+	await storedByOlderBeepboop(failedRun);
+	expect((await recover()).status).toBe(200);
+	Object.assign(run, { status: 'in_progress', conclusion: null });
+	expect((await begin(2)).status).toBe(200);
+	world.npm.publish('widget', '1.2.0');
+	expect(await finish(started, 'success', 2)).toMatchObject({ runAttempt: 2, state: 'succeeded' });
+});
+
+test('a new run of the current workflow replaces one that GitHub started for an older Beepboop', async () => {
+	const failedRun = await failedTagRun();
+	const { recover, repository, run } = failedRun;
+	await storedByOlderBeepboop(failedRun);
+	world.github.push(repository, {
+		'.github/workflows/npm.yml': dispatchedPublishWorkflow('npm', 'main', 'npm', '')
+			.replace('inputs:', 'inputs:\n      beepboop_release_tag: { type: string }'),
+	}, 'Fix the workflow');
+	expect((await recover(undefined, { recovery: 'redispatch' })).status).toBe(200);
+	await world.wait(16_000);
+	const latest = defined(repository.runs.findLast(({ path }) => path === run.path));
+	expect(latest.id).not.toBe(run.id);
 });
 
 test('a retry refuses a tag that moved to a later commit', async () => {
